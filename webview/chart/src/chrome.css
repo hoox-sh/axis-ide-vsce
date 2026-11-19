@@ -34,8 +34,8 @@
     --axis-btn-secondary-hover-bg,
     var(--vscode-button-secondaryHoverBackground, var(--axis-bg-hover, rgba(128, 128, 128, 0.35)))
   );
-  border-color: color-mix(in oklch, var(--axis-accent, #8b9cff) 50%, var(--axis-border, #1c2230));
-  color: var(--axis-text, var(--vscode-editor-foreground, #e8eaee));
+  border-color: color-mix(in oklch, var(--axis-accent, #d2a6ff) 50%, var(--axis-border, #1c2230));
+  color: var(--axis-text, var(--vscode-editor-foreground, #bfbdb6));
 }
 
 #chart-toolbar .chart-toolbar__btn:active {
@@ -44,7 +44,7 @@
 
 #chart-toolbar .chart-toolbar__btn:focus-visible {
   outline: none;
-  box-shadow: var(--axis-focus-ring, 0 0 0 3px color-mix(in oklch, var(--axis-accent, #8b9cff) 18%, transparent));
+  box-shadow: var(--axis-focus-ring, 0 0 0 3px color-mix(in oklch, var(--axis-accent, #d2a6ff) 18%, transparent));
 }
 
 #chart-toolbar .chart-toolbar__btn.is-active,
@@ -83,7 +83,7 @@
 }
 
 #chart-legend .chart-legend__plot {
-  color: var(--axis-text, var(--vscode-editor-foreground, #e8eaee));
+  color: var(--axis-text, var(--vscode-editor-foreground, #bfbdb6));
   font-variant-numeric: tabular-nums;
 }
 
@@ -96,7 +96,7 @@
   top: 8px;
   right: 64px;
   font-size: var(--axis-font-base, 13px);
-  color: var(--axis-text, var(--vscode-editor-foreground, #e8eaee));
+  color: var(--axis-text, var(--vscode-editor-foreground, #bfbdb6));
 }
 
 #chart-engine-tables.chart-engine-tables table {
@@ -125,7 +125,7 @@
   box-shadow: 0 8px 28px var(--axis-shadow-panel, rgba(0, 0, 0, 0.48));
   font-size: var(--axis-font-base, 13px);
   line-height: 1.35;
-  color: var(--axis-text, var(--vscode-editor-foreground, #e8eaee));
+  color: var(--axis-text, var(--vscode-editor-foreground, #bfbdb6));
 }
 
 #chart-layers .chart-popover__title,
@@ -134,7 +134,7 @@
   font-size: inherit;
   font-weight: var(--axis-label-weight, 600);
   letter-spacing: 0.01em;
-  color: var(--axis-text, var(--vscode-editor-foreground, #e8eaee));
+  color: var(--axis-text, var(--vscode-editor-foreground, #bfbdb6));
 }
 
 #chart-layers .chart-layers__item {
@@ -154,7 +154,7 @@
 
 #chart-layers .chart-layers__item input {
   margin: 0;
-  accent-color: var(--axis-accent, var(--vscode-focusBorder, #8b9cff));
+  accent-color: var(--axis-accent, var(--vscode-focusBorder, #d2a6ff));
 }
 
 #chart-data-window .chart-data-window__table {
@@ -181,7 +181,7 @@
 }
 
 #drawing-overlay.drawing-overlay .drawing-overlay__line {
-  stroke: var(--axis-warn, var(--vscode-charts-yellow, #e8b84a));
+  stroke: var(--axis-warn, var(--vscode-charts-yellow, #ffb454));
   stroke-width: 1.75;
   stroke-linecap: round;
 }
@@ -196,20 +196,20 @@
 #drawing-overlay.drawing-overlay .drawing-overlay__handle,
 #drawing-overlay.drawing-overlay .drawing-overlay__draft {
   fill: var(--axis-bg, var(--vscode-editor-background, #0c0e14));
-  stroke: var(--axis-warn, var(--vscode-charts-yellow, #e8b84a));
+  stroke: var(--axis-warn, var(--vscode-charts-yellow, #ffb454));
   stroke-width: 1.5;
 }
 
 #drawing-overlay.drawing-overlay .drawing-overlay__engine {
-  stroke: var(--axis-info, var(--vscode-charts-blue, #6ee7f5));
+  stroke: var(--axis-info, var(--vscode-charts-blue, #39bae6));
   stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
 #drawing-overlay.drawing-overlay .drawing-overlay__box {
-  fill: color-mix(in oklch, var(--axis-info, #6ee7f5) 18%, transparent);
-  stroke: var(--axis-info, var(--vscode-charts-blue, #6ee7f5));
+  fill: color-mix(in oklch, var(--axis-info, #39bae6) 18%, transparent);
+  stroke: var(--axis-info, var(--vscode-charts-blue, #39bae6));
   stroke-width: 1.25;
   vector-effect: non-scaling-stroke;
 }
@@ -221,7 +221,7 @@
 }
 
 #drawing-overlay.drawing-overlay .drawing-overlay__label {
-  fill: var(--axis-text, var(--vscode-editor-foreground, #e8eaee));
+  fill: var(--axis-text, var(--vscode-editor-foreground, #bfbdb6));
   stroke: var(--axis-bg, var(--vscode-editor-background, #0c0e14));
   stroke-width: 3px;
   paint-order: stroke fill;
@@ -230,8 +230,8 @@
 }
 
 #drawing-overlay.drawing-overlay .drawing-overlay__fill {
-  fill: color-mix(in oklch, var(--axis-info, #6ee7f5) 18%, transparent);
-  stroke: color-mix(in oklch, var(--axis-info, #6ee7f5) 55%, transparent);
+  fill: color-mix(in oklch, var(--axis-info, #39bae6) 18%, transparent);
+  stroke: color-mix(in oklch, var(--axis-info, #39bae6) 55%, transparent);
   stroke-width: 1;
   stroke-linejoin: round;
 }

@@ -131,7 +131,7 @@ function readableStroke(color: string | undefined, fallback: string): string | u
 function labelInk(text: string | undefined, bg: string | undefined): string {
   const bgLuma = bg ? luma(bg) : 0.07;
   const lightBg = (bgLuma ?? 0.07) >= 0.55;
-  const fallback = lightBg ? '#12141a' : '#e8eaee';
+  const fallback = lightBg ? '#12141a' : '#bfbdb6';
   if (!text) return fallback;
   const y = luma(text);
   if (y === null) return text;
@@ -172,7 +172,7 @@ function appendLine(
   line.setAttribute('x2', String(x2));
   line.setAttribute('y2', String(y2));
   line.setAttribute('class', className);
-  const stroke = readableStroke(color, '#e8eaee');
+  const stroke = readableStroke(color, '#bfbdb6');
   if (stroke) line.setAttribute('stroke', stroke);
   if (width && width > 0) {
     line.setAttribute('stroke-width', String(Math.min(4, Math.max(1, width))));
@@ -249,7 +249,7 @@ function paintEngineDrawing(
     rect.setAttribute('class', 'drawing-overlay__box');
     const fill = translucent(d.bgcolor, 0.18);
     if (fill) rect.setAttribute('fill', fill);
-    const stroke = readableStroke(d.color, '#6ee7f5');
+    const stroke = readableStroke(d.color, '#39bae6');
     if (stroke) rect.setAttribute('stroke', stroke);
     rect.setAttribute('stroke-width', '1.25');
     svg.appendChild(rect);
@@ -311,7 +311,7 @@ function paintEngineDrawing(
     );
     poly.setAttribute('class', 'drawing-overlay__fill');
     poly.setAttribute('fill', translucent(d.bgcolor || d.color, 0.2) ?? 'rgba(110,231,245,0.18)');
-    const stroke = readableStroke(d.color || d.bgcolor, '#6ee7f5');
+    const stroke = readableStroke(d.color || d.bgcolor, '#39bae6');
     if (stroke) poly.setAttribute('stroke', stroke);
     poly.setAttribute('stroke-width', '1');
     svg.appendChild(poly);

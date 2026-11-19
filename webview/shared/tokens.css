@@ -14,16 +14,24 @@
   --axis-border-soft:   var(--vscode-widget-border, #151922);
   --axis-border-w: 1px;
   /* Text */
-  --axis-text:  var(--vscode-foreground, #e8eaee);
+  --axis-text:  var(--vscode-foreground, var(--axis-terminal-fg));
   --axis-dim:    var(--vscode-descriptionForeground, #9aa3b2);
   --axis-faint:  color-mix(in oklch, var(--vscode-descriptionForeground, #9aa3b2) 70%, transparent);
+  /* Terminal accent palette — measured from the reference terminal render
+     (ayu-dark ground): warm off-white, periwinkle, cyan, lime, amber.
+     Used selectively; VS Code theme variables win when present. */
+  --axis-terminal-fg:   #bfbdb6;
+  --axis-periwinkle:    #d2a6ff;
+  --axis-cyan:          #39bae6;
+  --axis-lime:          #aad94c;
+  --axis-amber:         #ffb454;
   /* Accent + market semantics */
-  --axis-accent:        var(--vscode-focusBorder, var(--vscode-button-background, #8b9cff));
-  --axis-accent-hover:  var(--vscode-button-hoverBackground, #7488f0);
-  --axis-up:    var(--vscode-testing-iconPassed, var(--vscode-charts-green, #3ddc97));
+  --axis-accent:        var(--vscode-focusBorder, var(--vscode-button-background, var(--axis-periwinkle)));
+  --axis-accent-hover:  var(--vscode-button-hoverBackground, color-mix(in oklch, var(--axis-periwinkle) 82%, #ffffff));
+  --axis-up:    var(--vscode-testing-iconPassed, var(--vscode-charts-green, var(--axis-lime)));
   --axis-down:  var(--vscode-errorForeground, var(--vscode-charts-red, #f07178));
-  --axis-warn:  var(--vscode-editorWarning-foreground, var(--vscode-charts-yellow, #e8b84a));
-  --axis-info:  var(--vscode-charts-blue, var(--vscode-textLink-foreground, #6ee7f5));
+  --axis-warn:  var(--vscode-editorWarning-foreground, var(--vscode-charts-yellow, var(--axis-amber)));
+  --axis-info:  var(--vscode-charts-blue, var(--vscode-textLink-foreground, var(--axis-cyan)));
   /* Buttons */
   --axis-btn-bg:               var(--vscode-button-background, #0e639c);
   --axis-btn-fg:               var(--vscode-button-foreground, #ffffff);

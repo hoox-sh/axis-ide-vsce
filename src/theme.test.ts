@@ -48,7 +48,7 @@ describe('HOOX AXIS color themes', () => {
     expect(theme.name).toBe('HOOX AXIS');
     expect(theme.type).toBe('dark');
     expect(theme.colors?.['editor.background']).toBe('#090b12');
-    expect(theme.colors?.['charts.green']).toBe('#3ddc97');
+    expect(theme.colors?.['charts.green']).toBe('#aad94c');
     expect(theme.colors?.['charts.red']).toBe('#f07178');
     const scopes = scopesOf(theme);
     for (const scope of [
@@ -60,7 +60,7 @@ describe('HOOX AXIS color themes', () => {
     ]) {
       expect(scopes).toContain(scope);
     }
-    expect(theme.semanticTokenColors?.series).toBe('#8b9cff');
+    expect(theme.semanticTokenColors?.series).toBe('#d2a6ff');
     expect(theme.semanticTokenColors?.['*.simple']).toBe('#c4b5fd');
   });
 

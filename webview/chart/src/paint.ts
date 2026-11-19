@@ -48,18 +48,18 @@ import type {
 import { applyPlotWindow, plotPoints, plotTimeAt } from './state';
 
 /** HOOX AXIS chart palette — up, down, accent. Matches the HOOX AXIS theme. */
-const AXIS_UP = '#3ddc97';
+const AXIS_UP = '#aad94c';
 const AXIS_DOWN = '#f07178';
-const AXIS_ACCENT = '#8b9cff';
-const AXIS_WARN = '#e8b84a';
+const AXIS_ACCENT = '#d2a6ff';
+const AXIS_WARN = '#ffb454';
 
 const PLOT_COLORS = [
   AXIS_ACCENT,
-  '#6ee7f5',
+  '#39bae6',
   AXIS_UP,
   AXIS_WARN,
   AXIS_DOWN,
-  '#c4b5fd',
+  '#59c2ff',
 ];
 
 /** Layout options — TradingView attribution logo off (VSIX NOTICE already ships). */
@@ -67,7 +67,7 @@ const PLOT_COLORS = [
  * Canvas scale text. A `var(...)` string is not a canvas color — LWC would
  * keep the dark default and the axis would disappear on the void chart.
  */
-export function chartLayoutOptions(textColor = '#e8eaee'): {
+export function chartLayoutOptions(textColor = '#bfbdb6'): {
   background: { type: ColorType; color: string };
   textColor: string;
   attributionLogo: false;
@@ -88,7 +88,7 @@ function resolvedTextColor(host: HTMLElement): string {
   } catch {
     // detached host
   }
-  return '#e8eaee';
+  return '#bfbdb6';
 }
 
 export interface ChartCrosshairSample {

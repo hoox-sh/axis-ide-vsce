@@ -411,7 +411,7 @@ describe('chart.delta merge + seq gap → requestReload', () => {
       { id: 'rsi', values: [30, 40], kind: 'line' },
     ]);
     expect(chartLayoutOptions().attributionLogo).toBe(false);
-    expect(chartLayoutOptions().textColor).toBe('#e8eaee');
+    expect(chartLayoutOptions().textColor).toBe('#bfbdb6');
     expect(chartLayoutOptions().textColor.includes('var(')).toBe(false);
   });
 
@@ -729,7 +729,7 @@ describe('chart.delta merge + seq gap → requestReload', () => {
     const bare = shapeMarkersFromPlots([b(1)], [{ id: 'sig', values: [1], kind: 'shape' }]);
     expect(bare).toHaveLength(1);
     expect(bare[0]?.text).toBe('');
-    expect(bare[0]?.color).toBe('#8b9cff');
+    expect(bare[0]?.color).toBe('#d2a6ff');
     const div = normalizeDivergence({
       engines: ['server', 'pyodide'],
       count: 2,
@@ -1385,13 +1385,13 @@ describe('chart.delta merge + seq gap → requestReload', () => {
     expect(box?.getAttribute('stroke')?.toLowerCase()).toBe('#22d3ee');
     const label = svg.querySelector('.drawing-overlay__label');
     expect(label?.textContent).toBe('Hi');
-    expect(label?.getAttribute('fill')?.toLowerCase()).toBe('#e8eaee');
+    expect(label?.getAttribute('fill')?.toLowerCase()).toBe('#bfbdb6');
     expect(svg.querySelector('.drawing-overlay__label-bg')).not.toBeNull();
     expect(svg.querySelector('.drawing-overlay__fill')?.getAttribute('fill')).toBe('rgba(96,165,250,0.2)');
     const dashed = [...svg.querySelectorAll('.drawing-overlay__engine')].find((el) =>
       el.getAttribute('stroke-dasharray'),
     );
-    expect(dashed?.getAttribute('stroke')?.toLowerCase()).toBe('#e8eaee');
+    expect(dashed?.getAttribute('stroke')?.toLowerCase()).toBe('#bfbdb6');
     expect(dashed?.getAttribute('stroke-dasharray')).toBe('5 4');
     const classes = [...svg.children].map((node) => node.getAttribute('class'));
     expect(classes.indexOf('drawing-overlay__box')).toBeLessThan(classes.lastIndexOf('drawing-overlay__line'));

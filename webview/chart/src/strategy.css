@@ -33,7 +33,7 @@
   font-size: 12px;
   font-weight: 600;
   line-height: 1.2;
-  color: var(--axis-text, var(--vscode-foreground, #e8eaee));
+  color: var(--axis-text, var(--vscode-foreground, #bfbdb6));
 }
 
 #chart-strategy .chart-strategy__hint {
@@ -60,7 +60,7 @@
   font-size: 13px;
   font-weight: 600;
   line-height: 1.2;
-  color: var(--axis-text, var(--vscode-foreground, #e8eaee));
+  color: var(--axis-text, var(--vscode-foreground, #bfbdb6));
 }
 
 #chart-strategy-csv {
@@ -79,7 +79,7 @@
 }
 
 #chart-strategy-equity.is-up {
-  color: var(--axis-up, var(--vscode-charts-green, #3ddc97));
+  color: var(--axis-up, var(--vscode-charts-green, #aad94c));
 }
 
 #chart-strategy-equity.is-down {
@@ -130,11 +130,11 @@
   font-variant-numeric: tabular-nums;
   font-size: 12px;
   line-height: 1.25;
-  color: var(--axis-text, var(--vscode-foreground, #e8eaee));
+  color: var(--axis-text, var(--vscode-foreground, #bfbdb6));
 }
 
 #chart-strategy .is-up {
-  color: var(--axis-up, var(--vscode-charts-green, #3ddc97));
+  color: var(--axis-up, var(--vscode-charts-green, #aad94c));
 }
 
 #chart-strategy .is-down {
@@ -184,7 +184,7 @@
     var(--axis-border-soft, var(--vscode-widget-border, rgba(128, 128, 128, 0.22)));
   border-radius: var(--axis-radius-chip, 2px);
   background: transparent;
-  color: var(--axis-text, var(--vscode-foreground, #e8eaee));
+  color: var(--axis-text, var(--vscode-foreground, #bfbdb6));
   font: inherit;
   font-size: 11px;
   line-height: 1;
@@ -230,7 +230,7 @@ button.chart-strategy__trip {
 #chart-strategy .chart-strategy__chip:hover,
 #chart-strategy .chart-strategy__chip.is-active,
 #chart-strategy .chart-strategy__chip[aria-pressed='true'] {
-  color: var(--axis-text, var(--vscode-foreground, #e8eaee));
+  color: var(--axis-text, var(--vscode-foreground, #bfbdb6));
   border-color: var(--axis-dim, var(--vscode-descriptionForeground, #9aa3b2));
   background: var(--axis-bg-hover, var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.16)));
 }
@@ -332,7 +332,7 @@ button.chart-strategy__trip {
 }
 
 #chart-strategy .chart-strategy__mark--long {
-  color: var(--axis-up, var(--vscode-charts-green, #3ddc97));
+  color: var(--axis-up, var(--vscode-charts-green, #aad94c));
 }
 
 #chart-strategy .chart-strategy__mark--short {
