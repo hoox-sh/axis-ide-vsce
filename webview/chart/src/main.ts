@@ -627,8 +627,19 @@ function postApplyInputs(): void {
 function tradeBarIndex(t: { barIndex?: number; time?: number }): number | undefined {
   if (typeof t.barIndex === 'number' && Number.isFinite(t.barIndex)) return Math.trunc(t.barIndex);
   if (typeof t.time === 'number' && Number.isFinite(t.time)) {
-    const i = state.bars.findIndex((b) => b.time === t.time);
-    if (i >= 0) return i;
+    const time = t.time > 1e11 ? Math.round(t.time / 1000) : t.time;
+    let best = -1;
+    let bestDt = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < state.bars.length; i++) {
+      const bar = state.bars[i];
+      if (!bar || !Number.isFinite(bar.time)) continue;
+      const dt = Math.abs(bar.time - time);
+      if (dt < bestDt) {
+        bestDt = dt;
+        best = i;
+      }
+    }
+    if (best >= 0) return best;
   }
   return undefined;
 }
@@ -882,6 +893,16 @@ function plainOrDash(value: number | null): string {
   return value === null ? '—' : formatPlain(value);
 }
 
+/** Compact local timestamp for a unix time (accepts seconds or ms). */
+function formatTradeTime(time: number | undefined): string {
+  if (typeof time !== 'number' || !Number.isFinite(time)) return '—';
+  const ms = time > 1e11 ? time : time * 1000;
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return '—';
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function numSpan(text: string, tone = ''): HTMLSpanElement {
   const span = document.createElement('span');
   span.className = 'chart-strategy__num';
@@ -1051,7 +1072,7 @@ function paintStrategyTable(table: HTMLElement, trades: readonly MetricTrade[]):
     tr.append(side);
     appendNumberCell(tr, trade.qty);
     appendNumberCell(tr, trade.price);
-    appendNumberCell(tr, trade.time);
+    appendTextCell(tr, formatTradeTime(trade.time), 'chart-strategy__num');
     const comment = document.createElement('td');
     comment.className = 'chart-strategy__comment';
     if (trade.comment) {

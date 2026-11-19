@@ -656,6 +656,69 @@ describe('chart.delta merge + seq gap → requestReload', () => {
     expect(markers[0]?.shape).toBe('arrowUp');
     expect(markers[1]?.shape).toBe('arrowDown');
     expect(markers[2]?.shape).toBe('circle');
+  });
+
+  test('strategy markers fall back to barIndex and normalize ms times', () => {
+    // barIndex-only trade resolves through bars/times (like divergence markers).
+    const bars = [b(100), b(200), b(300), b(400)];
+    const byIndex = strategyMarkersFromTrades(
+      {
+        trades: [
+          { id: 'L', kind: 'entry', direction: 'long', barIndex: 2 },
+          { id: 'X', kind: 'exit', barIndex: 3 },
+        ],
+        stats: { trades: 2, entries: 1, exits: 1 },
+      },
+      bars,
+    );
+    expect(byIndex.map((m) => m.time)).toEqual([300 as never, 400 as never]);
+    // Millisecond trade time normalizes to unix seconds.
+    const ms = strategyMarkersFromTrades({
+      trades: [{ id: 'M', kind: 'entry', direction: 'short', time: 1700000000_000 }],
+      stats: { trades: 1, entries: 1, exits: 0 },
+    });
+    expect(ms[0]?.time).toBe(1700000000 as never);
+    // Engine `times` overlay (ms) resolves against bars by index.
+    const msBars = [b(1700000000), b(1700000060)];
+    const withTimes = strategyMarkersFromTrades(
+      {
+        trades: [{ id: 'T', kind: 'entry', direction: 'long', barIndex: 1 }],
+        stats: { trades: 1, entries: 1, exits: 0 },
+      },
+      msBars,
+      [1700000000_000, 1700000060_000],
+    );
+    expect(withTimes[0]?.time).toBe(1700000060 as never);
+    // Nothing resolvable -> marker dropped, not misplaced.
+    const orphan = strategyMarkersFromTrades(
+      {
+        trades: [{ id: 'O', kind: 'entry', direction: 'long', barIndex: 99 }],
+        stats: { trades: 1, entries: 1, exits: 0 },
+      },
+      bars,
+    );
+    expect(orphan).toHaveLength(0);
+  });
+
+  test('normalizeStrategy normalizes ms trade times to seconds', () => {
+    const s = normalizeStrategy({
+      trades: [{ id: 'T', kind: 'entry', direction: 'long', time: 1700000000_000, bar_index: 4 }],
+      equity: [1, 2],
+    });
+    expect(s?.trades[0]?.time).toBe(1700000000);
+    expect(s?.trades[0]?.barIndex).toBe(4);
+  });
+
+  test('strategy and shape markers from envelope extras (continued)', () => {
+    const markers = strategyMarkersFromTrades({
+      trades: [
+        { id: 'L', kind: 'entry', direction: 'long', time: 1 },
+        { id: 'S', kind: 'entry', direction: 'short', time: 2 },
+        { id: 'X', kind: 'exit', time: 3 },
+      ],
+      stats: { trades: 3, entries: 2, exits: 1 },
+    });
+    expect(markers).toHaveLength(3);
     const shapes = shapeMarkersFromPlots(
       [b(1), b(2)],
       [{ id: 'sig', values: [1, 0], kind: 'shape', location: 'belowbar', char: '↓' }],

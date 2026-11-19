@@ -738,7 +738,8 @@ export function normalizeStrategy(raw: unknown): StrategyView | undefined {
       const qty = num(entry.qty);
       if (qty !== null) t.qty = qty;
       const time = num(entry.time);
-      if (time !== null) t.time = time;
+      // Engines sometimes emit milliseconds; bars and LWC use seconds.
+      if (time !== null) t.time = time > 1e11 ? Math.round(time / 1000) : time;
       const barIndex = num(entry.barIndex) ?? num(entry.bar_index);
       if (barIndex !== null) t.barIndex = barIndex;
       const price = num(entry.price);

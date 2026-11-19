@@ -594,15 +594,33 @@ export function toFillBandPoints(
   return out;
 }
 
-/** Strategy entry/exit markers for the candle series. */
+/** Unix seconds; engines sometimes emit milliseconds. */
+function toSeconds(t: number): number {
+  return t > 1e11 ? Math.round(t / 1000) : t;
+}
+
+/**
+ * Strategy entry/exit markers for the candle series.
+ * Falls back to `barIndex` → `bars[i].time` (via `times` when present) when a
+ * trade carries no time, mirroring {@link divergenceMarkersFromState}.
+ */
 export function strategyMarkersFromTrades(
   strategy: StrategyView | undefined,
+  bars: readonly ChartBar[] = [],
+  times?: number[],
 ): SeriesMarker<UTCTimestamp>[] {
   if (!strategy) return [];
   const out: SeriesMarker<UTCTimestamp>[] = [];
   for (const t of strategy.trades) {
-    const time = t.time;
-    if (typeof time !== 'number' || !Number.isFinite(time)) continue;
+    let time: number | undefined;
+    if (typeof t.time === 'number' && Number.isFinite(t.time)) {
+      time = toSeconds(t.time);
+    } else if (typeof t.barIndex === 'number' && Number.isFinite(t.barIndex)) {
+      const idx = Math.trunc(t.barIndex);
+      const resolved = plotTimeAt(idx, bars as ChartBar[], times);
+      if (resolved !== null) time = resolved;
+    }
+    if (time === undefined) continue;
     const isEntry = t.kind === 'entry';
     const isShort = t.direction === 'short';
     out.push({
@@ -1320,7 +1338,7 @@ export function createChartPainter(host: HTMLElement): ChartPainter {
           }
         }
         const markers = [
-          ...strategyMarkersFromTrades(state.strategy),
+          ...strategyMarkersFromTrades(state.strategy, state.bars, state.times),
           ...shapeMarkersFromPlots(state.bars, state.plots, state.times),
           ...divergenceMarkersFromState(state.bars, state.divergence, state.times),
         ];
