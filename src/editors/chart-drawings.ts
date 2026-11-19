@@ -17,16 +17,41 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * MVP user drawings — trendline commit normalize + append into *.axis.json.
+ * User drawings — commit normalize + append into *.axis.json.
+ * Tools: trendline / ray / rect (two clicks) and hline / vline (one click).
  * Script/engine drawings stay on chart.full / chart.drawing.apply (paint deferred).
  */
 
 import type { AxisChartDocV1 } from './chart-document';
 
-/** Only tool shipped in Task 18 MVP. */
 export const DRAWING_TOOL_TRENDLINE = 'trendline' as const;
+export const DRAWING_TOOL_RAY = 'ray' as const;
+export const DRAWING_TOOL_RECT = 'rect' as const;
+export const DRAWING_TOOL_HLINE = 'hline' as const;
+export const DRAWING_TOOL_VLINE = 'vline' as const;
 
-export type DrawingToolId = typeof DRAWING_TOOL_TRENDLINE | string;
+export const DRAWING_TOOLS = [
+  DRAWING_TOOL_TRENDLINE,
+  DRAWING_TOOL_RAY,
+  DRAWING_TOOL_RECT,
+  DRAWING_TOOL_HLINE,
+  DRAWING_TOOL_VLINE,
+] as const;
+
+export type DrawingToolId = (typeof DRAWING_TOOLS)[number];
+
+/** How many {time,price} points each tool records. */
+const TOOL_ARITY: Record<DrawingToolId, number> = {
+  trendline: 2,
+  ray: 2,
+  rect: 2,
+  hline: 1,
+  vline: 1,
+};
+
+export function isDrawingTool(value: string): value is DrawingToolId {
+  return (DRAWING_TOOLS as readonly string[]).includes(value);
+}
 
 export interface ChartDrawingPoint {
   time: number;
@@ -34,11 +59,15 @@ export interface ChartDrawingPoint {
 }
 
 /** Persisted user drawing shape (webview `drawing.commit` payload). */
-export interface CommittedTrendlineDrawing {
+export interface CommittedDrawing {
   id: string;
-  tool: typeof DRAWING_TOOL_TRENDLINE;
-  points: [ChartDrawingPoint, ChartDrawingPoint];
+  tool: DrawingToolId;
+  /** One point for hline/vline, two for trendline/ray/rect. */
+  points: ChartDrawingPoint[];
 }
+
+/** @deprecated Kept for source compatibility; use {@link CommittedDrawing}. */
+export type CommittedTrendlineDrawing = CommittedDrawing;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -62,21 +91,25 @@ export function normalizeDrawingPoint(raw: unknown): ChartDrawingPoint | null {
 }
 
 /**
- * Normalize a `drawing.commit` payload into a trendline entity.
- * Rejects non-objects, wrong tool, missing id, or fewer than 2 valid points.
+ * Normalize a `drawing.commit` payload into a drawable entity.
+ * Rejects non-objects, unknown tools, missing id, or wrong point arity.
  */
-export function normalizeCommittedDrawing(raw: unknown): CommittedTrendlineDrawing | null {
+export function normalizeCommittedDrawing(raw: unknown): CommittedDrawing | null {
   try {
     if (!isPlainObject(raw)) return null;
     const id = typeof raw.id === 'string' ? raw.id.trim() : '';
     if (!id) return null;
     const tool = typeof raw.tool === 'string' ? raw.tool.trim() : '';
-    if (tool !== DRAWING_TOOL_TRENDLINE) return null;
-    if (!Array.isArray(raw.points) || raw.points.length < 2) return null;
-    const a = normalizeDrawingPoint(raw.points[0]);
-    const b = normalizeDrawingPoint(raw.points[1]);
-    if (!a || !b) return null;
-    return { id, tool: DRAWING_TOOL_TRENDLINE, points: [a, b] };
+    if (!isDrawingTool(tool)) return null;
+    const arity = TOOL_ARITY[tool];
+    if (!Array.isArray(raw.points) || raw.points.length < arity) return null;
+    const points: ChartDrawingPoint[] = [];
+    for (let i = 0; i < arity; i++) {
+      const p = normalizeDrawingPoint(raw.points[i]);
+      if (!p) return null;
+      points.push(p);
+    }
+    return { id, tool, points };
   } catch {
     return null;
   }
@@ -95,11 +128,11 @@ export function isUserDrawingBatch(raw: unknown): boolean {
   return true;
 }
 
-/** Keep only valid MVP trendlines from a drawings array. */
-export function normalizeUserDrawings(raw: unknown): CommittedTrendlineDrawing[] {
+/** Keep only valid user drawings from a drawings array. */
+export function normalizeUserDrawings(raw: unknown): CommittedDrawing[] {
   try {
     if (!Array.isArray(raw)) return [];
-    const out: CommittedTrendlineDrawing[] = [];
+    const out: CommittedDrawing[] = [];
     for (const entry of raw) {
       const d = normalizeCommittedDrawing(entry);
       if (d) out.push(d);
@@ -116,7 +149,7 @@ export function normalizeUserDrawings(raw: unknown): CommittedTrendlineDrawing[]
  */
 export function appendDrawingToDoc(
   doc: AxisChartDocV1,
-  drawing: CommittedTrendlineDrawing,
+  drawing: CommittedDrawing,
 ): AxisChartDocV1 {
   const prev = Array.isArray(doc.drawings) ? doc.drawings : [];
   const next: unknown[] = [];
@@ -127,10 +160,7 @@ export function appendDrawingToDoc(
   next.push({
     id: drawing.id,
     tool: drawing.tool,
-    points: [
-      { time: drawing.points[0].time, price: drawing.points[0].price },
-      { time: drawing.points[1].time, price: drawing.points[1].price },
-    ],
+    points: drawing.points.map((p) => ({ time: p.time, price: p.price })),
   });
   return { ...doc, drawings: next };
 }

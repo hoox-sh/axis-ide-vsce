@@ -56,13 +56,23 @@ describe('chart drawings normalize', () => {
     expect(normalizeDrawingPoint(null)).toBeNull();
   });
 
-  test('normalizeCommittedDrawing requires trendline + two points', () => {
+  test('normalizeCommittedDrawing requires a known tool + matching point arity', () => {
     const ok = normalizeCommittedDrawing(sampleTrendline);
     expect(ok).toEqual(sampleTrendline);
 
-    expect(normalizeCommittedDrawing({ ...sampleTrendline, tool: 'ray' })).toBeNull();
+    // two-point tools
+    for (const tool of ['ray', 'rect'] as const) {
+      expect(normalizeCommittedDrawing({ ...sampleTrendline, tool })?.tool).toBe(tool);
+    }
+    // one-point tools
+    const onePoint = { ...sampleTrendline, points: [{ time: 1, price: 1 }] };
+    expect(normalizeCommittedDrawing({ ...onePoint, tool: 'hline' })?.points).toHaveLength(1);
+    expect(normalizeCommittedDrawing({ ...onePoint, tool: 'vline' })?.points).toHaveLength(1);
+    // arity mismatches are rejected per tool
+    expect(normalizeCommittedDrawing({ ...onePoint, tool: 'trendline' })).toBeNull();
+    expect(normalizeCommittedDrawing({ ...sampleTrendline, tool: 'hline' })?.points).toHaveLength(1);
+    expect(normalizeCommittedDrawing({ ...sampleTrendline, tool: 'unknown-tool' })).toBeNull();
     expect(normalizeCommittedDrawing({ ...sampleTrendline, id: '' })).toBeNull();
-    expect(normalizeCommittedDrawing({ ...sampleTrendline, points: [{ time: 1, price: 1 }] })).toBeNull();
     expect(normalizeCommittedDrawing([])).toBeNull();
     expect(normalizeCommittedDrawing(null)).toBeNull();
   });
@@ -74,13 +84,19 @@ describe('chart drawings normalize', () => {
     expect(isUserDrawingBatch(null)).toBe(false);
   });
 
-  test('normalizeUserDrawings keeps valid trendlines only', () => {
+  test('normalizeUserDrawings keeps valid drawings of every tool', () => {
+    const ray = { id: 'r', tool: 'ray', points: [{ time: 1, price: 1 }, { time: 2, price: 2 }] };
+    const hline = { id: 'h', tool: 'hline', points: [{ time: 3, price: 3 }] };
+    const badRay = { id: 'bad', tool: 'ray', points: [{ time: 1, price: 1 }] };
     const list = normalizeUserDrawings([
       sampleTrendline,
+      ray,
+      hline,
+      badRay,
       { id: 'x', tool: 'trendline', points: [{ time: 1, price: 1 }] },
       { id: 'script', kind: 'line' },
     ]);
-    expect(list).toEqual([sampleTrendline]);
+    expect(list).toEqual([sampleTrendline, ray, hline]);
   });
 
   test('hostile getters fall through catch paths without throw', () => {
@@ -261,6 +277,20 @@ describe('drawing.commit → doc.drawings round-trip', () => {
 
     // Webview normalize mirrors host.
     expect(webNormalizeUserDrawings([sampleTrendline])).toEqual([sampleTrendline]);
+    expect(
+      webNormalizeUserDrawings([
+        { id: 'r', tool: 'ray', points: [{ time: 1, price: 1 }, { time: 2, price: 2 }] },
+        { id: 'h', tool: 'hline', points: [{ time: 1, price: 1 }] },
+        { id: 'v', tool: 'vline', points: [{ time: 2, price: 2 }] },
+        { id: 'q', tool: 'rect', points: [{ time: 1, price: 1 }, { time: 2, price: 2 }] },
+        { id: 'bad', tool: 'ray', points: [{ time: 1, price: 1 }] },
+      ]),
+    ).toEqual([
+      { id: 'r', tool: 'ray', points: [{ time: 1, price: 1 }, { time: 2, price: 2 }] },
+      { id: 'h', tool: 'hline', points: [{ time: 1, price: 1 }] },
+      { id: 'v', tool: 'vline', points: [{ time: 2, price: 2 }] },
+      { id: 'q', tool: 'rect', points: [{ time: 1, price: 1 }, { time: 2, price: 2 }] },
+    ]);
   });
 
   test('commit payload round-trips through serialize into document drawings', () => {

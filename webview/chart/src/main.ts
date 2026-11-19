@@ -19,16 +19,15 @@
 /**
  * AXIS chart webview: ready handshake → chart.init / chart.full / chart.delta.
  * Seq gap on delta → post chart.requestReload (host resume stub).
- * MVP trendline: toolbar → drawing.setTool; two clicks → drawing.commit.
+ * Toolbar → drawing tools: trendline/ray/rect (two clicks), hline/vline (one click); click commits via drawing.commit.
  */
 
 import '../../shared/tokens.css';
 import './style.css';
 import {
-  TOOL_TRENDLINE,
   createDrawingOverlay,
+  createDrawingPlacer,
   createLwcCoordAdapter,
-  createTrendlinePlacer,
   type DrawingOverlay,
 } from './drawings';
 import { createChartPainter, type ChartCrosshairSample, type ChartPainter } from './paint';
@@ -74,7 +73,7 @@ let overlay: DrawingOverlay | null = null;
 let apiRef: VsCodeApi | null = null;
 let rangeUnsub: (() => void) | null = null;
 let crosshairUnsub: (() => void) | null = null;
-const placer = createTrendlinePlacer();
+const placer = createDrawingPlacer();
 const hiddenPlots = new Set<string>();
 const OPEN_SOURCE_TOOL = 'open-source';
 /** Hide overlays when static lookahead grep fired. Not a live-safe proof. */
@@ -165,10 +164,7 @@ function postCommit(api: VsCodeApi, drawing: UserDrawing): void {
       payload: {
         id: drawing.id,
         tool: drawing.tool,
-        points: [
-          { time: drawing.points[0].time, price: drawing.points[0].price },
-          { time: drawing.points[1].time, price: drawing.points[1].price },
-        ],
+        points: drawing.points.map((p) => ({ time: p.time, price: p.price })),
       },
       ts: Date.now(),
     });
@@ -1229,6 +1225,7 @@ function debugBarCaption(index: number): string {
 }
 
 function renderDebugCursor(): void {
+  syncDebugButtons();
   const cursor = document.getElementById('chart-debug-cursor');
   const tag = document.getElementById('chart-debug-cursor-label');
   const readout = document.getElementById('chart-debug-readout');
@@ -1266,11 +1263,11 @@ function renderDebugCursor(): void {
 }
 
 function syncToolButton(): void {
-  const btn = document.getElementById('tool-trendline');
-  if (!btn) return;
-  const active = placer.tool === TOOL_TRENDLINE;
-  btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-  btn.classList.toggle('is-active', active);
+  for (const btn of Array.from(document.querySelectorAll<HTMLElement>('#chart-toolbar [data-tool]'))) {
+    const active = (btn.getAttribute('data-tool') ?? '') === placer.tool;
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    btn.classList.toggle('is-active', active);
+  }
   const shell = document.getElementById('chart-shell');
   if (shell) {
     shell.setAttribute('data-axis-tool', placer.tool ?? '');
@@ -1336,14 +1333,41 @@ function onToolbarClick(event: Event): void {
       return;
     }
     if (action === 'debug-start') {
-      postSelectTrade(0);
+      seekToBar(0);
+      return;
+    }
+    if (action === 'debug-back') {
+      seekToBar((state.debugBarIndex ?? 0) - 1);
+      return;
+    }
+    if (action === 'debug-jump-back') {
+      seekToBar((state.debugBarIndex ?? 0) - JUMP_BARS);
       return;
     }
     if (action === 'debug-step') {
       const cur = state.debugBarIndex;
       const next = cur === null || !Number.isFinite(cur) ? 0 : Math.trunc(cur) + 1;
-      const last = state.bars.length > 0 ? state.bars.length - 1 : next;
-      postSelectTrade(Math.min(next, last));
+      seekToBar(next);
+      return;
+    }
+    if (action === 'debug-jump-fwd') {
+      seekToBar((state.debugBarIndex ?? -1) + JUMP_BARS);
+      return;
+    }
+    if (action === 'debug-last') {
+      seekToBar(state.bars.length - 1);
+      return;
+    }
+    if (action === 'debug-prev-trade') {
+      const cur = state.debugBarIndex ?? Number.POSITIVE_INFINITY;
+      const prev = tradeBarIndices().filter((i) => i < cur).pop();
+      if (prev !== undefined) seekToBar(prev);
+      return;
+    }
+    if (action === 'debug-next-trade') {
+      const cur = state.debugBarIndex ?? Number.NEGATIVE_INFINITY;
+      const next = tradeBarIndices().find((i) => i > cur);
+      if (next !== undefined) seekToBar(next);
       return;
     }
     if (action === 'inputs') {
@@ -1377,13 +1401,16 @@ function onToolbarClick(event: Event): void {
   const btn = target.closest('[data-tool]');
   if (!(btn instanceof HTMLElement)) return;
   const tool = btn.getAttribute('data-tool') ?? '';
-  if (tool !== TOOL_TRENDLINE) return;
-  const next = placer.tool === TOOL_TRENDLINE ? null : TOOL_TRENDLINE;
-  placer.setTool(next);
+  const wasActive = placer.tool === tool;
+  placer.setTool(wasActive ? null : tool);
+  if (placer.tool === null && !wasActive) {
+    // Unknown tool name — leave placer untouched.
+    return;
+  }
   syncToolButton();
-  // drawing.setTool for trendline/cursor is local-only UI state (placer + data-axis-tool).
+  // Drawing tools are local-only UI state (placer + data-axis-tool).
   // The host only acts on drawing.setTool for OPEN_CHART_SOURCE_TOOL ('open-source');
-  // trendline/cursor posts are intentionally NOT sent to avoid a silent no-op.
+  // tool posts are intentionally NOT sent to avoid a silent no-op.
   redrawOverlay();
 }
 
@@ -1427,9 +1454,47 @@ function nearestBarIndex(time: number): number {
   return best;
 }
 
+/** Sorted unique bar indices that carry a trade (barIndex wins, else time lookup). */
+function tradeBarIndices(): number[] {
+  const set = new Set<number>();
+  for (const trade of state.strategy?.trades ?? []) {
+    const idx = tradeBarIndex(trade);
+    if (idx !== undefined && idx >= 0 && idx < state.bars.length) set.add(idx);
+  }
+  return [...set].sort((a, b) => a - b);
+}
+
+const JUMP_BARS = 10;
+
+function seekToBar(index: number): void {
+  if (state.bars.length === 0 || disposed || !apiRef) return;
+  const last = state.bars.length - 1;
+  postSelectTrade(Math.max(0, Math.min(last, Math.trunc(index))));
+}
+
+/** Enable/disable the debug nav buttons from current bars/trades/cursor state. */
+function syncDebugButtons(): void {
+  const cur = state.debugBarIndex;
+  const last = state.bars.length - 1;
+  const setDisabled = (id: string, disabled: boolean): void => {
+    const el = document.getElementById(id);
+    if (el instanceof HTMLButtonElement) el.disabled = disabled;
+  };
+  const empty = state.bars.length === 0;
+  setDisabled('chart-debug-start', empty || cur === 0);
+  setDisabled('chart-debug-back', empty || (cur !== null && cur <= 0));
+  setDisabled('chart-debug-jump-back', empty || (cur !== null && cur <= 0));
+  setDisabled('chart-debug-step', empty || (cur !== null && cur >= last));
+  setDisabled('chart-debug-jump-fwd', empty || (cur !== null && cur >= last));
+  setDisabled('chart-debug-last', empty || cur === last);
+  const trades = tradeBarIndices();
+  setDisabled('chart-debug-prev-trade', trades.length === 0 || !trades.some((i) => i < (cur ?? Number.POSITIVE_INFINITY)));
+  setDisabled('chart-debug-next-trade', trades.length === 0 || !trades.some((i) => i > (cur ?? Number.NEGATIVE_INFINITY)));
+}
+
 function onStageClick(event: MouseEvent): void {
   if (disposed || !apiRef) return;
-  if (placer.tool !== TOOL_TRENDLINE) {
+  if (placer.tool === null) {
     const t = event.target;
     if (
       t instanceof Element &&
@@ -1527,6 +1592,14 @@ function main(): void {
 
   const toolbar = document.getElementById('chart-toolbar');
   toolbar?.addEventListener('click', onToolbarClick);
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || disposed) return;
+    if (placer.tool) {
+      placer.setTool(null);
+      syncToolButton();
+      redrawOverlay();
+    }
+  });
   document.getElementById('chart-layers')?.addEventListener('click', onLayersClick);
   document.getElementById('chart-inputs-apply')?.addEventListener('click', (event) => {
     event.stopPropagation();

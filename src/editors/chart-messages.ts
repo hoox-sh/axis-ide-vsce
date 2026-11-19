@@ -144,7 +144,7 @@ export function handleChartWebviewMessage(
           error: {
             code: 'BAD_PAYLOAD',
             message:
-              'drawing.commit requires id, tool "trendline", and two {time,price} points',
+              'drawing.commit requires id, a known tool (trendline|ray|rect|hline|vline), and its points ({time,price})',
           },
         };
       }

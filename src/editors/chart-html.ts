@@ -123,7 +123,11 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
           <path d="m 1148.68,892.158 91.71,-0.025 84.61,84.679 -0.01,91.668 c -30.37,0.36 -61.52,0.06 -91.94,0.09 l -84.38,-84.377 z"/>
         </g>
       </svg>
-      <button type="button" id="tool-trendline" class="chart-toolbar__btn" data-tool="trendline" aria-pressed="false" title="Trendline" aria-label="Trendline">${axisIconLabel('trendline', 'Trendline', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
+      <button type="button" id="tool-trendline" class="chart-toolbar__btn" data-tool="trendline" aria-pressed="false" title="Trendline (two clicks)" aria-label="Trendline">${axisIconLabel('trendline', 'Trendline', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
+      <button type="button" id="tool-ray" class="chart-toolbar__btn" data-tool="ray" aria-pressed="false" title="Ray (two clicks, extends past second point)" aria-label="Ray">${axisIconLabel('ray', 'Ray', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
+      <button type="button" id="tool-rect" class="chart-toolbar__btn" data-tool="rect" aria-pressed="false" title="Rectangle (two clicks)" aria-label="Rectangle">${axisIconLabel('rect', 'Rect', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
+      <button type="button" id="tool-hline" class="chart-toolbar__btn" data-tool="hline" aria-pressed="false" title="Horizontal line (one click)" aria-label="Horizontal line">${axisIconLabel('hline', 'H-Line', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
+      <button type="button" id="tool-vline" class="chart-toolbar__btn" data-tool="vline" aria-pressed="false" title="Vertical line (one click)" aria-label="Vertical line">${axisIconLabel('vline', 'V-Line', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
       <button type="button" id="tool-layers" class="chart-toolbar__btn" data-chrome="layers" aria-pressed="false" title="Layers" aria-label="Layers">${axisIconLabel('layers', 'Layers', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
       <button type="button" id="tool-data" class="chart-toolbar__btn" data-chrome="data" aria-pressed="false" title="Data window" aria-label="Data window">${axisIconLabel('data', 'Data', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
       <button type="button" id="tool-legend" class="chart-toolbar__btn" data-chrome="legend" aria-pressed="true" title="Legend" aria-label="Legend">${axisIconLabel('legend', 'Legend', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
@@ -138,8 +142,15 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
       </div>
       <span id="chart-run-status" class="chart-run-status" role="status" hidden></span>
       <div id="chart-debug" class="chart-debug" role="group" aria-label="Bar step">
-        <button type="button" id="chart-debug-start" class="chart-toolbar__btn" data-chrome="debug-start" title="Start on the first bar" aria-label="Start on the first bar">${axisIconLabel('debug-start', 'Start', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
-        <button type="button" id="chart-debug-step" class="chart-toolbar__btn" data-chrome="debug-step" title="Step one bar" aria-label="Step one bar">${axisIconLabel('debug-step', 'Step', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
+        <button type="button" id="chart-debug-start" class="chart-toolbar__btn" data-chrome="debug-start" title="Jump to first bar" aria-label="Jump to first bar">${axisIconLabel('debug-start', 'First', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
+        <button type="button" id="chart-debug-jump-back" class="chart-toolbar__btn" data-chrome="debug-jump-back" title="Back 10 bars" aria-label="Back 10 bars">${axisIconLabel('jump-back', '-10', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
+        <button type="button" id="chart-debug-back" class="chart-toolbar__btn" data-chrome="debug-back" title="Back one bar" aria-label="Back one bar">${axisIconLabel('debug-back', '-1', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
+        <button type="button" id="chart-debug-step" class="chart-toolbar__btn" data-chrome="debug-step" title="Forward one bar" aria-label="Forward one bar">${axisIconLabel('debug-step', '+1', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
+        <button type="button" id="chart-debug-jump-fwd" class="chart-toolbar__btn" data-chrome="debug-jump-fwd" title="Forward 10 bars" aria-label="Forward 10 bars">${axisIconLabel('jump-fwd', '+10', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
+        <button type="button" id="chart-debug-last" class="chart-toolbar__btn" data-chrome="debug-last" title="Jump to last bar" aria-label="Jump to last bar">${axisIconLabel('debug-last', 'Last', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
+        <span class="chart-debug__sep" aria-hidden="true"></span>
+        <button type="button" id="chart-debug-prev-trade" class="chart-toolbar__btn" data-chrome="debug-prev-trade" title="Previous trade" aria-label="Previous trade">${axisIconLabel('trade-prev', 'Prev', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
+        <button type="button" id="chart-debug-next-trade" class="chart-toolbar__btn" data-chrome="debug-next-trade" title="Next trade" aria-label="Next trade">${axisIconLabel('trade-next', 'Next', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
         <span id="chart-debug-readout" class="chart-debug__readout" hidden></span>
       </div>
       <button type="button" id="chart-toggle-inputs" class="chart-toolbar__btn" data-chrome="inputs" aria-pressed="false" hidden title="Inputs" aria-label="Inputs">${axisIconLabel('inputs', 'Inputs', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>

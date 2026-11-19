@@ -17,13 +17,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * MVP trendline chrome — SVG overlay + two-click place → drawing.commit.
+ * User drawing chrome — SVG overlay.
+ * Tools: trendline / ray / rect (two clicks), hline / vline (one click).
  */
 
 import type { IChartApi, ISeriesApi, UTCTimestamp } from 'lightweight-charts';
 import type { EngineDrawing, UserDrawing } from './state';
 
 export const TOOL_TRENDLINE = 'trendline' as const;
+export const TOOL_RAY = 'ray' as const;
+export const TOOL_RECT = 'rect' as const;
+export const TOOL_HLINE = 'hline' as const;
+export const TOOL_VLINE = 'vline' as const;
+export type DrawingTool = UserDrawing['tool'];
+export const DRAWING_TOOLS: readonly DrawingTool[] = ['trendline', 'ray', 'rect', 'hline', 'vline'];
+const TWO_CLICK: ReadonlySet<string> = new Set([TOOL_TRENDLINE, TOOL_RAY, TOOL_RECT]);
 
 export interface ChartPoint {
   time: number;
@@ -40,6 +48,10 @@ export interface CoordAdapter {
   toChartPoint(x: number, y: number): ChartPoint | null;
   /** Chart time/price → pixel; null when off-scale. */
   toPixel(point: ChartPoint): { x: number; y: number } | null;
+  /** Price → y pixel (axis-only mapping). Optional; overlay falls back to toPixel. */
+  priceToY?(price: number): number | null;
+  /** Time → x pixel. Optional; overlay falls back to toPixel. */
+  timeToX?(time: number): number | null;
 }
 
 /** Build coord adapter from LWC chart + series (stub returns nulls). */
@@ -62,6 +74,28 @@ export function createLwcCoordAdapter(
               : Number(rawTime);
         if (!Number.isFinite(time) || !Number.isFinite(price)) return null;
         return { time, price };
+      } catch {
+        return null;
+      }
+    },
+    priceToY(price: number): number | null {
+      if (!series) return null;
+      try {
+        const y = series.priceToCoordinate(price);
+        if (y === null) return null;
+        const n = Number(y);
+        return Number.isFinite(n) ? Number(y) : null;
+      } catch {
+        return null;
+      }
+    },
+    timeToX(time: number): number | null {
+      if (!chart) return null;
+      try {
+        const x = chart.timeScale().timeToCoordinate(time as UTCTimestamp);
+        if (x === null) return null;
+        const n = Number(x);
+        return Number.isFinite(n) ? Number(x) : null;
       } catch {
         return null;
       }
@@ -318,6 +352,89 @@ function paintEngineDrawing(
   }
 }
 
+function svgSize(svg: SVGSVGElement): { w: number; h: number } {
+  const w = svg.clientWidth > 0 ? svg.clientWidth : 1600;
+  const h = svg.clientHeight > 0 ? svg.clientHeight : 900;
+  return { w, h };
+}
+
+function yForPrice(coords: CoordAdapter, price: number, time?: number): number | null {
+  if (coords.priceToY) {
+    const y = coords.priceToY(price);
+    if (y !== null) return y;
+  }
+  if (time !== undefined) return coords.toPixel({ time, price })?.y ?? null;
+  return null;
+}
+
+function xForTime(coords: CoordAdapter, time: number, priceHint = 0): number | null {
+  if (coords.timeToX) {
+    const x = coords.timeToX(time);
+    if (x !== null) return x;
+  }
+  return coords.toPixel({ time, price: priceHint })?.x ?? null;
+}
+
+/** Paint one committed user drawing. Never throws — bad input is skipped. */
+function paintUserDrawing(svg: SVGSVGElement, d: UserDrawing, coords: CoordAdapter): void {
+  const { w, h } = svgSize(svg);
+  if (d.tool === 'hline' || d.tool === 'vline') {
+    const p = d.points[0];
+    if (!p) return;
+    if (d.tool === 'hline') {
+      const y = yForPrice(coords, p.price, p.time);
+      if (y === null) return;
+      appendLine(svg, 0, y, w, y, 'drawing-overlay__line');
+      const hx = xForTime(coords, p.time, p.price);
+      if (hx !== null) appendHandle(svg, hx, y);
+      return;
+    }
+    const x = xForTime(coords, p.time, p.price);
+    if (x === null) return;
+    appendLine(svg, x, 0, x, h, 'drawing-overlay__line');
+    const hy = yForPrice(coords, p.price, p.time);
+    appendHandle(svg, x, hy ?? h / 2);
+    return;
+  }
+
+  const a = d.points[0] ? coords.toPixel(d.points[0]) : null;
+  const b = d.points[1] ? coords.toPixel(d.points[1]) : null;
+  if (!a || !b) return;
+  if (d.tool === 'trendline') {
+    appendLine(svg, a.x, a.y, b.x, b.y, 'drawing-overlay__line');
+    appendHandle(svg, a.x, a.y);
+    appendHandle(svg, b.x, b.y);
+    return;
+  }
+  if (d.tool === 'ray') {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-3) {
+      appendHandle(svg, a.x, a.y);
+      return;
+    }
+    const reach = Math.max(w, h) * 2;
+    const ex = a.x + (dx / len) * reach;
+    const ey = a.y + (dy / len) * reach;
+    appendLine(svg, a.x, a.y, ex, ey, 'drawing-overlay__line');
+    appendHandle(svg, a.x, a.y);
+    appendHandle(svg, b.x, b.y);
+    return;
+  }
+  if (d.tool === 'rect') {
+    const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    rect.setAttribute('x', String(Math.min(a.x, b.x)));
+    rect.setAttribute('y', String(Math.min(a.y, b.y)));
+    rect.setAttribute('width', String(Math.max(1, Math.abs(b.x - a.x))));
+    rect.setAttribute('height', String(Math.max(1, Math.abs(b.y - a.y))));
+    rect.setAttribute('class', 'drawing-overlay__user-rect');
+    svg.appendChild(rect);
+    appendHandle(svg, a.x, a.y);
+    appendHandle(svg, b.x, b.y);
+  }
+}
+
 /** SVG overlay that maps committed (+ optional draft) drawings via coords. */
 export function createDrawingOverlay(
   svg: SVGSVGElement,
@@ -338,13 +455,7 @@ export function createDrawingOverlay(
         }
       }
       for (const d of drawings) {
-        if (d.tool !== TOOL_TRENDLINE || d.points.length < 2) continue;
-        const a = coords.toPixel(d.points[0]);
-        const b = coords.toPixel(d.points[1]);
-        if (!a || !b) continue;
-        appendLine(svg, a.x, a.y, b.x, b.y, 'drawing-overlay__line');
-        appendHandle(svg, a.x, a.y);
-        appendHandle(svg, b.x, b.y);
+        paintUserDrawing(svg, d, coords);
       }
       if (draft) {
         const p = coords.toPixel(draft);
@@ -368,47 +479,60 @@ export function createDrawingOverlay(
 
 let drawingSeq = 0;
 
-/** Stable-enough id for a committed trendline (webview-generated). */
+/** Stable-enough id for a committed drawing (webview-generated). */
 export function nextDrawingId(): string {
   drawingSeq += 1;
-  return `tl-${Date.now().toString(36)}-${drawingSeq}`;
+  return `drw-${Date.now().toString(36)}-${drawingSeq}`;
 }
 
-export interface TrendlinePlacer {
-  readonly tool: string | null;
+export interface DrawingPlacer {
+  readonly tool: DrawingTool | null;
   setTool(tool: string | null): void;
-  /** Returns a commit payload when the second point lands; otherwise null. */
+  /** Returns a commit payload when the placement completes; otherwise null. */
   onClick(point: ChartPoint): UserDrawing | null;
   getDraft(): ChartPoint | null;
   resetDraft(): void;
 }
 
-/** Two-click trendline placer (stays in tool mode after commit). */
-export function createTrendlinePlacer(): TrendlinePlacer {
-  let tool: string | null = null;
+/** @deprecated Kept for source compatibility. */
+export type TrendlinePlacer = DrawingPlacer;
+
+/**
+ * Placement state machine for the user drawing tools.
+ * trendline / ray / rect take two clicks; hline / vline commit on the first.
+ * The tool stays active after a commit until toggled off.
+ */
+export function createDrawingPlacer(): DrawingPlacer {
+  let tool: DrawingTool | null = null;
   let draft: ChartPoint | null = null;
+
+  const commit = (t: DrawingTool, points: ChartPoint[]): UserDrawing => ({
+    id: nextDrawingId(),
+    tool: t,
+    points,
+  });
 
   return {
     get tool() {
       return tool;
     },
     setTool(next: string | null): void {
-      tool = next === TOOL_TRENDLINE ? TOOL_TRENDLINE : next && next.length > 0 ? next : null;
-      if (tool !== TOOL_TRENDLINE) draft = null;
+      const t = typeof next === 'string' ? next : null;
+      tool = t && (DRAWING_TOOLS as readonly string[]).includes(t) ? (t as DrawingTool) : null;
+      draft = null;
     },
     onClick(point: ChartPoint): UserDrawing | null {
-      if (tool !== TOOL_TRENDLINE) return null;
-      if (!draft) {
-        draft = point;
-        return null;
+      if (!tool) return null;
+      if (TWO_CLICK.has(tool)) {
+        if (!draft) {
+          draft = point;
+          return null;
+        }
+        const drawing = commit(tool, [draft, point]);
+        draft = null;
+        return drawing;
       }
-      const drawing: UserDrawing = {
-        id: nextDrawingId(),
-        tool: TOOL_TRENDLINE,
-        points: [draft, point],
-      };
-      draft = null;
-      return drawing;
+      return commit(tool, [point]);
     },
     getDraft(): ChartPoint | null {
       return draft;
@@ -418,3 +542,6 @@ export function createTrendlinePlacer(): TrendlinePlacer {
     },
   };
 }
+
+/** @deprecated Kept for source compatibility; use {@link createDrawingPlacer}. */
+export const createTrendlinePlacer = createDrawingPlacer;

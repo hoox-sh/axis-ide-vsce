@@ -360,7 +360,7 @@ body {
   z-index: 2;
 }
 
-.chart-shell[data-axis-tool='trendline'] .drawing-overlay {
+.chart-shell[data-axis-tool]:not([data-axis-tool='']) .drawing-overlay {
   /* Clicks hit the stage/host; overlay stays non-interactive for pan. */
   pointer-events: none;
 }
@@ -369,6 +369,13 @@ body {
   stroke: var(--vscode-charts-orange, #ce9178);
   stroke-width: 1.5;
   fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.drawing-overlay__user-rect {
+  fill: rgba(206, 145, 120, 0.14);
+  stroke: var(--vscode-charts-orange, #ce9178);
+  stroke-width: 1.5;
   vector-effect: non-scaling-stroke;
 }
 

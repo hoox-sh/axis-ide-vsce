@@ -33,11 +33,22 @@ export interface ChartBar {
   volume?: number;
 }
 
-/** MVP user trendline (mirrors host CommittedTrendlineDrawing). */
+export type UserDrawingTool = 'trendline' | 'ray' | 'rect' | 'hline' | 'vline';
+export const USER_DRAWING_TOOLS: readonly UserDrawingTool[] = ['trendline', 'ray', 'rect', 'hline', 'vline'];
+/** Points per tool (hline/vline commit a single anchor point). */
+export const USER_DRAWING_ARITY: Record<UserDrawingTool, number> = {
+  trendline: 2,
+  ray: 2,
+  rect: 2,
+  hline: 1,
+  vline: 1,
+};
+
+/** User-committed drawing (mirrors host CommittedDrawing). */
 export interface UserDrawing {
   id: string;
-  tool: 'trendline';
-  points: [{ time: number; price: number }, { time: number; price: number }];
+  tool: UserDrawingTool;
+  points: Array<{ time: number; price: number }>;
 }
 
 export interface ChartPlugins {
@@ -836,7 +847,7 @@ export function isUserDrawingBatch(raw: unknown): boolean {
   return true;
 }
 
-/** Keep only valid MVP trendlines. */
+/** Keep only valid user drawings (known tool + matching point count). */
 export function normalizeUserDrawings(raw: unknown): UserDrawing[] {
   try {
     if (!Array.isArray(raw)) return [];
@@ -845,13 +856,21 @@ export function normalizeUserDrawings(raw: unknown): UserDrawing[] {
       if (!isPlainObject(entry)) continue;
       const id = typeof entry.id === 'string' ? entry.id.trim() : '';
       const tool = typeof entry.tool === 'string' ? entry.tool.trim() : '';
-      if (!id || tool !== 'trendline' || !Array.isArray(entry.points) || entry.points.length < 2) {
-        continue;
+      if (!id || !(USER_DRAWING_TOOLS as readonly string[]).includes(tool)) continue;
+      const t = tool as UserDrawingTool;
+      const arity = USER_DRAWING_ARITY[t];
+      if (!Array.isArray(entry.points) || entry.points.length < arity) continue;
+      const points: Array<{ time: number; price: number }> = [];
+      for (let i = 0; i < arity; i++) {
+        const p = normalizeDrawingPoint(entry.points[i]);
+        if (!p) {
+          points.length = 0;
+          break;
+        }
+        points.push(p);
       }
-      const a = normalizeDrawingPoint(entry.points[0]);
-      const b = normalizeDrawingPoint(entry.points[1]);
-      if (!a || !b) continue;
-      out.push({ id, tool: 'trendline', points: [a, b] });
+      if (points.length !== arity) continue;
+      out.push({ id, tool: t, points });
     }
     return out;
   } catch {

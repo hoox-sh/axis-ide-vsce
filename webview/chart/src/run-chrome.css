@@ -53,6 +53,18 @@
   flex: 0 0 auto;
 }
 
+.chart-debug button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.chart-debug__sep {
+  width: 1px;
+  height: 16px;
+  background: var(--axis-border, var(--vscode-widget-border, rgba(128, 128, 128, 0.35)));
+  flex: 0 0 auto;
+}
+
 .chart-debug__readout {
   font-size: 11px;
   font-variant-numeric: tabular-nums;

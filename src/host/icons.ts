@@ -33,6 +33,12 @@ export const AXIS_ICON_IDS = [
   'start',
   'debug-start',
   'debug-step',
+  'debug-back',
+  'jump-back',
+  'jump-fwd',
+  'debug-last',
+  'trade-prev',
+  'trade-next',
   'breakpoint',
   'output',
   'engine',
@@ -43,6 +49,10 @@ export const AXIS_ICON_IDS = [
   'clear',
   'menu',
   'trendline',
+  'ray',
+  'rect',
+  'hline',
+  'vline',
   'layers',
   'legend',
   'fullscreen',
@@ -82,6 +92,18 @@ const PATHS: Record<AxisIconId, string> = {
     '<path d="M3.5 3.5v9M6.5 3.5v9l7-4.5z"/>',
   'debug-step':
     '<path d="M3.5 8h6.5M7.5 5l3.5 3-3.5 3M13 3.5v9"/>',
+  'debug-back':
+    '<path d="M10 4 5.5 8 10 12"/>',
+  'jump-back':
+    '<path d="M9 4 4.5 8 9 12M13 4 8.5 8 13 12"/>',
+  'jump-fwd':
+    '<path d="M7 4 11.5 8 7 12M3 4l4.5 4L3 12"/>',
+  'debug-last':
+    '<path d="M12.5 3.5v9M9.5 3.5v9l-7-4.5z"/>',
+  'trade-prev':
+    '<path d="M4.5 4v8M12 4.5 7.5 8l4.5 3.5"/>',
+  'trade-next':
+    '<path d="M11.5 4v8M4 4.5 8.5 8 4 11.5"/>',
   breakpoint: '<circle cx="8" cy="8" r="3.2"/>',
   output:
     '<rect x="2.5" y="3" width="11" height="10" rx="1.2"/><path d="M4.5 6h3M4.5 8.5h5"/>',
@@ -97,6 +119,10 @@ const PATHS: Record<AxisIconId, string> = {
     '<path d="M4 5h8l-.7 8.2a1 1 0 0 1-1 .8H5.7a1 1 0 0 1-1-.8L4 5z"/><path d="M6.5 3.5h3M3.5 5h9"/>',
   menu: '<path d="M3.5 5h9M3.5 8h9M3.5 11h9"/>',
   trendline: '<path d="M3 12.5 7 7l3 2.5 3.5-5.5"/><circle cx="7" cy="7" r="1"/><circle cx="13.5" cy="4" r="1"/>',
+  ray: '<path d="M3 13 13 3"/><circle cx="3" cy="13" r="1"/>',
+  rect: '<rect x="3" y="4" width="10" height="8" rx="1"/>',
+  hline: '<path d="M2 8h12"/><circle cx="8" cy="8" r="1.1"/>',
+  vline: '<path d="M8 2v12"/><circle cx="8" cy="8" r="1.1"/>',
   layers:
     '<path d="M8 2.8 13.2 6 8 9.2 2.8 6z"/><path d="M2.8 8.2 8 11.4l5.2-3.2M2.8 10.4 8 13.6l5.2-3.2"/>',
   legend:

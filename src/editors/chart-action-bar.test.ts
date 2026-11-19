@@ -50,6 +50,10 @@ function buildHtml(): string {
 /** Every action-bar button id that must have a click path (local toggle or postMessage). */
 const ACTION_BAR_BUTTON_IDS = [
   'tool-trendline',
+  'tool-ray',
+  'tool-rect',
+  'tool-hline',
+  'tool-vline',
   'tool-layers',
   'tool-data',
   'tool-legend',
@@ -57,7 +61,13 @@ const ACTION_BAR_BUTTON_IDS = [
   'tool-open-source',
   'tool-live-safe',
   'chart-debug-start',
+  'chart-debug-jump-back',
+  'chart-debug-back',
   'chart-debug-step',
+  'chart-debug-jump-fwd',
+  'chart-debug-last',
+  'chart-debug-prev-trade',
+  'chart-debug-next-trade',
   'chart-toggle-inputs',
   'chart-toggle-strategy',
   'chart-toggle-volume-pane',
@@ -75,7 +85,13 @@ const CHROME_ATTRIBUTES = [
   'open-source',
   'live-safe',
   'debug-start',
+  'debug-jump-back',
+  'debug-back',
   'debug-step',
+  'debug-jump-fwd',
+  'debug-last',
+  'debug-prev-trade',
+  'debug-next-trade',
   'inputs',
   'strategy',
   'pane-volume',
@@ -83,7 +99,7 @@ const CHROME_ATTRIBUTES = [
 ] as const;
 
 /** Every data-tool attribute value present in the toolbar markup — each must be handled in main.ts. */
-const TOOL_ATTRIBUTES = ['trendline'] as const;
+const TOOL_ATTRIBUTES = ['trendline', 'ray', 'rect', 'hline', 'vline'] as const;
 
 /** View→host envelope types used by the action bar — each must map to a handled ChartMessageHandle kind. */
 const ACTION_BAR_VIEW_TO_HOST_TYPES = [
