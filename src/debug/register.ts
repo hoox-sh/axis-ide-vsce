@@ -38,12 +38,17 @@ import { lastBarDebugLaunch } from './snapshot';
 
 export type AxisBarDebugAdapter = 'inline' | 'executable';
 
-const DEFAULT_ADAPTER: AxisBarDebugAdapter = 'executable';
+/**
+ * Trust-the-trade (strategy row → Variables) needs command-palette seek.
+ * Prefer inline by default; executable remains for out-of-process DAP but
+ * cannot seek/step from host commands.
+ */
+const DEFAULT_ADAPTER: AxisBarDebugAdapter = 'inline';
 
 function readDebugAdapter(): AxisBarDebugAdapter {
   try {
     const raw = workspace.getConfiguration('axis.debug').get('adapter', DEFAULT_ADAPTER);
-    return raw === 'inline' ? 'inline' : 'executable';
+    return raw === 'executable' ? 'executable' : 'inline';
   } catch {
     return DEFAULT_ADAPTER;
   }
@@ -167,6 +172,8 @@ export function registerAxisBarDebugger(
     },
     seekToBar: async (index: number) => {
       if (adapterMode === 'executable') {
+        // Still paint the chart cursor so the row click feels responsive.
+        notifyChart({ type: 'chart.debugCursor', payload: { barIndex: Math.trunc(index) } });
         const running =
           debug.activeDebugSession?.type === AXIS_BAR_DAP_TYPE;
         if (!running) {
@@ -178,7 +185,7 @@ export function registerAxisBarDebugger(
           });
         }
         void window.showInformationMessage(
-          'AXIS: Use the VS Code debug UI to step/seek bars. Command-palette seeking requires inline adapter mode.',
+          'AXIS: Chart cursor updated. For Variables + seek, set axis.debug.adapter to inline (Trust-the-trade default).',
         );
         return;
       }

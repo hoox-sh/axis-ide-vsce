@@ -49,7 +49,7 @@ const extOpts = {
   ...common,
   entryPoints: ['src/extension.ts'],
   outfile: 'out/extension.js',
-  external: ['vscode', 'ccxt'],
+  external: ['vscode'],
 };
 
 const adapterOpts = {

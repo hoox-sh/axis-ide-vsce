@@ -264,6 +264,8 @@ export function chartFullFromRunResult(
   if (result.window !== undefined) full.window = result.window;
   if (result.strategy !== undefined) full.strategy = result.strategy;
   if (result.scriptType !== undefined) full.scriptType = result.scriptType;
+  if (typeof result.overlay === 'boolean') full.overlay = result.overlay;
+  if (result.scriptName) full.scriptName = result.scriptName;
   return full;
 }
 

@@ -17,12 +17,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * Shared data pick (symbol / timeframe / mock vs datafeed vs workspace CSV)
- * applied to `*.axis.json`. CSV path is `barsPath` on the doc. Settings
- * (`useMockBars`, datafeed URL) stay in configuration.
+ * Shared data pick (symbol / timeframe / CSV, Sample, Coinbase, or Bybit)
+ * applied to `*.axis.json`. CSV path is `barsPath` on the doc. Sample and
+ * the venue stay in configuration (`useMockBars`, `axis.datafeed.exchange`).
  */
 
 import type { AxisChartDocV1 } from '../editors/chart-document';
+import type { VenueExchangeId } from './venue-exchange';
 
 /** Timeframe quick-pick rows. `label` is the stored interval. */
 export const DATA_TIMEFRAME_CHOICES = [
@@ -40,17 +41,17 @@ export type DataTimeframe = (typeof DATA_TIMEFRAME_CHOICES)[number]['label'];
 /** Quick-pick copy. Labels are the words a person sees — not setting names. */
 export const DATA_PICK_COPY = {
   symbolTitle: 'Symbol',
-  symbolPrompt: 'Symbol, such as BTC/USDT',
+  symbolPrompt: 'Symbol, such as BTC/USDT (pair form)',
   timeframeTitle: 'Timeframe',
   timeframePlaceholder: 'Choose a timeframe',
   sourceTitle: 'Bars',
-  sourcePlaceholder: 'CSV, sample candles, or a local feed',
+  sourcePlaceholder: 'CSV, Sample, Coinbase, or Bybit',
   csvTitle: 'CSV',
   csvBrowseLabel: 'Browse for a CSV…',
   csvBrowseDescription: 'Pick a .csv file of candles',
 } as const;
 
-export type DataSourceId = 'csv' | 'mock' | 'feed';
+export type DataSourceId = 'csv' | 'mock' | 'coinbase' | 'bybit';
 
 export interface DataSourceChoice {
   id: DataSourceId;
@@ -59,28 +60,26 @@ export interface DataSourceChoice {
   detail?: string;
 }
 
-/** Bars source rows: CSV, sample candles, local feed. No symbol browser. */
-export function dataSourceChoices(opts?: {
-  datafeedUrl?: string;
-  barsPath?: string;
-}): DataSourceChoice[] {
+/** Bars source rows: CSV, Sample, Coinbase, Bybit. Pair form stays on the symbol step. */
+export function dataSourceChoices(opts?: { barsPath?: string }): DataSourceChoice[] {
   const barsPath = opts?.barsPath?.trim() ?? '';
-  const url = opts?.datafeedUrl?.trim() ?? '';
-  const csv: DataSourceChoice = {
-    id: 'csv',
-    label: 'CSV',
-    description: barsPath ? barsPath : 'OHLCV file (time, open, high, low, close)',
-  };
-  const feed: DataSourceChoice = {
-    id: 'feed',
-    label: 'Local feed',
-    description: 'Candles from the local axis-datafeed sidecar on this machine',
-  };
-  if (url) feed.detail = url;
   return [
-    csv,
+    {
+      id: 'csv',
+      label: 'CSV',
+      description: barsPath ? barsPath : 'OHLCV file (time, open, high, low, close)',
+    },
     { id: 'mock', label: 'Sample candles', description: 'Built-in sample bars' },
-    feed,
+    {
+      id: 'coinbase',
+      label: 'Coinbase',
+      description: 'Public candles. BTC/USD maps to BTC-USD.',
+    },
+    {
+      id: 'bybit',
+      label: 'Bybit',
+      description: 'Public spot klines. BTC/USDT maps to BTCUSDT.',
+    },
   ];
 }
 
@@ -91,7 +90,14 @@ export function dataSourceLabel(id: DataSourceId, barsPath?: string): string {
     return path ? `CSV ${path}` : 'CSV';
   }
   if (id === 'mock') return 'sample candles';
-  return 'local feed';
+  if (id === 'coinbase') return 'Coinbase';
+  return 'Bybit';
+}
+
+/** Venue id written when Pick Data chooses Coinbase or Bybit. */
+export function venueIdForSource(id: DataSourceId): VenueExchangeId | undefined {
+  if (id === 'coinbase' || id === 'bybit') return id;
+  return undefined;
 }
 
 export function formatDataPickSummary(symbol: string, interval: string, source: string): string {

@@ -19,8 +19,8 @@
 /**
  * Resolve bars + seriesKey for a run from an optional sibling chart doc (PR-06b).
  * Bars come from {@link resolveHistoryBars} — same priority as chart history paint
- * (CSV → mock/Sample → venue/ccxt → sidecar). Missing ccxt falls back to Sample.
- * Other fetch failures return `{ ok:false }` so the run path does not POST empty data.
+ * (CSV → Sample → Coinbase or Bybit). A removed setting resolves to Sample.
+ * Venue HTTP failures return `{ ok:false }` so the run path does not POST empty data.
  */
 
 import {
@@ -35,17 +35,12 @@ import {
   buildChartSession,
   buildSeriesKey,
 } from '../host/chart-session';
-import type {
-  CcxtLoader,
-  CcxtHistoricalRequest,
-  CcxtHistoricalResult,
-  CcxtModule,
-} from '../host/ccxt-client';
-import type { HistoryFetchLike } from '../host/history-client';
 import type { OhlcvBar } from '../host/mock-bars';
 import {
   resolveHistoryBars,
   type BarsSource,
+  type FetchBybitBarsFn,
+  type FetchCoinbaseBarsFn,
 } from '../host/resolve-bars';
 import { DEFAULT_ENGINE_ENDPOINT, mapToWorkerTimeframe } from './engine-http';
 import type { RunMode } from './orchestrator';
@@ -99,12 +94,6 @@ export function barWindowFromVisibleRange(
   return { fromBar: from, toBar: to };
 }
 
-export type FetchCcxtHistoricalFn = (
-  req: CcxtHistoricalRequest,
-  ccxtModule?: CcxtModule,
-  loadCcxt?: CcxtLoader,
-) => Promise<CcxtHistoricalResult>;
-
 export interface RunContextSettings {
   historyBarsSetting?: number;
   engineId?: string;
@@ -113,17 +102,14 @@ export interface RunContextSettings {
   endpoint?: string;
   /** `axis.chart.useMockBars` — product default true; omitted here keeps Sample/mock for callers without settings. */
   useMockBars?: boolean;
-  /** `axis.datafeed.url`. */
-  datafeedUrl?: string;
-  /** `axis.datafeed.source` when mock is off. Default sidecar. */
-  datafeedSource?: 'sidecar' | 'venue';
-  /** `axis.engine.allowRemoteEndpoint` — also gates datafeed. */
-  allowRemote?: boolean;
-  fetchImpl?: HistoryFetchLike;
-  /** Test seam for venue (ccxt) fetch. */
-  fetchCcxt?: FetchCcxtHistoricalFn;
-  /** Test seam that forces the missing-ccxt path. */
-  loadCcxt?: CcxtLoader;
+  /** Legacy `axis.datafeed.source`. A removed value resolves to Sample. */
+  datafeedSource?: string;
+  /** `axis.datafeed.exchange`. Empty means bybit. A removed id resolves to Sample. */
+  defaultExchange?: string;
+  /** Test seam for Coinbase public candles. */
+  fetchCoinbase?: FetchCoinbaseBarsFn;
+  /** Test seam for Bybit public klines. */
+  fetchBybit?: FetchBybitBarsFn;
   signal?: AbortSignal;
   /** Directory of the sibling `*.axis.json` (relative `barsPath`). */
   chartDir?: string;
@@ -187,9 +173,7 @@ function finishRunContext(ctx: ResolvedRunContext): ResolvedRunContext {
 }
 
 function seqForSource(source: BarsSource): number {
-  return source === 'mock' || source === 'venue-sample-fallback'
-    ? CHART_HANDSHAKE_SEQ
-    : CHART_HISTORY_SEQ;
+  return source === 'mock' ? CHART_HANDSHAKE_SEQ : CHART_HISTORY_SEQ;
 }
 
 function fallbackMockContext(): ResolvedRunContext {
@@ -240,15 +224,13 @@ export async function resolveRunContext(
       doc,
       useMockBars: settings?.useMockBars,
       datafeedSource: settings?.datafeedSource,
+      defaultExchange: settings?.defaultExchange,
       historyBarsSetting: settings?.historyBarsSetting,
-      datafeedUrl: settings?.datafeedUrl,
-      allowRemote: settings?.allowRemote,
       pathRoots,
       mockSeed: seriesKey,
       readText: settings?.readText,
-      fetchImpl: settings?.fetchImpl,
-      fetchCcxt: settings?.fetchCcxt,
-      loadCcxt: settings?.loadCcxt,
+      fetchCoinbase: settings?.fetchCoinbase,
+      fetchBybit: settings?.fetchBybit,
       signal: settings?.signal,
     });
 

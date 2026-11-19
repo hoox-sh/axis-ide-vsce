@@ -38,7 +38,13 @@ import {
   type SeriesMarker,
   type UTCTimestamp,
 } from 'lightweight-charts';
-import type { ChartBar, ChartPlotLine, ChartViewState, StrategyView } from './state';
+import type {
+  ChartBar,
+  ChartPaneTarget,
+  ChartPlotLine,
+  ChartViewState,
+  StrategyView,
+} from './state';
 import { applyPlotWindow, plotPoints, plotTimeAt } from './state';
 
 /** HOOX AXIS chart palette — up, down, accent. Matches the HOOX AXIS theme. */
@@ -90,6 +96,16 @@ export interface ChartCrosshairSample {
   plots: Array<{ id: string; value: number | null }>;
 }
 
+export type SubpaneId = 'volume' | 'oscillator';
+
+export interface ChartSubpaneState {
+  volume: boolean;
+  oscillator: boolean;
+  collapsed: Record<SubpaneId, boolean>;
+  volumeIndex: number | null;
+  oscillatorIndex: number | null;
+}
+
 export interface ChartPainter {
   apply(state: ChartViewState): void;
   dispose(): void;
@@ -102,6 +118,11 @@ export interface ChartPainter {
   setPlotVisible(id: string, visible: boolean): void;
   lastSample(): ChartCrosshairSample;
   onCrosshair(cb: (sample: ChartCrosshairSample) => void): () => void;
+  /** Current volume / oscillator pane presence + collapse flags. */
+  subpaneState(): ChartSubpaneState;
+  /** Collapse or expand a subpane (stretchFactor). No-op when the pane is absent. */
+  setSubpaneCollapsed(id: SubpaneId, collapsed: boolean): void;
+  toggleSubpaneCollapsed(id: SubpaneId): void;
 }
 
 function toCandleData(bars: ChartBar[]) {
@@ -125,8 +146,46 @@ function seriesKindKey(plot: ChartPlotLine, suffix = ''): string {
   return suffix ? `${plot.id}::${plot.kind}::${suffix}` : `${plot.id}::${plot.kind}`;
 }
 
-function overlaySkipKind(kind: ChartPlotLine['kind']): boolean {
-  return kind === 'hline' || kind === 'barcolor' || kind === 'shape';
+/** One `chart.full` study. Callers pass script name + overlay; no extra message type. */
+export type StudyPaneContext = {
+  scriptName?: string;
+  /** `false` puts ordinary plots on the oscillator pane. Omitted keeps today's rule. */
+  overlay?: boolean;
+  /**
+   * Set when some other plot in this study already needs the oscillator pane
+   * (title/id match). `hline` follows. Other kinds do not.
+   */
+  oscillatorPane?: boolean;
+};
+
+function matchesOscillatorName(raw: string | undefined): boolean {
+  if (!raw) return false;
+  return OSC_ID_RE.test(raw.trim());
+}
+
+/**
+ * Sibling oscillator plots open the oscillator pane so RSI 30/70 hlines follow
+ * even when the script name was omitted and the series id is `plot`.
+ */
+function studyPaneContextFor(
+  plots: ChartPlotLine[],
+  study?: StudyPaneContext,
+): StudyPaneContext | undefined {
+  if (!study && plots.length === 0) return study;
+  const base: StudyPaneContext = study ?? {};
+  if (base.overlay === false || matchesOscillatorName(base.scriptName) || base.oscillatorPane) {
+    return study ?? base;
+  }
+  for (const plot of plots) {
+    if (plot.kind === 'bgcolor' || plot.kind === 'barcolor' || plot.kind === 'shape' || plot.kind === 'hline') {
+      continue;
+    }
+    if (plot.id === EQUITY_PLOT_ID) continue;
+    if (matchesOscillatorName(plot.id) || matchesOscillatorName(plot.title)) {
+      return { ...base, oscillatorPane: true };
+    }
+  }
+  return study;
 }
 
 /** Pine `plot.linestyle_*` / `hline.style_*` → LWC LineStyle. */
@@ -149,8 +208,22 @@ export function mapPlotLineStyle(
 
 const EQUITY_PLOT_ID = '__equity';
 const EQUITY_SCALE = 'equity';
-/** Oscillators / volume that must not autoscale the candle price scale. */
+const VOLUME_BARS_ID = '__volume_bars';
+/** Legacy overlay scale id — kept for unit helpers; live paint uses real panes. */
 const OSC_SCALE = 'osc';
+
+const PRICE_STRETCH = 3;
+const SUBPANE_STRETCH = 1;
+const COLLAPSED_STRETCH = 0.02;
+
+const VOLUME_ID_RE = /(^|[_.\s-])(vol|volume)([_.\s-]|$)/i;
+const OSC_ID_RE =
+  /(^|[_.\s-])(rsi|macd|stoch|stochrsi|cci|atr|adx|dmi|mfi|obv|willr|williams|mom|roc|ao|cmf|vwap|tsi|uo|ultosc)([_.\s-]|$)/i;
+
+export type ChartSubpaneLayout = {
+  volumeIndex: number | null;
+  oscillatorIndex: number | null;
+};
 
 function channelHex(color: string): [number, number, number] | null {
   const hex = color.trim();
@@ -230,23 +303,18 @@ function plotLineStyle(plot: ChartPlotLine): LineStyle {
   return mapPlotLineStyle(plot.linestyle);
 }
 
-/**
- * Scale id when this series would squash candles.
- * Equity is always its own overlay. Histograms stay on the price scale only
- * when their values actually sit on the candle range (price columns).
- */
-export function overlayPriceScaleId(plot: ChartPlotLine, bars: ChartBar[]): string | undefined {
-  if (plot.id === EQUITY_PLOT_ID) return EQUITY_SCALE;
-  if (plot.kind !== 'histogram') return undefined;
+/** True when histogram values sit outside the candle range (off-price). */
+export function histogramLooksOffPrice(plot: ChartPlotLine, bars: ChartBar[]): boolean {
+  if (plot.kind !== 'histogram') return false;
   let priceMin = Number.POSITIVE_INFINITY;
   let priceMax = Number.NEGATIVE_INFINITY;
   for (const bar of bars) {
     if (Number.isFinite(bar.low)) priceMin = Math.min(priceMin, bar.low);
     if (Number.isFinite(bar.high)) priceMax = Math.max(priceMax, bar.high);
   }
-  if (!Number.isFinite(priceMin) || !Number.isFinite(priceMax)) return undefined;
+  if (!Number.isFinite(priceMin) || !Number.isFinite(priceMax)) return false;
   const nums = plot.values.filter((v): v is number => v !== null && Number.isFinite(v));
-  if (nums.length === 0) return undefined;
+  if (nums.length === 0) return false;
   const base = plot.histbase ?? 0;
   let hMin = base;
   let hMax = base;
@@ -257,8 +325,163 @@ export function overlayPriceScaleId(plot: ChartPlotLine, bars: ChartBar[]): stri
   const priceSpan = Math.max(priceMax - priceMin, Math.abs(priceMax) * 0.02, 1e-9);
   const overlaps = hMax >= priceMin - priceSpan && hMin <= priceMax + priceSpan;
   const wide = hMax - hMin > priceSpan * 3;
-  if (!overlaps || wide) return OSC_SCALE;
+  return !overlaps || wide;
+}
+
+/**
+ * Scale id for overlays that share the **price** pane.
+ * Equity keeps a dedicated overlay scale. Off-price histograms no longer use
+ * an `osc` margin hack — they target a real subpane via {@link resolvePlotPaneTarget}.
+ */
+export function overlayPriceScaleId(plot: ChartPlotLine, bars: ChartBar[]): string | undefined {
+  if (plot.id === EQUITY_PLOT_ID) return EQUITY_SCALE;
+  // Legacy helper: callers that still key off `osc` get it when the plot is
+  // off-price and would land on volume/oscillator (tests + diagnostics).
+  if (resolvePlotPaneTarget(plot, bars) !== 'price' && plot.kind === 'histogram') {
+    return OSC_SCALE;
+  }
   return undefined;
+}
+
+/**
+ * Pane targeting rule (one study per chart.full):
+ *
+ * 1. Explicit `plot.pane` from `plot_meta.pane` / `paneHint` wins
+ *    (over `overlay: false` and over an RSI title).
+ * 2. Equity (`__equity`) stays on the price pane.
+ * 3. bgcolor, barcolor, and shape stay on price.
+ * 4. Volume id stays on the volume pane.
+ * 5. Script name, plot id, or plot title in the oscillator set (RSI/MACD/…)
+ *    → oscillator, even when `overlay` is true and the id is `plot`.
+ * 6. Script `overlay: false` → oscillator for remaining plots, including hline.
+ * 7. hline follows when this study already has an oscillator pane; otherwise price.
+ * 8. Off-price histograms → oscillator.
+ * 9. Everything else (SMA with `overlay: true` or omitted) → price.
+ *
+ * Omitted `overlay` does not move plots that are not oscillator-named.
+ * Bar `volume` (OHLCV) paints into the volume pane separately from plot_meta.
+ */
+export function resolvePlotPaneTarget(
+  plot: ChartPlotLine,
+  bars: ChartBar[],
+  study?: StudyPaneContext,
+): ChartPaneTarget {
+  if (plot.id === EQUITY_PLOT_ID) return 'price';
+  if (plot.pane === 'price' || plot.pane === 'volume' || plot.pane === 'oscillator') {
+    return plot.pane;
+  }
+  if (plot.kind === 'bgcolor' || plot.kind === 'barcolor' || plot.kind === 'shape') {
+    return 'price';
+  }
+  if (VOLUME_ID_RE.test(plot.id)) return 'volume';
+  if (
+    matchesOscillatorName(plot.id) ||
+    matchesOscillatorName(plot.title) ||
+    matchesOscillatorName(study?.scriptName)
+  ) {
+    return 'oscillator';
+  }
+  if (study?.overlay === false) return 'oscillator';
+  if (plot.kind === 'hline') return study?.oscillatorPane ? 'oscillator' : 'price';
+  if (histogramLooksOffPrice(plot, bars)) return 'oscillator';
+  return 'price';
+}
+
+export function barsHaveVolume(bars: ChartBar[]): boolean {
+  return bars.some((b) => typeof b.volume === 'number' && Number.isFinite(b.volume));
+}
+
+/**
+ * Ensure LWC panes match desired volume/oscillator presence.
+ * Order is always: price (0), volume?, oscillator?.
+ * Resize uses built-in pane separators (`layout.panes.enableResize`).
+ */
+export function syncChartSubpanes(
+  chart: IChartApi,
+  needVolume: boolean,
+  needOscillator: boolean,
+  collapsed: Record<SubpaneId, boolean>,
+): ChartSubpaneLayout {
+  const desired = 1 + (needVolume ? 1 : 0) + (needOscillator ? 1 : 0);
+  try {
+    let panes = chart.panes();
+    while (panes.length < desired) {
+      chart.addPane(true);
+      panes = chart.panes();
+    }
+    while (panes.length > desired) {
+      chart.removePane(panes.length - 1);
+      panes = chart.panes();
+    }
+    const layout: ChartSubpaneLayout = { volumeIndex: null, oscillatorIndex: null };
+    let next = 1;
+    if (needVolume) {
+      layout.volumeIndex = next++;
+    }
+    if (needOscillator) {
+      layout.oscillatorIndex = next;
+    }
+    try {
+      panes[0]?.setStretchFactor(PRICE_STRETCH);
+    } catch {
+      // stub
+    }
+    if (layout.volumeIndex !== null) {
+      const stretch = collapsed.volume ? COLLAPSED_STRETCH : SUBPANE_STRETCH;
+      try {
+        panes[layout.volumeIndex]?.setStretchFactor(stretch);
+      } catch {
+        // stub
+      }
+    }
+    if (layout.oscillatorIndex !== null) {
+      const stretch = collapsed.oscillator ? COLLAPSED_STRETCH : SUBPANE_STRETCH;
+      try {
+        panes[layout.oscillatorIndex]?.setStretchFactor(stretch);
+      } catch {
+        // stub
+      }
+    }
+    return layout;
+  } catch {
+    return { volumeIndex: null, oscillatorIndex: null };
+  }
+}
+
+function paneIndexFor(
+  layout: ChartSubpaneLayout,
+  target: ChartPaneTarget,
+): number {
+  if (target === 'volume' && layout.volumeIndex !== null) return layout.volumeIndex;
+  if (target === 'oscillator' && layout.oscillatorIndex !== null) return layout.oscillatorIndex;
+  return 0;
+}
+
+function moveSeriesToPane(series: OverlaySeries, paneIndex: number): void {
+  try {
+    const current = series.getPane?.()?.paneIndex?.();
+    if (typeof current === 'number' && current === paneIndex) return;
+    series.moveToPane?.(paneIndex);
+  } catch {
+    // stub / older bag entry
+  }
+}
+
+export function volumeBarsFromState(bars: ChartBar[]): Array<{
+  time: UTCTimestamp;
+  value: number;
+  color: string;
+}> {
+  const out: Array<{ time: UTCTimestamp; value: number; color: string }> = [];
+  for (const bar of bars) {
+    if (typeof bar.volume !== 'number' || !Number.isFinite(bar.volume)) continue;
+    out.push({
+      time: bar.time as UTCTimestamp,
+      value: bar.volume,
+      color: bar.close >= bar.open ? colorWithAlpha(AXIS_UP, 0.55) : colorWithAlpha(AXIS_DOWN, 0.55),
+    });
+  }
+  return out;
 }
 
 function windowedColumn(
@@ -393,6 +616,38 @@ export function strategyMarkersFromTrades(
   return out;
 }
 
+/** Multi-engine divergence markers (price pane). Uses point.time or bar index. */
+export function divergenceMarkersFromState(
+  bars: ChartBar[],
+  divergence: { points: Array<{ barIndex: number; time?: number; kind: string; key: string }> } | undefined,
+  times?: number[],
+): SeriesMarker<UTCTimestamp>[] {
+  if (!divergence?.points?.length) return [];
+  const out: SeriesMarker<UTCTimestamp>[] = [];
+  for (const p of divergence.points) {
+    let time: number | undefined =
+      typeof p.time === 'number' && Number.isFinite(p.time) ? p.time : undefined;
+    if (time === undefined) {
+      const idx = Math.trunc(p.barIndex);
+      if (times && typeof times[idx] === 'number' && Number.isFinite(times[idx]!)) {
+        time = times[idx]!;
+      } else if (bars[idx] && Number.isFinite(bars[idx]!.time)) {
+        time = bars[idx]!.time;
+      }
+    }
+    if (time === undefined || !Number.isFinite(time)) continue;
+    if (time > 1e11) time = Math.round(time / 1000);
+    out.push({
+      time: time as UTCTimestamp,
+      position: p.kind === 'event' ? 'aboveBar' : 'belowBar',
+      color: AXIS_WARN,
+      shape: 'square',
+      text: p.kind === 'event' ? 'Evt' : '≠',
+    });
+  }
+  return out;
+}
+
 export function shapeMarkersFromPlots(
   bars: ChartBar[],
   plots: ChartPlotLine[],
@@ -446,7 +701,10 @@ export function applyPlotOverlays(
   bars: ChartBar[],
   plots: ChartPlotLine[],
   times?: number[],
+  layout: ChartSubpaneLayout = { volumeIndex: null, oscillatorIndex: null },
+  study?: StudyPaneContext,
 ): void {
+  const paneStudy = studyPaneContextFor(plots, study) ?? study;
   while (priceLines.length) {
     const line = priceLines.pop();
     if (!line) break;
@@ -458,7 +716,8 @@ export function applyPlotOverlays(
   }
   const keep = new Set<string>();
   for (const plot of plots) {
-    if (overlaySkipKind(plot.kind)) continue;
+    if (plot.kind === 'barcolor' || plot.kind === 'shape') continue;
+    if (plot.kind === 'hline' && resolvePlotPaneTarget(plot, bars, paneStudy) === 'price') continue;
     keep.add(seriesKindKey(plot));
     if (plot.kind === 'fill') {
       keep.add(seriesKindKey(plot, 'low'));
@@ -466,7 +725,7 @@ export function applyPlotOverlays(
     }
   }
   for (const [id, series] of [...bag]) {
-    if (keep.has(id)) continue;
+    if (keep.has(id) || id === VOLUME_BARS_ID) continue;
     try {
       chart.removeSeries(series);
     } catch {
@@ -484,44 +743,82 @@ export function applyPlotOverlays(
       plot.linewidth && plot.linewidth > 0 ? Math.min(4, plot.linewidth) : plot.id === EQUITY_PLOT_ID ? 1 : 2
     ) as 1 | 2 | 3 | 4;
     const lineStyle = plotLineStyle(plot);
+    const target = resolvePlotPaneTarget(plot, bars, paneStudy);
+    const paneIndex = paneIndexFor(layout, target);
     if (plot.kind === 'hline') {
       const windowed = windowedColumn(plot.values, plot);
       const price =
         windowed.find((v) => v !== null && Number.isFinite(v)) ??
         (typeof plot.histbase === 'number' ? plot.histbase : null);
-      if (price === null) return;
-      try {
-        priceLines.push(
-          candle.createPriceLine({
-            price,
-            color,
-            lineWidth: width,
-            lineStyle,
-            axisLabelVisible: true,
-            title: plot.id,
-          }),
-        );
-      } catch {
-        // stub
+      if (price === null) continue;
+      if (target === 'price') {
+        try {
+          priceLines.push(
+            candle.createPriceLine({
+              price,
+              color,
+              lineWidth: width,
+              lineStyle,
+              axisLabelVisible: true,
+              title: plot.id,
+            }),
+          );
+        } catch {
+          // stub
+        }
+        continue;
       }
-      return;
+      const flat = windowed.some((v) => v !== null && Number.isFinite(v)) ? windowed : bars.map(() => price);
+      const key = seriesKindKey(plot);
+      let series = bag.get(key);
+      if (!series) {
+        try {
+          series = chart.addSeries(
+            LineSeries,
+            {
+              color,
+              lineWidth: width,
+              lineStyle,
+              priceLineVisible: false,
+              lastValueVisible: true,
+              title: plot.id,
+            },
+            paneIndex,
+          );
+          bag.set(key, series);
+        } catch {
+          continue;
+        }
+      } else {
+        moveSeriesToPane(series, paneIndex);
+      }
+      try {
+        series.setData(toUtcPoints(bars, { ...plot, values: flat }, times));
+      } catch {
+        // hostile
+      }
+      continue;
     }
-    if (plot.kind === 'barcolor' || plot.kind === 'shape') return;
+    if (plot.kind === 'barcolor' || plot.kind === 'shape') continue;
     const key = seriesKindKey(plot);
     let series = bag.get(key);
     if (!series) {
       try {
         if (plot.kind === 'histogram' || plot.kind === 'bgcolor') {
-          const histScale = plot.kind === 'bgcolor' ? 'bg' : overlayPriceScaleId(plot, bars);
+          const histScale = plot.kind === 'bgcolor' ? 'bg' : undefined;
           const tint = plot.kind === 'bgcolor' ? 0.2 : 0.82;
-          series = chart.addSeries(HistogramSeries, {
-            color: colorWithAlpha(color, tint),
-            priceLineVisible: false,
-            lastValueVisible: plot.kind !== 'bgcolor' && !histScale,
-            title: plot.id,
-            base: plot.histbase ?? 0,
-            ...(histScale ? { priceScaleId: histScale } : {}),
-          });
+          series = chart.addSeries(
+            HistogramSeries,
+            {
+              color: colorWithAlpha(color, tint),
+              priceLineVisible: false,
+              lastValueVisible: plot.kind !== 'bgcolor',
+              title: plot.id,
+              base: plot.histbase ?? 0,
+              ...(histScale ? { priceScaleId: histScale } : {}),
+            },
+            paneIndex,
+          );
           if (plot.kind === 'bgcolor') {
             try {
               chart.priceScale('bg').applyOptions({ visible: false, borderVisible: false });
@@ -530,75 +827,97 @@ export function applyPlotOverlays(
             }
           }
         } else if (plot.kind === 'area') {
-          series = chart.addSeries(AreaSeries, {
-            lineColor: color,
-            topColor: colorWithAlpha(color, 0.32),
-            bottomColor: colorWithAlpha(color, 0.04),
-            relativeGradient: true,
-            lineWidth: width,
-            lineStyle,
-            priceLineVisible: false,
-            lastValueVisible: true,
-            title: plot.id,
-          });
+          series = chart.addSeries(
+            AreaSeries,
+            {
+              lineColor: color,
+              topColor: colorWithAlpha(color, 0.32),
+              bottomColor: colorWithAlpha(color, 0.04),
+              relativeGradient: true,
+              lineWidth: width,
+              lineStyle,
+              priceLineVisible: false,
+              lastValueVisible: true,
+              title: plot.id,
+            },
+            paneIndex,
+          );
         } else if (plot.kind === 'fill') {
           // Anchor series keeps the upper edge. The visible band is a bar body
           // between the two plots — an area series would flood to the pane bottom.
-          series = chart.addSeries(AreaSeries, {
-            lineColor: 'transparent',
-            topColor: 'transparent',
-            bottomColor: 'transparent',
-            lineVisible: false,
-            lineWidth: 1,
-            lineStyle,
-            priceLineVisible: false,
-            lastValueVisible: false,
-            title: plot.id,
-          });
+          series = chart.addSeries(
+            AreaSeries,
+            {
+              lineColor: 'transparent',
+              topColor: 'transparent',
+              bottomColor: 'transparent',
+              lineVisible: false,
+              lineWidth: 1,
+              lineStyle,
+              priceLineVisible: false,
+              lastValueVisible: false,
+              title: plot.id,
+            },
+            paneIndex,
+          );
         } else if (plot.kind === 'plotbar') {
-          series = chart.addSeries(BarSeries, {
-            upColor: color,
-            downColor: downBodyColor(color),
-            thinBars: false,
-            openVisible: true,
-            priceLineVisible: false,
-            lastValueVisible: true,
-            title: plot.id,
-          });
+          series = chart.addSeries(
+            BarSeries,
+            {
+              upColor: color,
+              downColor: downBodyColor(color),
+              thinBars: false,
+              openVisible: true,
+              priceLineVisible: false,
+              lastValueVisible: true,
+              title: plot.id,
+            },
+            paneIndex,
+          );
         } else if (plot.kind === 'plotcandle') {
           const wick = plot.wickcolor ? readableOnDark(plot.wickcolor, liftColor(color)) : liftColor(color);
           const border = plot.bordercolor ? readableOnDark(plot.bordercolor, color) : color;
-          series = chart.addSeries(CandlestickSeries, {
-            upColor: color,
-            downColor: downBodyColor(color),
-            borderVisible: true,
-            borderUpColor: border,
-            borderDownColor: downBodyColor(border),
-            wickUpColor: wick,
-            wickDownColor: wick,
-            priceLineVisible: false,
-            lastValueVisible: true,
-            title: plot.id,
-          });
+          series = chart.addSeries(
+            CandlestickSeries,
+            {
+              upColor: color,
+              downColor: downBodyColor(color),
+              borderVisible: true,
+              borderUpColor: border,
+              borderDownColor: downBodyColor(border),
+              wickUpColor: wick,
+              wickDownColor: wick,
+              priceLineVisible: false,
+              lastValueVisible: true,
+              title: plot.id,
+            },
+            paneIndex,
+          );
         } else {
-          const scaleId = overlayPriceScaleId(plot, bars);
-          series = chart.addSeries(LineSeries, {
-            color,
-            lineWidth: width,
-            lineStyle,
-            priceLineVisible: false,
-            lastValueVisible: plot.id !== EQUITY_PLOT_ID,
-            title: plot.id === EQUITY_PLOT_ID ? '' : plot.id,
-            ...(scaleId ? { priceScaleId: scaleId } : {}),
-            lineType: plot.kind === 'step' ? LineType.WithSteps : LineType.Simple,
-          });
+          const scaleId = plot.id === EQUITY_PLOT_ID ? EQUITY_SCALE : undefined;
+          series = chart.addSeries(
+            LineSeries,
+            {
+              color,
+              lineWidth: width,
+              lineStyle,
+              priceLineVisible: false,
+              lastValueVisible: plot.id !== EQUITY_PLOT_ID,
+              title: plot.id === EQUITY_PLOT_ID ? '' : plot.id,
+              ...(scaleId ? { priceScaleId: scaleId } : {}),
+              lineType: plot.kind === 'step' ? LineType.WithSteps : LineType.Simple,
+            },
+            paneIndex,
+          );
         }
         bag.set(key, series);
       } catch {
-        return;
+        continue;
       }
+    } else {
+      moveSeriesToPane(series, paneIndex);
     }
-    if (!series) return;
+    if (!series) continue;
     try {
       if (plot.kind === 'plotbar' || plot.kind === 'plotcandle') {
         series.setData(toOhlcOverlayPoints(bars, plot, times));
@@ -610,20 +929,26 @@ export function applyPlotOverlays(
         let lowerSeries = bag.get(lowKey);
         if (!lowerSeries) {
           try {
-            lowerSeries = chart.addSeries(AreaSeries, {
-              lineColor: color,
-              topColor: 'transparent',
-              bottomColor: 'transparent',
-              lineVisible: false,
-              lineWidth: 1,
-              priceLineVisible: false,
-              lastValueVisible: false,
-              title: `${plot.id}:low`,
-            });
+            lowerSeries = chart.addSeries(
+              AreaSeries,
+              {
+                lineColor: color,
+                topColor: 'transparent',
+                bottomColor: 'transparent',
+                lineVisible: false,
+                lineWidth: 1,
+                priceLineVisible: false,
+                lastValueVisible: false,
+                title: `${plot.id}:low`,
+              },
+              paneIndex,
+            );
             bag.set(lowKey, lowerSeries);
           } catch {
             lowerSeries = undefined;
           }
+        } else {
+          moveSeriesToPane(lowerSeries, paneIndex);
         }
         if (lowerSeries) {
           try {
@@ -637,19 +962,25 @@ export function applyPlotOverlays(
         if (!bandSeries) {
           try {
             const tint = colorWithAlpha(color, 0.34);
-            bandSeries = chart.addSeries(BarSeries, {
-              upColor: tint,
-              downColor: tint,
-              thinBars: false,
-              openVisible: false,
-              priceLineVisible: false,
-              lastValueVisible: false,
-              title: `${plot.id}:band`,
-            });
+            bandSeries = chart.addSeries(
+              BarSeries,
+              {
+                upColor: tint,
+                downColor: tint,
+                thinBars: false,
+                openVisible: false,
+                priceLineVisible: false,
+                lastValueVisible: false,
+                title: `${plot.id}:band`,
+              },
+              paneIndex,
+            );
             bag.set(bandKey, bandSeries);
           } catch {
             bandSeries = undefined;
           }
+        } else {
+          moveSeriesToPane(bandSeries, paneIndex);
         }
         if (bandSeries) {
           try {
@@ -689,27 +1020,10 @@ export function applyPlotOverlays(
       // options not supported on this series type
     }
   }
-  const scales = new Set<string>();
-  for (const plot of plots) {
-    if (plot.id === EQUITY_PLOT_ID) scales.add(EQUITY_SCALE);
-    if (plot.kind === 'histogram') {
-      const id = overlayPriceScaleId(plot, bars);
-      if (id) scales.add(id);
-    }
-  }
-  if (scales.has(EQUITY_SCALE)) {
-    try {
-      chart.priceScale(EQUITY_SCALE).applyOptions({ scaleMargins: { top: 0.1, bottom: 0.1 } });
-    } catch {
-      // stub
-    }
-  }
-  if (scales.has(OSC_SCALE)) {
-    try {
-      chart.priceScale(OSC_SCALE).applyOptions({ scaleMargins: { top: 0.74, bottom: 0 } });
-    } catch {
-      // stub
-    }
+  try {
+    chart.priceScale(EQUITY_SCALE).applyOptions({ scaleMargins: { top: 0.1, bottom: 0.1 } });
+  } catch {
+    // equity scale absent
   }
 }
 
@@ -729,13 +1043,25 @@ export function createChartPainter(host: HTMLElement): ChartPainter {
   let lastPlots: ChartPlotLine[] = [];
   let lastIndex = -1;
   let resizeObserver: ResizeObserver | null = null;
+  let layout: ChartSubpaneLayout = { volumeIndex: null, oscillatorIndex: null };
+  const collapsed: Record<SubpaneId, boolean> = { volume: false, oscillator: false };
+  let needVolume = false;
+  let needOscillator = false;
 
   const placeholder = host.querySelector('.chart-host__placeholder');
 
   try {
+    const layoutOpts = chartLayoutOptions(resolvedTextColor(host));
     chart = createChart(host, {
       autoSize: true,
-      layout: chartLayoutOptions(resolvedTextColor(host)),
+      layout: {
+        ...layoutOpts,
+        panes: {
+          enableResize: true,
+          separatorColor: 'rgba(128,128,128,0.35)',
+          separatorHoverColor: 'rgba(139,156,255,0.25)',
+        },
+      },
       grid: {
         vertLines: { color: 'rgba(128,128,128,0.15)' },
         horzLines: { color: 'rgba(128,128,128,0.15)' },
@@ -753,6 +1079,8 @@ export function createChartPainter(host: HTMLElement): ChartPainter {
     });
     if (placeholder) placeholder.remove();
     host.setAttribute('data-axis-paint', 'lwc');
+    // One LWC chart ⇒ shared time scale + crosshair across panes (no rewrite).
+    host.setAttribute('data-axis-crosshair-sync', '1');
 
     if (typeof ResizeObserver !== 'undefined') {
       resizeObserver = new ResizeObserver(() => {
@@ -769,6 +1097,85 @@ export function createChartPainter(host: HTMLElement): ChartPainter {
     chart = null;
     series = null;
     host.setAttribute('data-axis-paint', 'stub');
+  }
+
+  function writePaneAttrs(): void {
+    const parts = ['price'];
+    if (layout.volumeIndex !== null) parts.push('volume');
+    if (layout.oscillatorIndex !== null) parts.push('oscillator');
+    host.setAttribute('data-axis-panes', parts.join(','));
+    host.setAttribute('data-axis-pane-volume', layout.volumeIndex !== null ? '1' : '0');
+    host.setAttribute('data-axis-pane-oscillator', layout.oscillatorIndex !== null ? '1' : '0');
+    host.setAttribute('data-axis-pane-volume-collapsed', collapsed.volume ? '1' : '0');
+    host.setAttribute('data-axis-pane-oscillator-collapsed', collapsed.oscillator ? '1' : '0');
+  }
+
+  function applyVolumeBars(): void {
+    if (!chart || layout.volumeIndex === null) {
+      const existing = plotSeries.get(VOLUME_BARS_ID);
+      if (existing) {
+        try {
+          chart?.removeSeries(existing);
+        } catch {
+          // gone
+        }
+        plotSeries.delete(VOLUME_BARS_ID);
+      }
+      return;
+    }
+    const points = volumeBarsFromState(lastBars);
+    if (points.length === 0) {
+      const existing = plotSeries.get(VOLUME_BARS_ID);
+      if (existing) {
+        try {
+          chart.removeSeries(existing);
+        } catch {
+          // gone
+        }
+        plotSeries.delete(VOLUME_BARS_ID);
+      }
+      return;
+    }
+    let vol = plotSeries.get(VOLUME_BARS_ID);
+    if (!vol) {
+      try {
+        vol = chart.addSeries(
+          HistogramSeries,
+          {
+            color: colorWithAlpha(AXIS_ACCENT, 0.55),
+            priceLineVisible: false,
+            lastValueVisible: false,
+            title: 'Volume',
+            base: 0,
+          },
+          layout.volumeIndex,
+        );
+        plotSeries.set(VOLUME_BARS_ID, vol);
+      } catch {
+        return;
+      }
+    } else {
+      moveSeriesToPane(vol, layout.volumeIndex);
+    }
+    try {
+      vol.setData(points);
+    } catch {
+      // hostile
+    }
+  }
+
+  function resyncPanes(plots: ChartPlotLine[], study?: StudyPaneContext): void {
+    if (!chart) {
+      layout = { volumeIndex: null, oscillatorIndex: null };
+      writePaneAttrs();
+      return;
+    }
+    needVolume =
+      barsHaveVolume(lastBars) ||
+      plots.some((p) => resolvePlotPaneTarget(p, lastBars, study) === 'volume');
+    needOscillator = plots.some((p) => resolvePlotPaneTarget(p, lastBars, study) === 'oscillator');
+    layout = syncChartSubpanes(chart, needVolume, needOscillator, collapsed);
+    writePaneAttrs();
   }
 
   function sampleAt(index: number): ChartCrosshairSample {
@@ -845,8 +1252,34 @@ export function createChartPainter(host: HTMLElement): ChartPainter {
         lastIndex = lastBars.length - 1;
       }
 
+      const overlayPlots = [...state.plots];
+      const equity = state.strategy?.equity;
+      if (equity?.some((v) => v !== null)) {
+        overlayPlots.push({
+          id: EQUITY_PLOT_ID,
+          values: equity,
+          kind: 'line',
+          color: AXIS_ACCENT,
+          linewidth: 1,
+        });
+      }
+      const study = studyPaneContextFor(overlayPlots, {
+        scriptName: state.scriptName,
+        overlay: state.overlay,
+      });
       if (!series || !chart) {
         // Stub path — reducer already applied; attributes prove the round-trip.
+        needVolume =
+          barsHaveVolume(state.bars) ||
+          overlayPlots.some((p) => resolvePlotPaneTarget(p, state.bars, study) === 'volume');
+        needOscillator = overlayPlots.some(
+          (p) => resolvePlotPaneTarget(p, state.bars, study) === 'oscillator',
+        );
+        layout = {
+          volumeIndex: needVolume ? 1 : null,
+          oscillatorIndex: needOscillator ? (needVolume ? 2 : 1) : null,
+        };
+        writePaneAttrs();
         if (placeholder) {
           placeholder.textContent =
             state.bars.length > 0
@@ -863,18 +1296,19 @@ export function createChartPainter(host: HTMLElement): ChartPainter {
         } else {
           series.setData(applyBarColors(state.bars, state.plots));
         }
-        const overlayPlots = [...state.plots];
-        const equity = state.strategy?.equity;
-        if (equity?.some((v) => v !== null)) {
-          overlayPlots.push({
-            id: EQUITY_PLOT_ID,
-            values: equity,
-            kind: 'line',
-            color: AXIS_ACCENT,
-            linewidth: 1,
-          });
-        }
-        applyPlotOverlays(chart, series, plotSeries, priceLines, state.bars, overlayPlots, state.times);
+        resyncPanes(overlayPlots, study);
+        applyPlotOverlays(
+          chart,
+          series,
+          plotSeries,
+          priceLines,
+          state.bars,
+          overlayPlots,
+          state.times,
+          layout,
+          study,
+        );
+        applyVolumeBars();
         if (state.debugBarIndex !== null) {
           const bar = state.bars[state.debugBarIndex];
           if (bar && Number.isFinite(bar.time) && Number.isFinite(bar.close)) {
@@ -888,6 +1322,7 @@ export function createChartPainter(host: HTMLElement): ChartPainter {
         const markers = [
           ...strategyMarkersFromTrades(state.strategy),
           ...shapeMarkersFromPlots(state.bars, state.plots, state.times),
+          ...divergenceMarkersFromState(state.bars, state.divergence, state.times),
         ];
         if (!markersApi) {
           try {
@@ -943,6 +1378,28 @@ export function createChartPainter(host: HTMLElement): ChartPainter {
       return () => {
         crosshairListeners.delete(cb);
       };
+    },
+    subpaneState(): ChartSubpaneState {
+      return {
+        volume: layout.volumeIndex !== null,
+        oscillator: layout.oscillatorIndex !== null,
+        collapsed: { ...collapsed },
+        volumeIndex: layout.volumeIndex,
+        oscillatorIndex: layout.oscillatorIndex,
+      };
+    },
+    setSubpaneCollapsed(id: SubpaneId, next: boolean): void {
+      if (disposed) return;
+      collapsed[id] = next;
+      if (!chart) {
+        writePaneAttrs();
+        return;
+      }
+      layout = syncChartSubpanes(chart, needVolume, needOscillator, collapsed);
+      writePaneAttrs();
+    },
+    toggleSubpaneCollapsed(id: SubpaneId): void {
+      this.setSubpaneCollapsed(id, !collapsed[id]);
     },
     dispose(): void {
       if (disposed) return;

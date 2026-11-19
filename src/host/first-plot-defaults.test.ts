@@ -40,25 +40,22 @@ function packageConfigProps(): ConfigProps {
 }
 
 describe('first-plot packaged defaults', () => {
-  test('useMockBars defaults true; datafeed.source defaults sidecar (venue opt-in)', () => {
+  test('useMockBars defaults true; exchange enum is coinbase | bybit; source is not contributed', () => {
     const props = packageConfigProps();
     expect(props['axis.chart.useMockBars']?.default).toBe(true);
-    expect(props['axis.datafeed.source']?.default).toBe('sidecar');
-    expect(props['axis.datafeed.source']?.enum).toEqual(['sidecar', 'venue']);
+    expect(props['axis.datafeed.source']).toBeUndefined();
+    expect(props['axis.datafeed.exchange']?.default).toBe('bybit');
+    expect(props['axis.datafeed.exchange']?.enum).toEqual(['coinbase', 'bybit']);
+    expect(props['axis.datafeed.url']).toBeUndefined();
   });
 
-  test('settings copy does not claim live venue is the default', () => {
+  test('settings copy points live bars at the sidebar flowchart', () => {
     const props = packageConfigProps();
     const mockMd = props['axis.chart.useMockBars']?.markdownDescription ?? '';
-    const sourceMd = props['axis.datafeed.source']?.markdownDescription ?? '';
-    expect(mockMd.toLowerCase()).toContain('default');
-    expect(mockMd.toLowerCase()).toMatch(/sample|mock/);
-    expect(sourceMd.toLowerCase()).toContain('opt-in');
-    expect(sourceMd.toLowerCase()).toContain('local feed');
-    expect(sourceMd.toLowerCase()).toContain('venue');
-    expect(sourceMd).toMatch(/sidecar`?\s*\(default\)/i);
-    expect(sourceMd).not.toMatch(/'venue'\s*\(default\)/i);
-    expect(sourceMd).not.toMatch(/\"venue\"\s*\(default\)/i);
-    expect(sourceMd).not.toMatch(/leaves the (chart|canvas) empty/i);
+    const exchangeMd = props['axis.datafeed.exchange']?.markdownDescription ?? '';
+    expect(mockMd).toBe('The sidebar flowchart sets this.');
+    expect(exchangeMd).toBe('The sidebar flowchart sets this.');
+    expect(mockMd).not.toMatch(/ccxt|sidecar|binance|local feed/i);
+    expect(exchangeMd).not.toMatch(/ccxt|sidecar|binance|local feed/i);
   });
 });

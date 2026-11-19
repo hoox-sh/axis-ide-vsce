@@ -161,8 +161,21 @@ export interface ChartFullPayload {
   window?: unknown;
   strategy?: unknown;
   scriptType?: unknown;
+  /**
+   * Engine `overlay` when the run sent a boolean.
+   * Omitted when the engine did not send it (`overlay=true` stays on price
+   * unless the study name is an oscillator).
+   */
+  overlay?: boolean;
+  /** Engine `script_name` when the run sent one. One study per `chart.full`. */
+  scriptName?: string;
   /** Static lookahead grep (P8). Never claimed as dynamic taint. */
   lookahead?: unknown;
+  /**
+   * Multi-engine compare markers (MVP). Optional; omitted on normal runs.
+   * Shape: `{ engines, count, truncated, points[] }` — see `src/run/compare-engines.ts`.
+   */
+  divergence?: unknown;
 }
 
 export interface ChartDeltaPayload {

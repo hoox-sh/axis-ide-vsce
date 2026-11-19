@@ -17,7 +17,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, mock, test } from 'bun:test';
-import { DESK_ACTIONS, deskCommandIds } from '../host/desk';
+import { DESK_SELECT_COMMAND } from '../host/desk-select';
+import { deskCommandIds } from '../host/desk';
 
 const registered: {
   id?: string;
@@ -61,9 +62,8 @@ describe('axis desk provider', () => {
       enableScripts: false,
       enableCommandUris: deskCommandIds(),
     });
-    expect(webview.options?.enableCommandUris).toEqual(
-      DESK_ACTIONS.flatMap((group) => group.actions.map((action) => action.command)),
-    );
+    expect(webview.options?.enableCommandUris).toContain(DESK_SELECT_COMMAND);
+    expect(webview.options?.enableScripts).toBe(false);
     expect(webview.html).toContain('href="command:axis.runScript"');
     expect(webview.html).not.toContain('<script');
   });

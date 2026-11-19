@@ -61,6 +61,12 @@ export type PlotPaintKind =
   | 'plotbar'
   | 'plotcandle';
 
+/**
+ * Subpane target for a plot (chart v1).
+ * `plot_meta.pane` / `paneHint` may set this explicitly (`price`|`volume`|`oscillator`).
+ */
+export type ChartPaneTarget = 'price' | 'volume' | 'oscillator';
+
 /** One overlay aligned to candle times (Pine `plot` / named `series`). */
 export type ChartPlotLine = {
   id: string;
@@ -91,6 +97,10 @@ export type ChartPlotLine = {
   low?: (number | null)[];
   wickcolor?: string;
   bordercolor?: string;
+  /** Explicit pane from `plot_meta.pane` / `paneHint` (optional). */
+  pane?: ChartPaneTarget;
+  /** Engine plot title (`plot_meta.title`). Series id is often a generic `plot`. */
+  title?: string;
 };
 
 /** Engine `line` / `label` / `box` / `table` (not user trendlines). */
@@ -255,6 +265,29 @@ export interface ChartViewState {
     hits: Array<{ kind: string; line: number; col: number; text: string }>;
     note?: string;
   };
+  /** Multi-engine compare markers from chart.full.divergence (MVP). */
+  divergence?: DivergenceView;
+  /**
+   * Script-level `overlay` from `chart.full`.
+   * Undefined when this paint did not carry the flag (bars-only keeps the previous study).
+   */
+  overlay?: boolean;
+  /** Engine script name from `chart.full` (`script_name`). One study per chart. */
+  scriptName?: string;
+}
+
+export interface DivergencePointView {
+  barIndex: number;
+  time?: number;
+  kind: string;
+  key: string;
+}
+
+export interface DivergenceView {
+  engines: [string, string];
+  count: number;
+  truncated: boolean;
+  points: DivergencePointView[];
 }
 
 /** Outcome of one host message — gap sets `requestReload`. */
@@ -279,6 +312,7 @@ export function initialChartState(): ChartViewState {
     alertsCount: 0,
     debugBarIndex: null,
     lookahead: undefined,
+    divergence: undefined,
   };
 }
 
@@ -375,6 +409,18 @@ function metaString(meta: Record<string, unknown> | undefined, key: string): str
   return typeof v === 'string' && v.trim() ? v : undefined;
 }
 
+/** Normalize `plot_meta.pane` / `paneHint` onto a ChartPaneTarget. */
+export function parsePlotPaneHint(raw: unknown): ChartPaneTarget | undefined {
+  const s = String(raw ?? '')
+    .toLowerCase()
+    .trim();
+  if (!s) return undefined;
+  if (s === 'price' || s === 'main' || s === 'overlay') return 'price';
+  if (s === 'volume' || s === 'vol') return 'volume';
+  if (s === 'oscillator' || s === 'osc' || s === 'pane' || s === 'separate') return 'oscillator';
+  return undefined;
+}
+
 function finishPlot(
   id: string,
   values: (number | null)[],
@@ -406,6 +452,13 @@ function finishPlot(
     const border = metaString(meta, 'bordercolor') ?? metaString(meta, 'borderColor');
     if (wick) plot.wickcolor = wick;
     if (border) plot.bordercolor = border;
+    const title = metaString(meta, 'title')?.trim();
+    if (title) plot.title = title;
+    const pane =
+      parsePlotPaneHint(meta.pane) ??
+      parsePlotPaneHint(meta.paneHint) ??
+      parsePlotPaneHint(meta.pane_hint);
+    if (pane) plot.pane = pane;
   }
   if (colors) plot.colors = colors;
   return plot;
@@ -483,7 +536,7 @@ export function normalizePlotLines(
     const skip = ohlcLinkedKeys(meta);
     const out: ChartPlotLine[] = [];
     const seen = new Set<string>();
-    const push = (id: string, raw: unknown, forceKind?: PlotPaintKind): void => {
+    const push = (id: string, raw: unknown, forceKind?: PlotPaintKind, entryTitle?: string): void => {
       const key = id.trim() || `plot${out.length}`;
       if (seen.has(key) || key.startsWith('_') || skip.has(key)) return;
       const m = meta[key];
@@ -494,9 +547,15 @@ export function normalizePlotLines(
         ((kind === 'bgcolor' || kind === 'barcolor' || kind === 'shape') && colors
           ? colors.map(() => 1)
           : null);
+      const stampTitle = (plot: ChartPlotLine): void => {
+        if (plot.title || !entryTitle?.trim()) return;
+        plot.title = entryTitle.trim();
+      };
       if (kind === 'fill') {
         seen.add(key);
-        out.push(finishPlot(key, values ?? [], m, colors));
+        const plot = finishPlot(key, values ?? [], m, colors);
+        stampTitle(plot);
+        out.push(plot);
         return;
       }
       if (!values && !colors) return;
@@ -505,7 +564,9 @@ export function normalizePlotLines(
         kind === 'bgcolor' || kind === 'barcolor' || kind === 'shape' || kind === 'plotbar' || kind === 'plotcandle'
           ? colors
           : undefined;
-      out.push(finishPlot(key, values ?? [], m, paintColors));
+      const plot = finishPlot(key, values ?? [], m, paintColors);
+      stampTitle(plot);
+      out.push(plot);
     };
     if (Array.isArray(plots)) {
       const asColumn = numericColumn(plots);
@@ -525,7 +586,8 @@ export function normalizePlotLines(
                 : typeof entry.title === 'string'
                   ? entry.title
                   : `plot${i}`;
-            push(id, entry.values ?? entry.data ?? entry.y ?? entry);
+            const entryTitle = typeof entry.title === 'string' ? entry.title : undefined;
+            push(id, entry.values ?? entry.data ?? entry.y ?? entry, undefined, entryTitle);
           }
         });
       }
@@ -796,6 +858,39 @@ export function normalizeUserDrawings(raw: unknown): UserDrawing[] {
   }
 }
 
+/** Normalize chart.full.divergence for price-pane markers. */
+export function normalizeDivergence(raw: unknown): DivergenceView | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const enginesRaw = Array.isArray(raw.engines) ? raw.engines : [];
+  const a = typeof enginesRaw[0] === 'string' ? enginesRaw[0] : '';
+  const b = typeof enginesRaw[1] === 'string' ? enginesRaw[1] : '';
+  if (!a || !b) return undefined;
+  const count = num(raw.count) ?? 0;
+  const points: DivergencePointView[] = [];
+  const pointsRaw = Array.isArray(raw.points) ? raw.points : [];
+  for (const entry of pointsRaw) {
+    if (!isPlainObject(entry)) continue;
+    const barIndex = num(entry.barIndex);
+    if (barIndex === null) continue;
+    const key = typeof entry.key === 'string' ? entry.key : '';
+    const kind = typeof entry.kind === 'string' ? entry.kind : 'series';
+    const point: DivergencePointView = {
+      barIndex: Math.trunc(barIndex),
+      kind,
+      key,
+    };
+    const time = num(entry.time);
+    if (time !== null) point.time = time > 1e11 ? Math.round(time / 1000) : time;
+    points.push(point);
+  }
+  return {
+    engines: [a, b],
+    count: Math.max(0, Math.trunc(count)),
+    truncated: raw.truncated === true,
+    points,
+  };
+}
+
 export function normalizeLookahead(
   raw: unknown,
 ): ChartViewState['lookahead'] | undefined {
@@ -982,12 +1077,15 @@ export function applyChartHostMessage(
         plots: [],
         engineDrawings: [],
         strategy: undefined,
+        divergence: undefined,
         times: undefined,
         window: undefined,
         alertsCount: 0,
         seq: 0,
         debugBarIndex: null,
         lookahead: undefined,
+        overlay: undefined,
+        scriptName: undefined,
         drawings,
         inputs: 'inputs' in payload ? normalizeInputs(payload.inputs) : [],
         theme: typeof payload.theme === 'string' ? payload.theme : state.theme,
@@ -1036,6 +1134,21 @@ export function applyChartHostMessage(
       }
       if ('lookahead' in payload) {
         next.lookahead = normalizeLookahead(payload.lookahead);
+      }
+      // Run paints replace divergence; bars-only history omits plots/series/divergence.
+      if ('divergence' in payload) {
+        next.divergence = normalizeDivergence(payload.divergence);
+      } else if ('plots' in payload || 'series' in payload || 'strategy' in payload) {
+        next.divergence = undefined;
+      }
+      // Run paints replace the study. Bars-only history omits the keys and keeps them.
+      const runPaint = 'plots' in payload || 'series' in payload || 'strategy' in payload;
+      if ('overlay' in payload || runPaint) {
+        next.overlay = typeof payload.overlay === 'boolean' ? payload.overlay : undefined;
+      }
+      if ('scriptName' in payload || 'script_name' in payload || runPaint) {
+        const raw = payload.scriptName ?? payload.script_name;
+        next.scriptName = typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
       }
       return { state: next, requestReload: false };
     }

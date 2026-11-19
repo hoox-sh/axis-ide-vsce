@@ -17,6 +17,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, test } from 'bun:test';
+import { DESK_SELECT_COMMAND, deskSelectHref } from './desk-select';
 import {
   DESK_ACTIONS,
   DESK_CONTAINER_ID,
@@ -26,16 +27,19 @@ import {
   deskCommandIds,
   deskCsp,
   deskWebviewOptions,
+  deskCurrentBars,
   deskDataLabel,
   deskFromChartDoc,
   deskHeadline,
   deskRunLabel,
   deskStatusText,
   deskStatusTooltip,
+  deskWiringLabel,
   emptyDesk,
   engineDeskLabel,
   fileBaseName,
   renderDeskHtml,
+  type DeskSnapshot,
 } from './desk';
 
 describe('desk session', () => {
@@ -67,10 +71,17 @@ describe('desk session', () => {
       exchange: 'binance',
       barsPath: '',
       useMockBars: true,
-      datafeedSource: 'sidecar',
+      datafeedSource: '',
+      datafeedExchange: '',
       chartOpen: true,
       scriptName: 'sma.pine',
       engineLabel: 'Server',
+      resolvedEngine: 'server',
+      modeAuto: false,
+      localProvisioned: false,
+      allowPyodide: true,
+      proKeyPresent: false,
+      edgeCurrent: false,
     });
     expect(
       deskFromChartDoc(
@@ -164,17 +175,45 @@ describe('desk labels', () => {
 
   test('data, engine, headline, and run labels', () => {
     expect(
-      deskDataLabel({ barsPath: ' bars.csv ', useMockBars: true, datafeedSource: 'sidecar' }),
+      deskDataLabel({
+        barsPath: ' bars.csv ',
+        useMockBars: true,
+        datafeedSource: '',
+        datafeedExchange: 'bybit',
+      }),
     ).toBe('CSV');
-    expect(deskDataLabel({ barsPath: '', useMockBars: true, datafeedSource: 'sidecar' })).toBe(
-      'Sample',
-    );
-    expect(deskDataLabel({ barsPath: '', useMockBars: false, datafeedSource: 'sidecar' })).toBe(
-      'Local feed',
-    );
-    expect(deskDataLabel({ barsPath: '', useMockBars: false, datafeedSource: 'venue' })).toBe(
-      'Venue',
-    );
+    expect(
+      deskDataLabel({
+        barsPath: '',
+        useMockBars: true,
+        datafeedSource: '',
+        datafeedExchange: 'bybit',
+      }),
+    ).toBe('Sample');
+    expect(
+      deskDataLabel({
+        barsPath: '',
+        useMockBars: false,
+        datafeedSource: 'sidecar',
+        datafeedExchange: 'bybit',
+      }),
+    ).toBe('Sample');
+    expect(
+      deskDataLabel({
+        barsPath: '',
+        useMockBars: false,
+        datafeedSource: '',
+        datafeedExchange: 'coinbase',
+      }),
+    ).toBe('Coinbase');
+    expect(
+      deskDataLabel({
+        barsPath: '',
+        useMockBars: false,
+        datafeedSource: '',
+        datafeedExchange: 'bybit',
+      }),
+    ).toBe('Bybit');
     expect(engineDeskLabel('local')).toBe('Local');
     expect(engineDeskLabel('pyodide')).toBe('Pyodide');
     expect(engineDeskLabel('server')).toBe('Server');
@@ -200,7 +239,10 @@ describe('desk webview options', () => {
       enableScripts: false,
       enableCommandUris: ids,
     });
-    expect(ids).toEqual(DESK_ACTIONS.flatMap((group) => group.actions.map((action) => action.command)));
+    expect(ids).toEqual([
+      ...DESK_ACTIONS.flatMap((group) => group.actions.map((action) => action.command)),
+      DESK_SELECT_COMMAND,
+    ]);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids).not.toContain('workbench.action.reloadWindow');
   });
@@ -219,6 +261,7 @@ describe('desk html', () => {
       run: 'running',
       useMockBars: false,
       datafeedSource: 'sidecar',
+      datafeedExchange: 'bybit',
     }, 'desk');
     expect(html).toContain('BTC&lt;script&gt;&amp;USDT');
     expect(html).not.toContain('<script');
@@ -232,16 +275,29 @@ describe('desk html', () => {
     expect(html).toContain('data-run="running"');
     expect(html).toContain('sma.pine');
     expect(html).toContain('Engine · Local');
-    expect(html).toContain('1h · binance · Local feed');
+    expect(html).toContain('1h · binance · Sample');
     expect(html).toContain('class="btn__icon"');
     expect(html).toContain('class="pill__icon"');
     expect(html).toContain('stroke="currentColor"');
     expect(html).toContain('class="btn__label">Run Script</span>');
     expect(html).toContain('class="btn__label">Open Chart</span>');
+    expect(html).toContain('class="grid grid--primary"');
+    expect(html).toContain('outline: 2px solid var(--desk-focus)');
+    expect(html).toContain('<header class="session">');
+    expect(html).not.toContain('class="session session--empty"');
     const hrefs = [...html.matchAll(/href="command:([^"]+)"/g)].map((match) => match[1]);
-    const allowed = DESK_ACTIONS.flatMap((group) => group.actions.map((action) => action.command));
-    expect(hrefs).toEqual(allowed);
-    expect(new Set(hrefs).size).toBe(hrefs.length);
+    const painted = DESK_ACTIONS.flatMap((group) => [
+      ...group.actions.filter((action) => action.primary).map((action) => action.command),
+      ...group.actions.filter((action) => !action.primary).map((action) => action.command),
+    ]);
+    const buttons = [...html.matchAll(/<a class="btn(?: primary)?" href="command:([^"]+)"/g)].map(
+      (match) => match[1],
+    );
+    expect(buttons).toEqual(painted);
+    expect(new Set(buttons).size).toBe(buttons.length);
+    for (const href of hrefs) {
+      expect(deskCommandIds()).toContain((href ?? '').split('?')[0]);
+    }
   });
 
   test('closed chart explains the next step and escapes the engine label', () => {
@@ -252,6 +308,8 @@ describe('desk html', () => {
     expect(html).toContain('No chart');
     expect(html).toContain('Open a Pine script, then Open Chart.');
     expect(html).toContain('Engine · &lt;Local&gt;');
+    expect(html).toContain('class="session session--empty"');
+    expect(html).toContain('class="meta meta--empty"');
     expect(html).not.toContain('<p class="script">');
   });
 
@@ -269,5 +327,386 @@ describe('desk html', () => {
     expect(html).toContain('Engine · Server');
     expect(html).toContain('data-run="ok"');
     expect(html).toContain('>Ran<');
+  });
+});
+
+const FLOW_ENGINES = ['server', 'local', 'pro', 'pyodide', 'edge'] as const;
+
+function flowWiring(html: string, id: (typeof FLOW_ENGINES)[number]): string {
+  const match = html.match(new RegExp(`data-engine="${id}" data-wiring="([^"]+)"`));
+  if (!match) throw new Error(`missing engine node ${id}`);
+  return match[1] ?? '';
+}
+
+function expectOneCurrent(html: string, id: (typeof FLOW_ENGINES)[number]): void {
+  expect(html.match(/data-engine="[^"]+" data-wiring="current"/g)).toHaveLength(1);
+  expect(html.match(/data-source="[^"]+" data-wiring="current"/g)).toHaveLength(1);
+  expect(html.match(/aria-current="true"/g)).toHaveLength(2);
+  expect(html).toContain(`data-engine="${id}" data-wiring="current" aria-current="true"`);
+  expect(html).not.toContain('aria-current="false"');
+}
+
+describe('desk engine flowchart', () => {
+  test('sits above the session and lists every engine once', () => {
+    const html = renderDeskHtml(emptyDesk(), 'desk');
+    expect(html.indexOf('class="flow"')).toBeGreaterThan(-1);
+    expect(html.indexOf('<section class="flow"')).toBeLessThan(html.indexOf('<header class="session'));
+    expect(html).not.toContain('overflow-x: hidden');
+    expect(html).toContain('aria-labelledby="desk-flow-title"');
+    expect(html).toContain('aria-hidden="true"');
+    let previous = -1;
+    for (const id of FLOW_ENGINES) {
+      const at = html.indexOf(`data-engine="${id}"`);
+      expect(at).toBeGreaterThan(previous);
+      previous = at;
+      expect(html).toContain(
+        id === 'server'
+          ? 'hosted PYNE, no key'
+          : id === 'local'
+            ? 'script stays on this machine'
+            : id === 'pro'
+              ? 'hosted PYNE with a key'
+              : id === 'pyodide'
+                ? 'in the editor, subset'
+                : 'worker evaluate host',
+      );
+    }
+    expect(flowWiring(html, 'server')).toBe('current');
+    expect(flowWiring(html, 'local')).toBe('needs-setup');
+    expect(flowWiring(html, 'pro')).toBe('needs-setup');
+    expect(flowWiring(html, 'pyodide')).toBe('available');
+    expect(flowWiring(html, 'edge')).toBe('available');
+    expectOneCurrent(html, 'server');
+    expect(html).toContain('>Current<');
+    expect(html).toContain('>Ready<');
+    expect(html).toContain('>Setup<');
+    expect(html).not.toContain('class="flow__auto"');
+    expect(deskWiringLabel(emptyDesk())).toBe('Server');
+  });
+
+  test('local and pyodide each take the single current marker', () => {
+    const local = renderDeskHtml(
+      { ...emptyDesk(), resolvedEngine: 'local', localProvisioned: true, engineLabel: 'Local' },
+      'desk',
+    );
+    expect(flowWiring(local, 'local')).toBe('current');
+    expect(flowWiring(local, 'server')).toBe('available');
+    expectOneCurrent(local, 'local');
+    expect(deskWiringLabel({ ...emptyDesk(), resolvedEngine: 'local' })).toBe('Local');
+
+    const pyodide = renderDeskHtml(
+      { ...emptyDesk(), resolvedEngine: 'pyodide', engineLabel: 'Pyodide' },
+      'desk',
+    );
+    expect(flowWiring(pyodide, 'pyodide')).toBe('current');
+    expect(flowWiring(pyodide, 'server')).toBe('available');
+    expectOneCurrent(pyodide, 'pyodide');
+  });
+
+  test('pro is current only when the server path has a key', () => {
+    const withKey = renderDeskHtml(
+      { ...emptyDesk(), resolvedEngine: 'server', proKeyPresent: true },
+      'desk',
+    );
+    expect(flowWiring(withKey, 'pro')).toBe('current');
+    expect(flowWiring(withKey, 'server')).toBe('available');
+    expectOneCurrent(withKey, 'pro');
+    expect(withKey).not.toContain('pyn_');
+    expect(withKey).not.toContain('Bearer');
+    expect(deskWiringLabel({ ...emptyDesk(), proKeyPresent: true })).toBe('Pro');
+
+    const noKey = renderDeskHtml(
+      { ...emptyDesk(), resolvedEngine: 'server', proKeyPresent: false },
+      'desk',
+    );
+    expect(flowWiring(noKey, 'pro')).toBe('needs-setup');
+    expect(flowWiring(noKey, 'server')).toBe('current');
+    expectOneCurrent(noKey, 'server');
+
+    const keyElsewhere = renderDeskHtml(
+      { ...emptyDesk(), resolvedEngine: 'local', localProvisioned: true, proKeyPresent: true },
+      'desk',
+    );
+    expect(flowWiring(keyElsewhere, 'pro')).toBe('available');
+    expect(flowWiring(keyElsewhere, 'local')).toBe('current');
+    expectOneCurrent(keyElsewhere, 'local');
+  });
+
+  test('auto marks the resolved engine only, and edge is current only from the boolean', () => {
+    const auto = renderDeskHtml(
+      {
+        ...emptyDesk(),
+        modeAuto: true,
+        resolvedEngine: 'local',
+        localProvisioned: true,
+      },
+      'desk',
+    );
+    expect(auto).toContain('<p class="flow__auto">Auto</p>');
+    expect(flowWiring(auto, 'local')).toBe('current');
+    expect(flowWiring(auto, 'server')).toBe('available');
+    expectOneCurrent(auto, 'local');
+
+    const edge: DeskSnapshot = {
+      ...emptyDesk(),
+      resolvedEngine: 'server',
+      proKeyPresent: true,
+      edgeCurrent: true,
+    };
+    const html = renderDeskHtml(edge, 'desk');
+    expect(flowWiring(html, 'edge')).toBe('current');
+    expect(flowWiring(html, 'server')).toBe('available');
+    expect(flowWiring(html, 'pro')).toBe('available');
+    expectOneCurrent(html, 'edge');
+    expect(deskWiringLabel(edge)).toBe('Edge');
+    expect(html).not.toContain('workers.dev');
+  });
+
+  test('pyodide needs setup when the flag is off and it is not selected', () => {
+    const html = renderDeskHtml({ ...emptyDesk(), allowPyodide: false }, 'desk');
+    expect(flowWiring(html, 'pyodide')).toBe('needs-setup');
+    expect(flowWiring(html, 'server')).toBe('current');
+    expectOneCurrent(html, 'server');
+  });
+
+  test('setChart republishes when only the pro-key boolean changes', () => {
+    const session = new DeskSession();
+    let paints = 0;
+    session.subscribe(() => {
+      paints += 1;
+    });
+    session.setChart({ ...emptyDesk(), symbol: 'BTC/USDT' });
+    session.setChart({ ...emptyDesk(), symbol: 'BTC/USDT', proKeyPresent: true });
+    expect(paints).toBe(2);
+    expect(session.get().proKeyPresent).toBe(true);
+    expect(session.get().run).toBe('idle');
+  });
+
+  test('setChart republishes when only the exchange setting changes', () => {
+    const session = new DeskSession();
+    let paints = 0;
+    session.subscribe(() => {
+      paints += 1;
+    });
+    session.setChart({ ...emptyDesk(), symbol: 'BTC/USDT' });
+    session.setChart({ ...emptyDesk(), symbol: 'BTC/USDT', datafeedExchange: 'coinbase' });
+    expect(paints).toBe(2);
+    expect(session.get().datafeedExchange).toBe('coinbase');
+    expect(session.get().run).toBe('idle');
+  });
+});
+
+const FLOW_BARS = ['csv', 'mock', 'coinbase', 'bybit'] as const;
+
+function dataWiring(html: string, id: (typeof FLOW_BARS)[number]): string {
+  const match = html.match(new RegExp(`data-source="${id}" data-wiring="([^"]+)"`));
+  if (!match) throw new Error(`missing data node ${id}`);
+  return match[1] ?? '';
+}
+
+function expectFedBy(html: string, id: (typeof FLOW_BARS)[number]): void {
+  expect(html.match(/data-source="[^"]+" data-wiring="current"/g)).toHaveLength(1);
+  expect(html).toContain(`data-source="${id}" data-wiring="current" aria-current="true"`);
+  expect(html).toContain(`data-flow="shared" data-fed-by="${id}"`);
+  expect(html.indexOf('<section class="flow"')).toBeLessThan(html.indexOf('<header class="session'));
+  expect(html.indexOf('data-source="csv"')).toBeLessThan(html.indexOf('data-flow="shared"'));
+  expect(html.indexOf('data-flow="shared"')).toBeLessThan(html.indexOf('data-engine="server"'));
+  expect(html).not.toContain('overflow-x: hidden');
+  for (const engine of FLOW_ENGINES) {
+    const fed = html.match(
+      new RegExp(
+        `data-engine="${engine}" data-wiring="[^"]+"(?: aria-current="true")? data-fed-by="([^"]+)"`,
+      ),
+    );
+    expect(fed?.[1]).toBe(id);
+  }
+}
+
+describe('desk bars dataflow', () => {
+  test('lists every bars variant above the engines on one shared rail', () => {
+    const html = renderDeskHtml(emptyDesk(), 'desk');
+    let previous = -1;
+    for (const id of FLOW_BARS) {
+      const at = html.indexOf(`data-source="${id}"`);
+      expect(at).toBeGreaterThan(previous);
+      previous = at;
+      expect(html).not.toContain(`data-source="${id}" data-wiring="needs-setup"`);
+    }
+    expect(html).toContain('file bars on the chart');
+    expect(html).toContain('built-in candles');
+    expect(html).toContain('public candles, pair form');
+    expect(html).toContain('public spot klines, pair form');
+    expect(html).not.toMatch(/sidecar|ccxt|venue-sample-fallback|Local feed|Fallback/);
+    expect(html).toContain('>Ready<');
+    expect(html).toContain('role="list"');
+    expect(dataWiring(html, 'bybit')).toBe('current');
+    expectFedBy(html, 'bybit');
+    expect(html).toContain('Bybit · every engine');
+    expectOneCurrent(html, 'server');
+    expect(
+      deskCurrentBars({
+        barsPath: '   ',
+        useMockBars: false,
+        datafeedSource: 'sidecar',
+        datafeedExchange: 'bybit',
+      }),
+    ).toBe('mock');
+  });
+
+  test('a set barsPath is CSV for every engine, even when Sample is on', () => {
+    const html = renderDeskHtml(
+      {
+        ...emptyDesk(),
+        barsPath: ' fixtures/sample-bars.csv ',
+        useMockBars: true,
+        datafeedSource: '',
+        datafeedExchange: 'coinbase',
+      },
+      'desk',
+    );
+    expect(dataWiring(html, 'csv')).toBe('current');
+    expect(dataWiring(html, 'mock')).toBe('available');
+    expect(dataWiring(html, 'coinbase')).toBe('available');
+    expect(dataWiring(html, 'bybit')).toBe('available');
+    expectFedBy(html, 'csv');
+    expect(html).toContain('CSV · every engine');
+    expect(
+      deskDataLabel({
+        barsPath: ' fixtures/sample-bars.csv ',
+        useMockBars: true,
+        datafeedSource: '',
+        datafeedExchange: 'coinbase',
+      }),
+    ).toBe('CSV');
+    expectOneCurrent(html, 'server');
+  });
+
+  test('Sample is current when no path is set and useMockBars is on', () => {
+    const html = renderDeskHtml(
+      { ...emptyDesk(), useMockBars: true, datafeedExchange: 'coinbase' },
+      'desk',
+    );
+    expect(dataWiring(html, 'mock')).toBe('current');
+    expect(dataWiring(html, 'csv')).toBe('available');
+    expect(dataWiring(html, 'coinbase')).toBe('available');
+    expect(dataWiring(html, 'bybit')).toBe('available');
+    expectFedBy(html, 'mock');
+    expect(html).toContain('Sample · every engine');
+    expectOneCurrent(html, 'server');
+  });
+
+  test('Coinbase current feeds every engine; removed settings stay on Sample', () => {
+    const coinbase = renderDeskHtml(
+      { ...emptyDesk(), useMockBars: false, datafeedExchange: 'coinbase', datafeedSource: '' },
+      'desk',
+    );
+    expect(dataWiring(coinbase, 'coinbase')).toBe('current');
+    expect(dataWiring(coinbase, 'bybit')).toBe('available');
+    expect(dataWiring(coinbase, 'mock')).toBe('available');
+    expectFedBy(coinbase, 'coinbase');
+    expect(coinbase).toContain('Coinbase · every engine');
+    expect(coinbase).not.toMatch(/sidecar|ccxt|venue-sample-fallback/);
+    const engines = coinbase.match(/data-fed-by="coinbase"/g) ?? [];
+    expect(engines.length).toBeGreaterThanOrEqual(5);
+    expectOneCurrent(coinbase, 'server');
+
+    const removed = renderDeskHtml(
+      { ...emptyDesk(), useMockBars: false, datafeedSource: 'sidecar', datafeedExchange: 'binance' },
+      'desk',
+    );
+    expect(dataWiring(removed, 'mock')).toBe('current');
+    expect(dataWiring(removed, 'coinbase')).toBe('available');
+    expectFedBy(removed, 'mock');
+    expectOneCurrent(removed, 'server');
+  });
+});
+
+function nodeHtml(html: string, attr: 'data-source' | 'data-engine', id: string): string {
+  const token = `${attr}="${id}"`;
+  const at = html.indexOf(token);
+  if (at < 0) throw new Error(`missing ${token}`);
+  const end = html.indexOf('</li>', at);
+  return html.slice(at, end < 0 ? html.length : end);
+}
+
+describe('desk flowchart choices', () => {
+  test('Sample, Coinbase, Bybit, Server, and a provisioned Local are select links', () => {
+    const html = renderDeskHtml(
+      { ...emptyDesk(), useMockBars: true, symbol: 'not-a-node' },
+      'desk',
+    );
+    expect(html.match(/<style/g)).toHaveLength(1);
+    expect(html).toContain("script-src 'none'");
+    expect(html).not.toContain('<script');
+    expect(html).not.toContain('overflow-x');
+    expect(html).toContain('min-block-size: 24px');
+    expect(html).toContain('min-width: 0');
+    expect(html).toContain('.flow__hit:focus-visible');
+    expect(html).toContain('background-color: var(--desk-btn-sec-hover)');
+    expect(html).toContain('background-color: var(--desk-btn-sec-bg)');
+    expect(html).not.toContain(encodeURIComponent(JSON.stringify(['mock'])));
+    expect(html).not.toContain(encodeURIComponent(JSON.stringify(['edge'])));
+    expect(html).not.toContain(encodeURIComponent(JSON.stringify(['csv'])));
+    expect(html).not.toContain('not-a-node%');
+
+    const sample = nodeHtml(html, 'data-source', 'mock');
+    expect(sample).toContain(`class="flow__hit" href="${deskSelectHref('sample')}"`);
+    expect(sample).toContain('aria-labelledby="desk-data-mock-title desk-data-mock-state"');
+    expect(sample).toContain('id="desk-data-mock-title">Sample<');
+    expect(sample).toContain('id="desk-data-mock-state">Current<');
+    expect(sample).not.toContain('tabindex');
+
+    const coinbase = nodeHtml(html, 'data-source', 'coinbase');
+    expect(coinbase).toContain(`href="${deskSelectHref('coinbase')}"`);
+    expect(coinbase).toContain('>Coinbase<');
+    expect(coinbase).toContain('>Ready<');
+
+    const bybit = nodeHtml(html, 'data-source', 'bybit');
+    expect(bybit).toContain(`href="${deskSelectHref('bybit')}"`);
+    expect(bybit).toContain('>Bybit<');
+
+    expect(nodeHtml(html, 'data-source', 'csv')).toContain('href="command:axis.pickData"');
+    expect(nodeHtml(html, 'data-source', 'csv')).not.toContain(DESK_SELECT_COMMAND);
+
+    const server = nodeHtml(html, 'data-engine', 'server');
+    expect(server).toContain(`href="${deskSelectHref('server')}"`);
+    expect(server).toContain('aria-labelledby="desk-engine-server-title desk-engine-server-state"');
+    expect(server).toContain('>Server<');
+    expect(server).toContain('>Current<');
+
+    const local = nodeHtml(html, 'data-engine', 'local');
+    expect(local).toContain('href="command:axis.engine.setup"');
+    expect(local).toContain('>Setup<');
+    expect(local).not.toContain(DESK_SELECT_COMMAND);
+
+    expect(nodeHtml(html, 'data-engine', 'pro')).toContain(`href="${deskSelectHref('pro')}"`);
+    expect(nodeHtml(html, 'data-engine', 'pyodide')).toContain(`href="${deskSelectHref('pyodide')}"`);
+
+    const edge = nodeHtml(html, 'data-engine', 'edge');
+    expect(edge).toContain('class="flow__plain"');
+    expect(edge).not.toContain('href=');
+    expect(edge).not.toContain('flow__hit');
+
+    const provisioned = renderDeskHtml(
+      { ...emptyDesk(), useMockBars: true, localProvisioned: true },
+      'desk',
+    );
+    expect(nodeHtml(provisioned, 'data-engine', 'local')).toContain(
+      `href="${deskSelectHref('local')}"`,
+    );
+  });
+
+  test('Pyodide has no href when allowPyodide is false and a select link when it is true', () => {
+    const gated = renderDeskHtml({ ...emptyDesk(), allowPyodide: false }, 'desk');
+    const off = nodeHtml(gated, 'data-engine', 'pyodide');
+    expect(off).toContain('class="flow__plain"');
+    expect(off).not.toContain('href=');
+    expect(gated).toContain("script-src 'none'");
+
+    const allowed = renderDeskHtml({ ...emptyDesk(), allowPyodide: true }, 'desk');
+    expect(nodeHtml(allowed, 'data-engine', 'pyodide')).toContain(
+      `href="${deskSelectHref('pyodide')}"`,
+    );
+    expect(nodeHtml(allowed, 'data-engine', 'edge')).not.toContain('href=');
   });
 });

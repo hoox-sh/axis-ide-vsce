@@ -51,7 +51,7 @@ The desk and the start screen inline one `<style nonce>` block and do not use `'
 | `worker-src` | `'self' blob:` | omitted until Pyodide flag on |
 | COOP / COEP | same-origin / credentialless | N/A (VS Code iframe) |
 
-**Default policy:** extension host owns `fetch` / WS (Pro `/run`, Worker `/run` endpoints, datafeed). Webviews are paint / UI only. That keeps `connect-src
+**Default policy:** extension host owns `fetch` / WS (Pro `/run`, Worker `/run` endpoints, public Coinbase and Bybit candles). Webviews are paint / UI only. That keeps `connect-src`
 'none'` and matches KD-6.
 
 ## Optional widen (`axis.engine.allowPyodide` — on by default)

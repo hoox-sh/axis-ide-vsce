@@ -22,7 +22,9 @@
  * Command links are a fixed allowlist — snapshot strings never become commands.
  */
 
+import { DESK_SELECT_COMMAND, deskNodeHref } from './desk-select';
 import type { RunChromeState } from './run-control';
+import { selectNativeVenue } from './venue-exchange';
 import { axisIconSvg, deskActionIcon, deskRunIcon } from './icons';
 
 export const DESK_VIEW_ID = 'axis.desk';
@@ -31,18 +33,37 @@ export const DESK_CONTAINER_ID = 'axis';
 
 export type DeskRunState = RunChromeState;
 
+/** Engine after `auto` resolves. `EngineMode` has no `pro` or `edge`. */
+export type DeskResolvedEngine = 'server' | 'local' | 'pyodide';
+
+/**
+ * Facts the flowchart needs. Booleans only — never a key, endpoint, or command.
+ * `edgeCurrent` is true only when the host has a real signal that the configured
+ * endpoint is the edge worker. This tree has no such signal; the host passes false.
+ */
+export type DeskEngineFacts = {
+  resolvedEngine: DeskResolvedEngine;
+  modeAuto: boolean;
+  localProvisioned: boolean;
+  allowPyodide: boolean;
+  proKeyPresent: boolean;
+  edgeCurrent: boolean;
+};
+
 export type DeskChartState = {
   symbol: string;
   interval: string;
   exchange: string;
   barsPath: string;
   useMockBars: boolean;
-  /** `axis.datafeed.source` when mock is off. Default sidecar → desk "Local feed". */
-  datafeedSource: 'sidecar' | 'venue';
+  /** Legacy `axis.datafeed.source`. Settings readers pass empty. A non-empty value still shows Sample. */
+  datafeedSource: string;
+  /** `axis.datafeed.exchange`. Empty means Bybit when Sample is off. */
+  datafeedExchange: string;
   chartOpen: boolean;
   scriptName: string;
   engineLabel: string;
-};
+} & DeskEngineFacts;
 
 export type DeskSnapshot = DeskChartState & { run: DeskRunState };
 
@@ -71,6 +92,7 @@ export const DESK_ACTIONS: readonly DeskActionGroup[] = [
     actions: [
       { label: 'Start Bar Debug', command: 'axis.debug.start' },
       { label: 'Step Bar', command: 'axis.debug.stepBar' },
+      { label: 'Inspect Selected Trade', command: 'axis.inspectTrade' },
       { label: 'Bar Breakpoint', command: 'axis.debug.toggleBarBreakpoint' },
       { label: 'Run Output', command: 'axis.showRunOutput' },
     ],
@@ -79,6 +101,7 @@ export const DESK_ACTIONS: readonly DeskActionGroup[] = [
     id: 'engine',
     title: 'Engine',
     actions: [
+      { label: 'Compare Engines', command: 'axis.compareEngines' },
       { label: 'Engine Menu', command: 'axis.engine.menu' },
       { label: 'Install Local Engine', command: 'axis.engine.setup' },
     ],
@@ -97,6 +120,21 @@ export const DESK_ACTIONS: readonly DeskActionGroup[] = [
   },
 ] as const;
 
+/** Defaults match a fresh install: hosted server, Pyodide allowed, nothing else set. */
+export function normalizeDeskEngineFacts(
+  raw?: Partial<DeskEngineFacts> | null,
+): DeskEngineFacts {
+  const resolved = raw?.resolvedEngine;
+  return {
+    resolvedEngine: resolved === 'local' || resolved === 'pyodide' ? resolved : 'server',
+    modeAuto: raw?.modeAuto === true,
+    localProvisioned: raw?.localProvisioned === true,
+    allowPyodide: raw?.allowPyodide !== false,
+    proKeyPresent: raw?.proKeyPresent === true,
+    edgeCurrent: raw?.edgeCurrent === true,
+  };
+}
+
 export function emptyDeskChart(): DeskChartState {
   return {
     symbol: '',
@@ -104,10 +142,12 @@ export function emptyDeskChart(): DeskChartState {
     exchange: '',
     barsPath: '',
     useMockBars: false,
-    datafeedSource: 'sidecar',
+    datafeedSource: '',
+    datafeedExchange: '',
     chartOpen: false,
     scriptName: '',
     engineLabel: 'Server',
+    ...normalizeDeskEngineFacts(undefined),
   };
 }
 
@@ -132,7 +172,9 @@ export function deskFromChartDoc(
     chartOpen: boolean;
     scriptName: string;
     engineLabel: string;
-    datafeedSource?: 'sidecar' | 'venue';
+    datafeedSource?: string;
+    datafeedExchange?: string;
+    engineFacts?: Partial<DeskEngineFacts>;
   },
 ): DeskChartState {
   return {
@@ -141,10 +183,12 @@ export function deskFromChartDoc(
     exchange: asText(doc.exchange),
     barsPath: asText(doc.barsPath),
     useMockBars: extra.useMockBars === true,
-    datafeedSource: extra.datafeedSource === 'venue' ? 'venue' : 'sidecar',
+    datafeedSource: asText(extra.datafeedSource).toLowerCase(),
+    datafeedExchange: asText(extra.datafeedExchange).toLowerCase(),
     chartOpen: extra.chartOpen === true,
     scriptName: asText(extra.scriptName),
     engineLabel: asText(extra.engineLabel) || 'Server',
+    ...normalizeDeskEngineFacts(extra.engineFacts),
   };
 }
 
@@ -166,13 +210,40 @@ export function fileBaseName(filePath: string): string {
   return slash >= 0 ? norm.slice(slash + 1) : norm;
 }
 
-export function deskDataLabel(
-  state: Pick<DeskChartState, 'barsPath' | 'useMockBars' | 'datafeedSource'>,
-): string {
-  if (state.barsPath.trim()) return 'CSV';
-  if (state.useMockBars) return 'Sample';
-  // Match Pick Data wording: sidecar → "Local feed"; venue (ccxt) → "Venue".
-  return state.datafeedSource === 'venue' ? 'Venue' : 'Local feed';
+/** Bars id on the desk flowchart. Same strings as `BarsSource` in resolve-bars. */
+export type DeskBarsId = 'csv' | 'mock' | 'coinbase' | 'bybit';
+
+export type DeskBarsInput = Pick<
+  DeskChartState,
+  'barsPath' | 'useMockBars' | 'datafeedSource' | 'datafeedExchange'
+>;
+
+/**
+ * Live bars wire. Same order as `resolveHistoryBars`, without reading the file
+ * or calling the network: a non-empty `barsPath` is CSV even when Sample is on.
+ * A removed exchange or source shows Sample.
+ */
+export function deskCurrentBars(state: DeskBarsInput): DeskBarsId {
+  if (state.barsPath.trim()) return 'csv';
+  if (state.useMockBars !== false) return 'mock';
+  const choice = selectNativeVenue({
+    settingExchange: state.datafeedExchange,
+    datafeedSource: state.datafeedSource,
+  });
+  return choice.kind === 'venue' ? choice.id : 'mock';
+}
+
+export function deskDataLabel(state: DeskBarsInput): string {
+  switch (deskCurrentBars(state)) {
+    case 'csv':
+      return 'CSV';
+    case 'coinbase':
+      return 'Coinbase';
+    case 'bybit':
+      return 'Bybit';
+    default:
+      return 'Sample';
+  }
 }
 
 export function deskHeadline(snap: DeskSnapshot): string {
@@ -249,9 +320,16 @@ export class DeskSession {
       prev.barsPath === chart.barsPath &&
       prev.useMockBars === chart.useMockBars &&
       prev.datafeedSource === chart.datafeedSource &&
+      prev.datafeedExchange === chart.datafeedExchange &&
       prev.chartOpen === chart.chartOpen &&
       prev.scriptName === chart.scriptName &&
-      prev.engineLabel === chart.engineLabel
+      prev.engineLabel === chart.engineLabel &&
+      prev.resolvedEngine === chart.resolvedEngine &&
+      prev.modeAuto === chart.modeAuto &&
+      prev.localProvisioned === chart.localProvisioned &&
+      prev.allowPyodide === chart.allowPyodide &&
+      prev.proKeyPresent === chart.proKeyPresent &&
+      prev.edgeCurrent === chart.edgeCurrent
     ) {
       return;
     }
@@ -288,7 +366,8 @@ export class DeskSession {
 
 /** Command ids the desk webview may run. Snapshot text is not included. */
 export function deskCommandIds(): readonly string[] {
-  return DESK_ACTIONS.flatMap((group) => group.actions.map((action) => action.command));
+  const ids = DESK_ACTIONS.flatMap((group) => group.actions.map((action) => action.command));
+  return ids.includes(DESK_SELECT_COMMAND) ? ids : [...ids, DESK_SELECT_COMMAND];
 }
 
 /**
@@ -350,8 +429,166 @@ function actionLink(action: DeskAction): string {
 }
 
 function groupHtml(group: DeskActionGroup): string {
-  const links = group.actions.map((action) => actionLink(action)).join('');
-  return `<section class="group" aria-label="${escapeHtml(group.title)}"><h2>${escapeHtml(group.title)}</h2><div class="grid">${links}</div></section>`;
+  const primary = group.actions.filter((action) => action.primary);
+  const secondary = group.actions.filter((action) => !action.primary);
+  const blocks: string[] = [];
+  if (primary.length > 0) {
+    blocks.push(
+      `<div class="grid grid--primary">${primary.map((action) => actionLink(action)).join('')}</div>`,
+    );
+  }
+  if (secondary.length > 0) {
+    blocks.push(`<div class="grid">${secondary.map((action) => actionLink(action)).join('')}</div>`);
+  }
+  return `<section class="group" aria-label="${escapeHtml(group.title)}"><h2>${escapeHtml(group.title)}</h2>${blocks.join('')}</section>`;
+}
+
+export type DeskEngineId = 'server' | 'local' | 'pro' | 'pyodide' | 'edge';
+
+export type DeskWiringState = 'current' | 'available' | 'needs-setup';
+
+export type DeskFlowNode = {
+  id: string;
+  title: string;
+  opportunity: string;
+  wiring: DeskWiringState;
+  stateLabel: 'Current' | 'Ready' | 'Setup';
+};
+
+export type DeskEngineNode = DeskFlowNode & { id: DeskEngineId };
+
+const DESK_FLOW_NODES: readonly {
+  id: DeskEngineId;
+  title: string;
+  opportunity: string;
+}[] = [
+  { id: 'server', title: 'Server', opportunity: 'hosted PYNE, no key' },
+  { id: 'local', title: 'Local', opportunity: 'script stays on this machine' },
+  { id: 'pro', title: 'Pro', opportunity: 'hosted PYNE with a key' },
+  { id: 'pyodide', title: 'Pyodide', opportunity: 'in the editor, subset' },
+  { id: 'edge', title: 'Edge', opportunity: 'worker evaluate host' },
+];
+
+function wiringWord(state: DeskWiringState): DeskEngineNode['stateLabel'] {
+  if (state === 'current') return 'Current';
+  if (state === 'needs-setup') return 'Setup';
+  return 'Ready';
+}
+
+/**
+ * One current node. Edge wins when the host says so. Otherwise Pro is current
+ * only on a resolved server with a key. `auto` does not mark a second node.
+ */
+export function deskCurrentEngine(facts: DeskEngineFacts): DeskEngineId {
+  if (facts.edgeCurrent) return 'edge';
+  if (facts.resolvedEngine === 'server' && facts.proKeyPresent) return 'pro';
+  return facts.resolvedEngine;
+}
+
+function engineReady(id: DeskEngineId, facts: DeskEngineFacts): boolean {
+  switch (id) {
+    case 'local':
+      return facts.localProvisioned;
+    case 'pro':
+      return facts.proKeyPresent;
+    case 'pyodide':
+      return facts.allowPyodide;
+    default:
+      return true;
+  }
+}
+
+export function deskEngineNodes(facts: DeskEngineFacts): DeskEngineNode[] {
+  const normalized = normalizeDeskEngineFacts(facts);
+  const current = deskCurrentEngine(normalized);
+  return DESK_FLOW_NODES.map((node) => {
+    const wiring: DeskWiringState =
+      node.id === current
+        ? 'current'
+        : engineReady(node.id, normalized)
+          ? 'available'
+          : 'needs-setup';
+    return { ...node, wiring, stateLabel: wiringWord(wiring) };
+  });
+}
+
+/** Session / status label for the one current node. */
+export function deskWiringLabel(facts: DeskEngineFacts): string {
+  const current = deskEngineNodes(facts).find((node) => node.wiring === 'current');
+  return current?.title ?? 'Server';
+}
+
+function flowGlyph(wiring: DeskWiringState): string {
+  if (wiring === 'needs-setup') {
+    return '<svg class="flow__glyph" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="4.75" y="4.75" width="6.5" height="6.5" fill="transparent" stroke="currentColor" stroke-width="1.5"/></svg>';
+  }
+  const fill = wiring === 'current' ? 'currentColor' : 'transparent';
+  return `<svg class="flow__glyph" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="3.25" fill="${fill}" stroke="currentColor" stroke-width="1.5"/></svg>`;
+}
+
+const DESK_BARS_NODES: readonly {
+  id: DeskBarsId;
+  title: string;
+  opportunity: string;
+}[] = [
+  { id: 'csv', title: 'CSV', opportunity: 'file bars on the chart' },
+  { id: 'mock', title: 'Sample', opportunity: 'built-in candles' },
+  { id: 'coinbase', title: 'Coinbase', opportunity: 'public candles, pair form' },
+  { id: 'bybit', title: 'Bybit', opportunity: 'public spot klines, pair form' },
+];
+
+/**
+ * Every bars variant stays visible. Non-current sources are Ready: CSV can be
+ * picked, Sample is built in, and Coinbase / Bybit have no setup gap the desk
+ * can read. One node is current, matching `resolveHistoryBars`.
+ */
+export function deskBarsNodes(state: DeskBarsInput): DeskFlowNode[] {
+  const current = deskCurrentBars(state);
+  return DESK_BARS_NODES.map((node) => {
+    const wiring: DeskWiringState = node.id === current ? 'current' : 'available';
+    return { ...node, wiring, stateLabel: wiringWord(wiring) };
+  });
+}
+
+function flowNode(
+  node: { id: string; title: string; opportunity: string; wiring: DeskWiringState; stateLabel: string },
+  attr: 'data-engine' | 'data-source',
+  facts: { localProvisioned: boolean; allowPyodide: boolean },
+  fedBy?: DeskBarsId,
+): string {
+  const kind = attr === 'data-source' ? 'data' : 'engine';
+  const safeId = escapeHtml(node.id);
+  const titleId = `desk-${kind}-${safeId}-title`;
+  const stateId = `desk-${kind}-${safeId}-state`;
+  const oppId = `desk-${kind}-${safeId}-opp`;
+  const current = node.wiring === 'current' ? ' aria-current="true"' : '';
+  const fed = fedBy ? ` data-fed-by="${fedBy}"` : '';
+  const href = deskNodeHref(node.id, facts);
+  const inner = `<span class="flow__rail" aria-hidden="true">${flowGlyph(node.wiring)}</span><span class="flow__body"><span class="flow__head"><span class="flow__title" id="${titleId}">${escapeHtml(node.title)}</span><span class="flow__state" id="${stateId}">${escapeHtml(node.stateLabel)}</span></span><span class="flow__opp" id="${oppId}">${escapeHtml(node.opportunity)}</span></span>`;
+  const shell = href
+    ? `<a class="flow__hit" href="${escapeHtml(href)}" aria-labelledby="${titleId} ${stateId}" aria-describedby="${oppId}">${inner}</a>`
+    : `<span class="flow__plain">${inner}</span>`;
+  return `<li class="flow__node" ${attr}="${safeId}" data-wiring="${node.wiring}"${current}${fed}>${shell}</li>`;
+}
+
+/**
+ * Data lane, then one shared rail, then the engines. Chart and run share one
+ * `resolveHistoryBars` result; every engine node is fed by that same id.
+ * Rail glyphs are decorative. State words are in the text.
+ */
+function deskFlowHtml(snap: DeskSnapshot): string {
+  const facts = normalizeDeskEngineFacts(snap);
+  const barsId = deskCurrentBars(snap);
+  const barsTitle = DESK_BARS_NODES.find((node) => node.id === barsId)?.title ?? 'Sample';
+  const auto = facts.modeAuto ? '<p class="flow__auto">Auto</p>' : '';
+  const dataItems = deskBarsNodes(snap)
+    .map((node) => flowNode(node, 'data-source', facts))
+    .join('');
+  const engineItems = deskEngineNodes(facts)
+    .map((node) => flowNode(node, 'data-engine', facts, barsId))
+    .join('');
+  const share = `<div class="flow__share" data-flow="shared" data-fed-by="${barsId}"><span class="flow__share-rail" aria-hidden="true"></span><p class="flow__share-label">${escapeHtml(barsTitle)} · every engine</p></div>`;
+  return `<section class="flow" aria-labelledby="desk-flow-title"><h2 id="desk-flow-title">Flow</h2><h3 id="desk-data-title">Data</h3><ol class="flow__nodes" role="list" aria-labelledby="desk-data-title">${dataItems}</ol>${share}<h3 id="desk-engine-title">Engines</h3>${auto}<ol class="flow__nodes" role="list" aria-labelledby="desk-engine-title">${engineItems}</ol></section>`;
 }
 
 /**
@@ -359,6 +596,7 @@ function groupHtml(group: DeskActionGroup): string {
  */
 export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
   const safeNonce = deskStyleNonce(nonce);
+  const emptySession = !snap.chartOpen && !snap.symbol.trim();
   const headline = escapeHtml(deskHeadline(snap));
   const meta = escapeHtml(metaLine(snap));
   const script = snap.scriptName.trim();
@@ -372,53 +610,248 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     className: 'pill__icon',
   });
   const groups = DESK_ACTIONS.map((group) => groupHtml(group)).join('');
+  const sessionClass = emptySession ? 'session session--empty' : 'session';
+  const metaClass = emptySession ? 'meta meta--empty' : 'meta';
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="${escapeHtml(deskCsp(safeNonce))}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>AXIS</title>
 <style nonce="${safeNonce}">
-  :root { color-scheme: light dark; }
+  :root {
+    color-scheme: light dark;
+    --desk-gap-xs: 4px;
+    --desk-gap: 8px;
+    --desk-pad: 14px;
+    --desk-radius: 4px;
+    --desk-radius-pill: 999px;
+    --desk-control-h: 28px;
+    --desk-label: 11px;
+    --desk-label-tracking: 0.06em;
+    --desk-focus: var(--vscode-focusBorder, #8b9cff);
+    --desk-border: var(--vscode-widget-border, rgba(128, 128, 128, 0.45));
+    --desk-dim: var(--vscode-descriptionForeground, #9aa3b2);
+    --desk-btn-bg: var(--vscode-button-background, #0e639c);
+    --desk-btn-fg: var(--vscode-button-foreground, #fff);
+    --desk-btn-hover: var(--vscode-button-hoverBackground, #1177bb);
+    --desk-btn-sec-bg: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.16));
+    --desk-btn-sec-fg: var(--vscode-button-secondaryForeground, inherit);
+    --desk-btn-sec-hover: var(--vscode-button-secondaryHoverBackground, rgba(128, 128, 128, 0.28));
+  }
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    padding: 12px;
+    padding: var(--desk-pad);
     color: var(--vscode-foreground, #e8eaee);
     background: var(--vscode-sideBar-background, transparent);
     font-family: var(--vscode-font-family, sans-serif);
     font-size: var(--vscode-font-size, 13px);
-    line-height: 1.35;
+    line-height: 1.4;
+    overflow-wrap: break-word;
   }
-  .session { display: flex; flex-direction: column; gap: 4px; margin-bottom: 14px; }
+  .flow {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0 0 16px;
+    padding: 0 0 14px;
+    border-bottom: 1px solid var(--desk-border);
+    min-width: 0;
+  }
+  .flow__auto {
+    margin: 0;
+    font-size: var(--desk-label);
+    font-weight: 600;
+    letter-spacing: var(--desk-label-tracking);
+    text-transform: uppercase;
+    color: var(--desk-dim);
+  }
+  .flow__nodes {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+  }
+  .flow__node { min-width: 0; }
+  .flow__hit,
+  .flow__plain {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    column-gap: 8px;
+    align-items: stretch;
+    min-width: 0;
+    min-inline-size: 0;
+    min-block-size: 24px;
+    padding-block: 3px;
+    color: inherit;
+    text-decoration: none;
+  }
+  .flow__hit { border-radius: var(--desk-radius); }
+  .flow__hit:hover { background-color: var(--desk-btn-sec-hover); }
+  .flow__hit:active { background-color: var(--desk-btn-sec-bg); }
+  .flow__hit:focus-visible {
+    outline: 2px solid var(--desk-focus);
+    outline-offset: 2px;
+  }
+  .flow__plain { cursor: default; }
+  @media (pointer: coarse) {
+    .flow__hit { min-block-size: 44px; }
+  }
+  .flow__rail {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    align-self: stretch;
+    width: 16px;
+    min-height: 28px;
+  }
+  .flow__rail::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 7px;
+    border-inline-start: 1px solid var(--desk-border);
+  }
+  .flow__nodes:first-of-type .flow__node:first-child .flow__rail::before { inset-block-start: 11px; }
+  .flow__nodes:last-of-type .flow__node:last-child .flow__rail::before { inset-block-end: calc(100% - 19px); }
+  .flow__glyph {
+    position: relative;
+    z-index: 1;
+    display: block;
+    width: 16px;
+    height: 16px;
+    margin-block-start: 3px;
+    color: var(--desk-dim);
+  }
+  .flow__body { min-width: 0; min-inline-size: 0; }
+  .flow__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 2px 8px;
+    min-width: 0;
+  }
+  .flow__title {
+    font-weight: 600;
+    min-width: 0;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+  .flow__state {
+    flex: 0 0 auto;
+    font-size: var(--desk-label);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--desk-dim);
+  }
+  .flow__opp {
+    display: block;
+    margin: 0;
+    min-width: 0;
+    min-inline-size: 0;
+    color: var(--desk-dim);
+    font-size: var(--desk-label);
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  .flow__node[data-wiring="current"] .flow__body {
+    border-inline-start: 2px solid var(--vscode-textLink-foreground, Highlight);
+    padding-inline-start: 6px;
+  }
+  .flow__node[data-wiring="current"] .flow__glyph,
+  .flow__node[data-wiring="current"] .flow__state {
+    color: var(--vscode-textLink-foreground, Highlight);
+  }
+  .flow__share {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    column-gap: 8px;
+    align-items: center;
+    min-width: 0;
+    min-block-size: 22px;
+  }
+  .flow__share-rail {
+    position: relative;
+    align-self: stretch;
+    width: 16px;
+  }
+  .flow__share-rail::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 7px;
+    border-inline-start: 1px solid var(--desk-border);
+  }
+  .flow__share-rail::after {
+    content: "";
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: 7px;
+    inline-size: 10px;
+    border-block-start: 1px solid var(--desk-border);
+  }
+  .flow__share-label {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+    font-size: var(--desk-label);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--desk-dim);
+  }
+  .session {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0 0 16px;
+    padding: 0 0 14px;
+    border-bottom: 1px solid var(--desk-border);
+  }
+  .session--empty { gap: 8px; }
   .kicker {
     margin: 0;
-    font-size: 11px;
+    font-size: var(--desk-label);
     font-weight: 600;
-    letter-spacing: 0.06em;
+    letter-spacing: var(--desk-label-tracking);
     text-transform: uppercase;
-    color: var(--vscode-descriptionForeground, #9aa3b2);
+    color: var(--desk-dim);
   }
-  .head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--desk-gap);
+  }
   h1 {
     margin: 0;
     font-size: 18px;
     font-weight: 600;
     letter-spacing: -0.01em;
+    line-height: 1.25;
     font-variant-numeric: tabular-nums;
+    text-wrap: balance;
   }
   .pill {
     flex: 0 0 auto;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 1px 8px;
-    border-radius: 999px;
-    border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.45));
-    font-size: 11px;
+    gap: var(--desk-gap-xs);
+    min-height: 22px;
+    padding: 2px 10px;
+    border-radius: var(--desk-radius-pill);
+    border: 1px solid var(--desk-border);
+    font-size: var(--desk-label);
     font-weight: 600;
     letter-spacing: 0.02em;
+    color: var(--desk-dim);
   }
   .pill__icon {
     display: block;
@@ -426,38 +859,71 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     height: 12px;
     flex: 0 0 auto;
   }
+  .pill[data-run="idle"] { color: var(--desk-dim); }
   .pill[data-run="running"] { color: var(--vscode-textLink-foreground, #8b9cff); }
   .pill[data-run="ok"] { color: var(--vscode-testing-iconPassed, #3ddc97); }
   .pill[data-run="error"] { color: var(--vscode-errorForeground, #f07178); }
   .pill[data-run="stopped"] { color: var(--vscode-editorWarning-foreground, #e8b84a); }
   .meta, .script, .engine {
     margin: 0;
-    color: var(--vscode-descriptionForeground, #9aa3b2);
+    color: var(--desk-dim);
     font-variant-numeric: tabular-nums;
   }
-  .group { margin: 0 0 12px; }
-  h2 {
-    margin: 0 0 6px;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--vscode-descriptionForeground, #9aa3b2);
+  .meta--empty {
+    max-width: 36em;
+    padding: 8px 10px;
+    border-radius: var(--desk-radius);
+    border: 1px dashed var(--desk-border);
+    background: color-mix(in oklch, var(--desk-btn-sec-bg) 55%, transparent);
+    line-height: 1.45;
   }
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .group { margin: 0 0 14px; }
+  .group + .group { margin-top: 2px; }
+  h2 {
+    margin: 0 0 8px;
+    font-size: var(--desk-label);
+    font-weight: 600;
+    letter-spacing: var(--desk-label-tracking);
+    text-transform: uppercase;
+    color: var(--desk-dim);
+    text-wrap: balance;
+  }
+  .flow h2, .flow h3 { margin: 0; text-wrap: balance; }
+  .flow h3 {
+    margin-block-start: 10px;
+    font-size: var(--desk-label);
+    font-weight: 600;
+    letter-spacing: var(--desk-label-tracking);
+    text-transform: uppercase;
+    color: var(--desk-dim);
+  }
+  .flow > h3:first-of-type { margin-block-start: 0; }
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .grid--primary {
+    grid-template-columns: 1fr;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
   .btn {
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: 28px;
-    padding: 4px 8px;
-    border-radius: 4px;
-    border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.45));
-    background: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.18));
-    color: var(--vscode-button-secondaryForeground, inherit);
+    justify-content: flex-start;
+    gap: 8px;
+    min-height: var(--desk-control-h);
+    padding: 4px 10px;
+    border-radius: var(--desk-radius);
+    border: 1px solid var(--desk-border);
+    background: var(--desk-btn-sec-bg);
+    color: var(--desk-btn-sec-fg);
     text-decoration: none;
-    text-align: center;
+    text-align: left;
+    font-weight: 500;
+    line-height: 1.2;
+    transition: background-color 120ms ease-out, border-color 120ms ease-out, opacity 120ms ease-out, transform 120ms ease-out;
   }
   .btn__icon {
     display: block;
@@ -467,31 +933,60 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
   }
   .btn__label { min-width: 0; }
   .btn.primary {
-    background: var(--vscode-button-background, #0e639c);
-    color: var(--vscode-button-foreground, #fff);
+    background: var(--desk-btn-bg);
+    color: var(--desk-btn-fg);
     border-color: transparent;
+    font-weight: 600;
   }
-  .btn:hover { background: var(--vscode-button-secondaryHoverBackground, rgba(128, 128, 128, 0.28)); }
-  .btn.primary:hover { background: var(--vscode-button-hoverBackground, #1177bb); }
+  .btn:hover { background: var(--desk-btn-sec-hover); }
+  .btn.primary:hover { background: var(--desk-btn-hover); }
+  .btn:active { transform: translateY(0.5px); opacity: 0.92; }
   .btn:focus-visible {
-    outline: 1px solid var(--vscode-focusBorder, #8b9cff);
-    outline-offset: 1px;
+    outline: 2px solid var(--desk-focus);
+    outline-offset: 2px;
   }
   .hint {
-    margin: 4px 0 0;
-    color: var(--vscode-descriptionForeground, #9aa3b2);
-    font-size: 11px;
+    margin: 8px 0 0;
+    padding-top: 10px;
+    border-top: 1px solid var(--desk-border);
+    color: var(--desk-dim);
+    font-size: var(--desk-label);
+    line-height: 1.45;
+  }
+  @media (forced-colors: active) {
+    .btn, .pill, .meta--empty, .session, .hint, .flow {
+      border-color: CanvasText;
+    }
+    .flow__rail::before,
+    .flow__share-rail::before,
+    .flow__share-rail::after { border-color: CanvasText; }
+    .flow__glyph { color: CanvasText; }
+    .flow__node[data-wiring="current"] .flow__body {
+      border-inline-start-color: Highlight;
+    }
+    .flow__node[data-wiring="current"] .flow__glyph,
+    .flow__node[data-wiring="current"] .flow__state {
+      color: Highlight;
+    }
+    .flow__hit:hover,
+    .flow__hit:active { outline: 1px solid Highlight; }
+    .btn:focus-visible,
+    .flow__hit:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
   }
 </style>
 </head>
 <body>
-  <header class="session">
+  ${deskFlowHtml(snap)}
+  <header class="${sessionClass}">
     <p class="kicker">AXIS</p>
     <div class="head">
       <h1>${headline}</h1>
       <span class="pill" data-run="${escapeHtml(snap.run)}">${runIcon}<span class="pill__label">${run}</span></span>
     </div>
-    <p class="meta">${meta}</p>
+    <p class="${metaClass}">${meta}</p>
     ${scriptHtml}
     <p class="engine">Engine · ${engine}</p>
   </header>

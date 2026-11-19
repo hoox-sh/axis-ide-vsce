@@ -250,6 +250,17 @@ export class RunOrchestrator {
     return this.seq;
   }
 
+  /**
+   * Bump chart.full seq without running (compare paint / external full).
+   * Keeps later single-engine runs above the webview lastSeq gate.
+   */
+  advanceSeq(baseSeq?: number): number {
+    const base = typeof baseSeq === 'number' && Number.isFinite(baseSeq) ? baseSeq : 0;
+    const next = Math.max(this.seq, base) + 1;
+    this.seq = next;
+    return next;
+  }
+
   /** Abort any in-flight `/run` (deactivate / supersede). */
   abortAll(): void {
     this.inflight?.abort();

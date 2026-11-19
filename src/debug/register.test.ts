@@ -116,7 +116,7 @@ describe('registerAxisBarDebugger (both adapter modes)', () => {
     ]);
   });
 
-  test('executable mode seekToBar does not throw, starts a session, shows info message', async () => {
+  test('executable mode seekToBar paints cursor hint and shows inline preference', async () => {
     adapterModeOverride = 'executable';
     showInfoCalls.length = 0;
     startDebuggingCalls.length = 0;
@@ -124,7 +124,7 @@ describe('registerAxisBarDebugger (both adapter modes)', () => {
     await expect(handle.seekToBar(2)).resolves.toBeUndefined();
     expect(startDebuggingCalls.length).toBeGreaterThan(0);
     expect(showInfoCalls).toContainEqual([
-      'AXIS: Use the VS Code debug UI to step/seek bars. Command-palette seeking requires inline adapter mode.',
+      'AXIS: Chart cursor updated. For Variables + seek, set axis.debug.adapter to inline (Trust-the-trade default).',
     ]);
   });
 

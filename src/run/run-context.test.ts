@@ -18,7 +18,6 @@
 
 import { afterEach, describe, expect, test } from 'bun:test';
 import { CHART_HISTORY_SEQ } from '../host/chart-session';
-import type { HistoryFetchLike } from '../host/history-client';
 import {
   barWindowFromVisibleRange,
   lastChartViewport,
@@ -211,22 +210,16 @@ describe('resolveRunContext', () => {
     expect(result.ctx.bars.length).toBeGreaterThan(0);
   });
 
-  test('useMockBars false fetches history and sets history seq', async () => {
-    const fetchImpl: HistoryFetchLike = async () => ({
-      ok: true,
-      status: 200,
-      text: async () =>
-        JSON.stringify([
-          {
-            time: 1_700_000_000,
-            open: 1,
-            high: 2,
-            low: 0.5,
-            close: 1.5,
-            volume: 9,
-          },
-        ]),
-    });
+  test('useMockBars false fetches Bybit history and sets history seq', async () => {
+    const bar = {
+      time: 1_700_000_000,
+      open: 1,
+      high: 2,
+      low: 0.5,
+      close: 1.5,
+      volume: 9,
+    };
+    let coinbase = 0;
     const json = JSON.stringify({
       schema: 'axis.chart.v1',
       symbol: 'BTCUSDT',
@@ -236,22 +229,23 @@ describe('resolveRunContext', () => {
     });
     const result = await resolveRunContext(json, {
       useMockBars: false,
-      fetchImpl,
+      defaultExchange: 'bybit',
+      fetchCoinbase: async () => {
+        coinbase += 1;
+        return { ok: false, error: 'coinbase should not run' };
+      },
+      fetchBybit: async () => ({ ok: true, bars: [bar], endpoint: 'bybit' }),
     });
+    expect(coinbase).toBe(0);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.ctx.useMockBars).toBe(false);
-    expect(result.ctx.bars).toHaveLength(1);
+    expect(result.ctx.bars).toEqual([bar]);
     expect(result.ctx.seriesKey).toBe('binance|spot|BTC/USDT|1m');
     expect(result.ctx.seq).toBe(CHART_HISTORY_SEQ);
   });
 
   test('useMockBars false fails the run context on history error (no empty POST)', async () => {
-    const fetchImpl: HistoryFetchLike = async () => ({
-      ok: false,
-      status: 502,
-      text: async () => JSON.stringify({ error: 'down' }),
-    });
     const result = await resolveRunContext(
       JSON.stringify({
         schema: 'axis.chart.v1',
@@ -259,19 +253,18 @@ describe('resolveRunContext', () => {
         exchange: 'binance',
         interval: '1m',
       }),
-      { useMockBars: false, fetchImpl },
+      {
+        useMockBars: false,
+        defaultExchange: 'bybit',
+        fetchBybit: async () => ({ ok: false, error: 'AXIS bybit: HTTP 502: down' }),
+      },
     );
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.error).toMatch(/HTTP 502|down/);
   });
 
-  test('useMockBars false fails when datafeed returns empty bars', async () => {
-    const fetchImpl: HistoryFetchLike = async () => ({
-      ok: true,
-      status: 200,
-      text: async () => JSON.stringify([]),
-    });
+  test('useMockBars false fails when the venue returns empty bars', async () => {
     const result = await resolveRunContext(
       JSON.stringify({
         schema: 'axis.chart.v1',
@@ -279,7 +272,11 @@ describe('resolveRunContext', () => {
         exchange: 'binance',
         interval: '1m',
       }),
-      { useMockBars: false, fetchImpl },
+      {
+        useMockBars: false,
+        defaultExchange: 'coinbase',
+        fetchCoinbase: async () => ({ ok: true, bars: [], endpoint: 'coinbase' }),
+      },
     );
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -306,11 +303,11 @@ describe('resolveRunContext', () => {
     expect(result.error).toMatch(/hostile-mock-off|run context failed/);
   });
 
-  test('barsPath CSV wins over mock and skips datafeed fetch', async () => {
+  test('barsPath CSV wins over mock and skips venue fetch', async () => {
     let fetched = false;
-    const fetchImpl: HistoryFetchLike = async () => {
+    const fetchBybit = async () => {
       fetched = true;
-      return { ok: true, status: 200, text: async () => '[]' };
+      return { ok: false, error: 'should not run' };
     };
     const csv = 'time,open,high,low,close,volume\n1700000000,1,2,0.5,1.5,9\n';
     const result = await resolveRunContext(
@@ -323,7 +320,7 @@ describe('resolveRunContext', () => {
       }),
       {
         useMockBars: true,
-        fetchImpl,
+        fetchBybit,
         workspaceRoot: '/ws',
         readText: async (p) => {
           expect(p).toBe('/ws/fixtures/sample-bars.csv');
@@ -364,12 +361,8 @@ describe('resolveRunContext', () => {
     expect(result.error).toMatch(/barsPath|\.\./);
   });
 
-  test('default-like settings (mock on / source omitted) yield Sample bars without fetch', async () => {
+  test('default-like settings (mock on) yield Sample bars without fetch', async () => {
     let fetched = false;
-    const fetchImpl: HistoryFetchLike = async () => {
-      fetched = true;
-      return { ok: true, status: 200, text: async () => '[]' };
-    };
     const result = await resolveRunContext(
       JSON.stringify({
         schema: 'axis.chart.v1',
@@ -378,7 +371,15 @@ describe('resolveRunContext', () => {
         interval: '1h',
         historyBars: 40,
       }),
-      { useMockBars: true, datafeedSource: 'venue', fetchImpl },
+      {
+        useMockBars: true,
+        datafeedSource: 'venue',
+        defaultExchange: 'bybit',
+        fetchBybit: async () => {
+          fetched = true;
+          return { ok: false, error: 'should not run' };
+        },
+      },
     );
     expect(fetched).toBe(false);
     expect(result.ok).toBe(true);
@@ -387,34 +388,39 @@ describe('resolveRunContext', () => {
     expect(result.ctx.bars.length).toBe(40);
   });
 
-  test('venue + missing ccxt falls back to Sample bars (packaged VSIX path)', async () => {
-    const { CCXT_NOT_AVAILABLE } = await import('../host/ccxt-client');
-    let venueCalls = 0;
+  test('a saved removed exchange resolves to Sample and does not fetch', async () => {
+    let calls = 0;
     const result = await resolveRunContext(
       JSON.stringify({
         schema: 'axis.chart.v1',
         symbol: 'BTC/USDT',
-        exchange: 'binance',
+        exchange: 'bybit',
         interval: '1h',
         historyBars: 25,
       }),
       {
         useMockBars: false,
-        datafeedSource: 'venue',
-        fetchCcxt: async () => {
-          venueCalls += 1;
-          return { ok: false, error: CCXT_NOT_AVAILABLE };
+        datafeedSource: 'sidecar',
+        defaultExchange: 'bybit',
+        fetchBybit: async () => {
+          calls += 1;
+          return { ok: false, error: 'should not run' };
+        },
+        fetchCoinbase: async () => {
+          calls += 1;
+          return { ok: false, error: 'should not run' };
         },
       },
     );
-    expect(venueCalls).toBe(1);
+    expect(calls).toBe(0);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.ctx.useMockBars).toBe(true);
+    expect(result.ctx.barsSource).toBe('mock');
     expect(result.ctx.bars.length).toBe(25);
   });
 
-  test('venue source uses fetchCcxt when mock is off and ccxt works', async () => {
+  test('coinbase with mock off uses only the Coinbase seam', async () => {
     const bar = {
       time: 1_700_000_000,
       open: 1,
@@ -423,6 +429,7 @@ describe('resolveRunContext', () => {
       close: 1.5,
       volume: 9,
     };
+    let bybit = 0;
     const result = await resolveRunContext(
       JSON.stringify({
         schema: 'axis.chart.v1',
@@ -433,60 +440,20 @@ describe('resolveRunContext', () => {
       }),
       {
         useMockBars: false,
-        datafeedSource: 'venue',
-        fetchCcxt: async () => ({
-          ok: true,
-          bars: [bar],
-          endpoint: 'ccxt:binance',
-        }),
+        defaultExchange: 'coinbase',
+        fetchBybit: async () => {
+          bybit += 1;
+          return { ok: false, error: 'bybit should not run' };
+        },
+        fetchCoinbase: async () => ({ ok: true, bars: [bar], endpoint: 'coinbase' }),
       },
     );
+    expect(bybit).toBe(0);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.ctx.useMockBars).toBe(false);
     expect(result.ctx.bars).toEqual([bar]);
     expect(result.ctx.seq).toBe(CHART_HISTORY_SEQ);
-  });
-
-  test('venue source fails on non-ccxt errors (no silent mock)', async () => {
-    const result = await resolveRunContext(
-      JSON.stringify({
-        schema: 'axis.chart.v1',
-        symbol: 'ETH/USDT',
-        exchange: 'binance',
-        interval: '1m',
-      }),
-      {
-        useMockBars: false,
-        datafeedSource: 'venue',
-        fetchCcxt: async () => ({ ok: false, error: 'AXIS venue: network down' }),
-      },
-    );
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error).toMatch(/network down/);
-  });
-
-  test('venue source fails when ccxt returns empty bars', async () => {
-    const result = await resolveRunContext(
-      JSON.stringify({
-        schema: 'axis.chart.v1',
-        symbol: 'ETH/USDT',
-        exchange: 'binance',
-        interval: '1m',
-      }),
-      {
-        useMockBars: false,
-        datafeedSource: 'venue',
-        fetchCcxt: async () => ({
-          ok: true,
-          bars: [],
-          endpoint: 'ccxt:binance',
-        }),
-      },
-    );
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error).toMatch(/venue returned no bars/i);
+    expect(result.ctx.barsSource).toBe('coinbase');
   });
 });

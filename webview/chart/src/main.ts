@@ -222,12 +222,17 @@ function renderPlotCount(plots: ChartViewState['plots']): void {
   const el = document.getElementById('chart-plot-count');
   if (!el) return;
   const n = Array.isArray(plots) ? plots.length : 0;
+  el.setAttribute('data-plot-count', String(n));
   if (n > 0) {
     el.hidden = false;
-    el.textContent = `plots ${n}`;
+    el.textContent = String(n);
+    el.title = n === 1 ? '1 plot' : `${n} plots`;
+    el.setAttribute('aria-label', el.title);
   } else {
     el.hidden = true;
     el.textContent = '';
+    el.removeAttribute('title');
+    el.removeAttribute('aria-label');
   }
 }
 
@@ -381,6 +386,7 @@ function paintView(): void {
     'is-lookahead-tainted',
     Boolean(state.lookahead?.tainted) && !liveSafe,
   );
+  syncPaneChrome();
 }
 
 function refreshLiveSafeBtn(): void {
@@ -390,6 +396,24 @@ function refreshLiveSafeBtn(): void {
   btn.hidden = !tainted;
   btn.setAttribute('aria-pressed', liveSafe ? 'true' : 'false');
   btn.classList.toggle('is-active', liveSafe);
+}
+
+function syncPaneChrome(): void {
+  const group = document.getElementById('chart-pane-chrome');
+  const volBtn = document.getElementById('chart-toggle-volume-pane');
+  const oscBtn = document.getElementById('chart-toggle-oscillator-pane');
+  if (!group || !volBtn || !oscBtn) return;
+  const sub = painter?.subpaneState();
+  const show = Boolean(sub?.volume || sub?.oscillator);
+  group.hidden = !show;
+  volBtn.hidden = !sub?.volume;
+  oscBtn.hidden = !sub?.oscillator;
+  const volExpanded = Boolean(sub?.volume) && !sub?.collapsed.volume;
+  const oscExpanded = Boolean(sub?.oscillator) && !sub?.collapsed.oscillator;
+  volBtn.setAttribute('aria-pressed', volExpanded ? 'true' : 'false');
+  oscBtn.setAttribute('aria-pressed', oscExpanded ? 'true' : 'false');
+  volBtn.classList.toggle('is-active', volExpanded);
+  oscBtn.classList.toggle('is-active', oscExpanded);
 }
 
 function refreshChrome(): void {
@@ -403,6 +427,7 @@ function refreshChrome(): void {
   renderLayers();
   applyHiddenPlots();
   refreshLiveSafeBtn();
+  syncPaneChrome();
   renderDebugCursor();
   renderDataWindow(painter?.lastSample() ?? { bar: null, plots: [] });
 }
@@ -922,7 +947,8 @@ function paintStrategyTrips(host: HTMLElement | null, report: StrategyReport, tr
     } else {
       const el = document.createElement('button');
       el.type = 'button';
-      el.title = `Debug bar ${bar}`;
+      el.title = tradeInspectTitle(bar);
+      el.setAttribute('aria-label', `Inspect round trip at bar ${bar}`);
       el.addEventListener('click', (event) => {
         event.stopPropagation();
         postSelectTrade(bar);
@@ -961,10 +987,29 @@ function renderEmptyRow(table: HTMLElement, text: string): void {
   table.replaceChildren(note);
 }
 
+function tradeInspectTitle(barIndex: number): string {
+  return `Click to inspect bar ${barIndex} — chart cursor + Variables`;
+}
+
+function bindTradeRowActivate(tr: HTMLTableRowElement, barIndex: number): void {
+  tr.dataset.barIndex = String(barIndex);
+  tr.title = tradeInspectTitle(barIndex);
+  tr.tabIndex = 0;
+  tr.setAttribute('role', 'button');
+  tr.setAttribute('aria-label', `Inspect trade at bar ${barIndex}`);
+  const activate = () => postSelectTrade(barIndex);
+  tr.addEventListener('click', activate);
+  tr.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    activate();
+  });
+}
+
 function paintStrategyTable(table: HTMLElement, trades: readonly MetricTrade[]): void {
   const shown = trades.filter((trade) => tradeMatchesFilter(trade.kind, strategyFilter));
   if (trades.length === 0) {
-    renderEmptyRow(table, 'No trades');
+    renderEmptyRow(table, 'No trades — run a strategy, then click a row to inspect');
     return;
   }
   if (shown.length === 0) {
@@ -996,9 +1041,7 @@ function paintStrategyTable(table: HTMLElement, trades: readonly MetricTrade[]):
     const tr = document.createElement('tr');
     const barIndex = tradeBarIndex(trade);
     if (barIndex !== undefined) {
-      tr.dataset.barIndex = String(barIndex);
-      tr.title = `Debug bar ${barIndex}`;
-      tr.addEventListener('click', () => postSelectTrade(barIndex));
+      bindTradeRowActivate(tr, barIndex);
     }
     appendTextCell(tr, trade.id, 'chart-strategy__id');
     appendTextCell(tr, trade.kind, '');
@@ -1300,6 +1343,12 @@ function onToolbarClick(event: Event): void {
         chromeBtn.setAttribute('aria-pressed', pressed ? 'true' : 'false');
         chromeBtn.classList.toggle('is-active', pressed);
       }
+      return;
+    }
+    if (action === 'pane-volume' || action === 'pane-oscillator') {
+      const id = action === 'pane-volume' ? 'volume' : 'oscillator';
+      ensurePainter()?.toggleSubpaneCollapsed(id);
+      syncPaneChrome();
       return;
     }
     return;

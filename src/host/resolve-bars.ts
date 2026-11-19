@@ -18,62 +18,56 @@
 
 /**
  * Single bar-source resolver for chart history paint and run context.
- * Priority: barsPath CSV → mock/Sample → venue (ccxt) → sidecar.
- * Missing ccxt under venue falls back to Sample (packaged VSIX).
+ * Priority: barsPath CSV → Sample (`useMockBars !== false`) → native venue
+ * from `axis.datafeed.exchange` (`coinbase` or `bybit`).
+ * A saved removed source or exchange resolves to Sample and does not fetch.
+ * A Coinbase or Bybit HTTP failure or empty candle list is an error.
  * Never throws.
  */
 
 import type { AxisChartDocV1 } from '../editors/chart-document';
 import {
-  fetchCcxtHistorical,
-  isCcxtUnavailable,
-  type CcxtHistoricalRequest,
-  type CcxtHistoricalResult,
-  type CcxtLoader,
-  type CcxtModule,
-} from './ccxt-client';
+  fetchBybitBars,
+  type BybitBarsRequest,
+  type BybitBarsResult,
+} from './bybit-bars';
 import { resolveMockBarCount } from './chart-session';
-import { loadOhlcvCsvFile, resolveBarsFilePath } from './csv-bars';
 import {
-  fetchHistorical,
-  type HistoryFetchLike,
-} from './history-client';
+  fetchCoinbaseBars,
+  type CoinbaseBarsRequest,
+  type CoinbaseBarsResult,
+} from './coinbase-bars';
+import { loadOhlcvCsvFile, resolveBarsFilePath } from './csv-bars';
 import { generateMockBars, type OhlcvBar } from './mock-bars';
+import { selectNativeVenue } from './venue-exchange';
 
-export type BarsSource =
-  | 'csv'
-  | 'mock'
-  | 'venue'
-  | 'sidecar'
-  /** Venue selected but ccxt missing — Sample candles (matches chart + run). */
-  | 'venue-sample-fallback';
+export type BarsSource = 'csv' | 'mock' | 'coinbase' | 'bybit';
 
-export type FetchCcxtHistoricalFn = (
-  req: CcxtHistoricalRequest,
-  ccxtModule?: CcxtModule,
-  loadCcxt?: CcxtLoader,
-) => Promise<CcxtHistoricalResult>;
+export type FetchCoinbaseBarsFn = (req: CoinbaseBarsRequest) => Promise<CoinbaseBarsResult>;
+export type FetchBybitBarsFn = (req: BybitBarsRequest) => Promise<BybitBarsResult>;
 
 export interface ResolveHistoryBarsRequest {
-  doc: Pick<
-    AxisChartDocV1,
-    'barsPath' | 'exchange' | 'symbol' | 'interval' | 'historyBars'
-  >;
-  /** `axis.chart.useMockBars` — product default true. */
+  doc: Pick<AxisChartDocV1, 'barsPath' | 'exchange' | 'symbol' | 'interval' | 'historyBars'>;
+  /** `axis.chart.useMockBars` — product default true. Omitted means Sample. */
   useMockBars?: boolean;
-  /** `axis.datafeed.source` when mock is off. Default sidecar. */
-  datafeedSource?: 'sidecar' | 'venue';
+  /**
+   * Legacy `axis.datafeed.source`. Empty or `venue` uses the exchange setting.
+   * Any other saved value (including the old local-feed value) is Sample.
+   */
+  datafeedSource?: string;
+  /**
+   * `axis.datafeed.exchange` when the user has one. Empty means bybit.
+   * A removed id does not fetch.
+   */
+  defaultExchange?: string;
   historyBarsSetting?: number;
-  datafeedUrl?: string;
-  allowRemote?: boolean;
   /** Directories used to resolve relative `barsPath` (chart dir, workspace roots). */
   pathRoots?: string[];
   /** PRNG seed for Sample/mock (use `seriesKey` so chart handshake and run match). */
   mockSeed?: string;
   readText?: (path: string) => Promise<string> | string;
-  fetchImpl?: HistoryFetchLike;
-  fetchCcxt?: FetchCcxtHistoricalFn;
-  loadCcxt?: CcxtLoader;
+  fetchCoinbase?: FetchCoinbaseBarsFn;
+  fetchBybit?: FetchBybitBarsFn;
   signal?: AbortSignal;
 }
 
@@ -82,7 +76,7 @@ export type ResolveHistoryBarsResult =
       ok: true;
       source: BarsSource;
       bars: OhlcvBar[];
-      /** True when bars came from Sample/mock (including venue-sample-fallback). */
+      /** True when bars came from Sample/mock, including a removed setting. */
       useMockBars: boolean;
     }
   | { ok: false; error: string; reason?: 'aborted' };
@@ -98,6 +92,19 @@ function sampleBars(
     interval: doc.interval || '1m',
     ...(mockSeed ? { seed: mockSeed } : {}),
   });
+}
+
+function sampleResult(
+  doc: ResolveHistoryBarsRequest['doc'],
+  historyBarsSetting?: number,
+  mockSeed?: string,
+): ResolveHistoryBarsResult {
+  return {
+    ok: true,
+    source: 'mock',
+    bars: sampleBars(doc, historyBarsSetting, mockSeed),
+    useMockBars: true,
+  };
 }
 
 /**
@@ -129,77 +136,38 @@ export async function resolveHistoryBars(
 
     const useMockBars = req.useMockBars !== false;
     if (useMockBars) {
-      return {
-        ok: true,
-        source: 'mock',
-        bars: sampleBars(doc, req.historyBarsSetting, req.mockSeed),
-        useMockBars: true,
-      };
+      return sampleResult(doc, req.historyBarsSetting, req.mockSeed);
+    }
+
+    const choice = selectNativeVenue({
+      settingExchange: req.defaultExchange,
+      datafeedSource: req.datafeedSource,
+    });
+    if (choice.kind === 'sample') {
+      return sampleResult(doc, req.historyBarsSetting, req.mockSeed);
     }
 
     const limit = resolveMockBarCount(doc.historyBars, req.historyBarsSetting);
-    const datafeedSource = req.datafeedSource === 'venue' ? 'venue' : 'sidecar';
-
-    if (datafeedSource === 'venue') {
-      const fetchCcxt = req.fetchCcxt ?? fetchCcxtHistorical;
-      const venue = await fetchCcxt(
-        {
-          exchange: doc.exchange || 'binance',
-          symbol: doc.symbol,
-          timeframe: doc.interval || '1m',
-          limit,
-          signal: req.signal,
-        },
-        undefined,
-        req.loadCcxt,
-      );
-      if (!venue.ok) {
-        if (isCcxtUnavailable(venue.error)) {
-          return {
-            ok: true,
-            source: 'venue-sample-fallback',
-            bars: sampleBars(doc, req.historyBarsSetting, req.mockSeed),
-            useMockBars: true,
-          };
-        }
-        return { ok: false, error: venue.error, reason: venue.reason };
-      }
-      if (!venue.bars.length) {
-        return {
-          ok: false,
-          error:
-            'AXIS history: venue returned no bars. Check exchange/symbol/interval or enable axis.chart.useMockBars.',
-        };
-      }
-      return { ok: true, source: 'venue', bars: venue.bars, useMockBars: false };
-    }
-
-    const history = await fetchHistorical({
-      exchange: doc.exchange || 'binance',
+    const venueReq = {
       symbol: doc.symbol,
       timeframe: doc.interval || '1m',
       limit,
-      baseUrl: req.datafeedUrl,
-      allowRemote: req.allowRemote,
-      fetchImpl: req.fetchImpl,
       signal: req.signal,
-    });
-    if (!history.ok) {
-      return { ok: false, error: history.error, reason: history.reason };
+    };
+    const venue =
+      choice.id === 'coinbase'
+        ? await (req.fetchCoinbase ?? fetchCoinbaseBars)(venueReq)
+        : await (req.fetchBybit ?? fetchBybitBars)(venueReq);
+    if (!venue.ok) {
+      return { ok: false, error: venue.error, reason: venue.reason };
     }
-    if (!history.bars.length) {
+    if (!venue.bars.length) {
       return {
         ok: false,
-        error:
-          'AXIS history: datafeed returned no bars. Check exchange/symbol/interval or enable axis.chart.useMockBars.',
+        error: `AXIS history: ${choice.id} returned no bars.`,
       };
     }
-    return {
-      ok: true,
-      source: 'sidecar',
-      bars: history.bars,
-      useMockBars: false,
-    };
+    return { ok: true, source: choice.id, bars: venue.bars, useMockBars: false };
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     return { ok: false, error: `AXIS history: resolve failed: ${message}` };

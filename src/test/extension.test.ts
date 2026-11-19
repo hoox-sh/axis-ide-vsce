@@ -68,6 +68,7 @@ const EXPECTED_COMMANDS = [
   'axis.openChart',
   'axis.runScript',
   'axis.runScriptSilent',
+  'axis.compareEngines',
   'axis.secrets.setProKey',
   'axis.secrets.setWorkerKey',
   'axis.secrets.clear',
@@ -77,6 +78,7 @@ const EXPECTED_COMMANDS = [
   'axis.debug.start',
   'axis.debug.stepBar',
   'axis.debug.toggleBarBreakpoint',
+  'axis.inspectTrade',
   'axis.openWalkthroughFixture',
   'axis.profiler.show',
   'axis.profiler.toggle',
@@ -88,6 +90,7 @@ const EXPECTED_COMMANDS = [
   'axis.engine.setup',
   'axis.engine.menu',
   'axis.start',
+  'axis.desk.select',
 ] as const;
 const EXPECTED_SETTINGS = [
   'axis.telemetry.offline',
@@ -104,8 +107,7 @@ const EXPECTED_SETTINGS = [
   'axis.engine.local.allowDownload',
   'axis.chart.historyBars',
   'axis.chart.useMockBars',
-  'axis.datafeed.url',
-  'axis.datafeed.source',
+  'axis.datafeed.exchange',
   'axis.debug.adapter',
   'axis.profiler.enabled',
   'axis.statusbar.enabled',
@@ -125,7 +127,24 @@ const ALLOWED_CONTRIBUTE_KEYS = new Set([
   'breakpoints',
   'walkthroughs',
   'themes',
+  'languageModelTools',
 ]);
+/** Copilot languageModelTools inventory — keep in sync with src/host/lm-tools.ts. */
+const EXPECTED_LM_TOOLS = [
+  'axis_run_script',
+  'axis_compare_engines',
+  'axis_stop_run',
+  'axis_show_run_output',
+  'axis_open_chart',
+  'axis_pick_data',
+  'axis_set_config',
+  'axis_get_status',
+  'axis_inspect_trade',
+  'axis_engine_control',
+  'axis_secrets_prompt',
+  'axis_desk',
+  'axis_agent_knowledge',
+] as const;
 /** Old studio ids. One charting desk replaces them. */
 const FORBIDDEN_VIEWS = [
   'axis.watchlist',
@@ -240,7 +259,7 @@ suite('AXIS IDE Extension Structure', () => {
     }
   });
 
-  test('one AXIS activity-bar desk, no studio views, no MCP / LM tools', () => {
+  test('one AXIS activity-bar desk, no studio views, LM tools present, no MCP provider', () => {
     const containers = pkg.contributes?.viewsContainers;
     assert.strictEqual(containers?.panel, undefined);
     assert.deepStrictEqual(
@@ -270,7 +289,20 @@ suite('AXIS IDE Extension Structure', () => {
     }
     const asRecord = pkg.contributes as Record<string, unknown> | undefined;
     assert.strictEqual(asRecord?.mcpServerDefinitionProviders, undefined);
-    assert.strictEqual(asRecord?.languageModelTools, undefined);
+    const lmTools = (asRecord?.languageModelTools ?? []) as Array<{ name?: string }>;
+    const lmNames = lmTools.map((t) => t.name);
+    for (const name of EXPECTED_LM_TOOLS) {
+      assert.ok(lmNames.includes(name), `missing languageModelTool ${name}`);
+    }
+    assert.deepStrictEqual(
+      [...lmNames].sort(),
+      [...EXPECTED_LM_TOOLS].sort(),
+      'languageModelTools inventory drifted',
+    );
+    assert.ok(
+      fs.existsSync(path.resolve(__dirname, '../../media/agent/axis-ecosystem.md')),
+      'agent knowledge pack missing (Docs-owned path)',
+    );
   });
 
   test('contributes expected commands (lightweight inventory)', () => {
@@ -461,14 +493,36 @@ suite('AXIS IDE Extension Activation', () => {
     assert.strictEqual(config.get('useMockBars'), true);
   });
 
-  test('default axis.datafeed.source is sidecar (venue opt-in)', () => {
-    const config = vscode.workspace.getConfiguration('axis.datafeed');
-    assert.strictEqual(config.get('source'), 'sidecar');
+  test('axis.datafeed.source is not contributed', () => {
+    const source = (
+      pkg as {
+        contributes?: {
+          configuration?: Array<{
+            properties?: Record<string, { enum?: string[]; default?: unknown }>;
+          }>;
+        };
+      }
+    ).contributes?.configuration
+      ?.map((b) => b.properties?.['axis.datafeed.source'])
+      .find(Boolean);
+    assert.strictEqual(source, undefined);
   });
 
-  test('default axis.datafeed.url is loopback :5003', () => {
+  test('default axis.datafeed.exchange is bybit (coinbase selectable)', () => {
     const config = vscode.workspace.getConfiguration('axis.datafeed');
-    assert.strictEqual(config.get('url'), 'http://127.0.0.1:5003');
+    assert.strictEqual(config.get('exchange'), 'bybit');
+    const prop = (
+      pkg as {
+        contributes?: {
+          configuration?: Array<{
+            properties?: Record<string, { enum?: string[] }>;
+          }>;
+        };
+      }
+    ).contributes?.configuration
+      ?.map((b) => b.properties?.['axis.datafeed.exchange'])
+      .find(Boolean);
+    assert.deepStrictEqual(prop?.enum, ['coinbase', 'bybit']);
   });
 
   test('default axis.engine.endpoint / allowRemoteEndpoint', () => {

@@ -1,7 +1,7 @@
 {
   "name": "axis-ide",
   "displayName": "AXIS IDE",
-  "description": "AXIS charts for Pine Script and PYNE: run a script beside the editor, paint plots and strategy results, and step bars. Part of the HOOX stack. Depends on PYNE. Unofficial — not affiliated with TradingView, Inc.",
+  "description": "AXIS charts for Pine Script and PYNE: run a script beside the editor, paint plots and strategy results, and step bars. Part of the HOOX stack. Depends on PYNE. Unofficial \u2014 not affiliated with TradingView, Inc.",
   "version": "0.5.1",
   "packageManager": "bun@1.4.4",
   "publisher": "hoox-sh",
@@ -37,7 +37,7 @@
     },
     "virtualWorkspaces": {
       "supported": false,
-      "description": "AXIS Run and Open Chart need a local filesystem for sibling *.axis.json and the loopback datafeed."
+      "description": "AXIS Run and Open Chart need a local filesystem for sibling *.axis.json and workspace CSV bars."
     }
   },
   "extensionDependencies": [
@@ -63,6 +63,7 @@
     "onCommand:axis.openChart",
     "onCommand:axis.runScript",
     "onCommand:axis.runScriptSilent",
+    "onCommand:axis.compareEngines",
     "onCommand:axis.secrets.setProKey",
     "onCommand:axis.secrets.setWorkerKey",
     "onCommand:axis.secrets.clear",
@@ -72,6 +73,7 @@
     "onCommand:axis.debug.start",
     "onCommand:axis.debug.stepBar",
     "onCommand:axis.debug.toggleBarBreakpoint",
+    "onCommand:axis.inspectTrade",
     "onCommand:axis.openWalkthroughFixture",
     "onCommand:axis.statusbar.toggle",
     "onCommand:axis.statusbar.showPopup",
@@ -81,6 +83,7 @@
     "onCommand:axis.engine.setup",
     "onCommand:axis.engine.menu",
     "onCommand:axis.start",
+    "onCommand:axis.desk.select",
     "onCommand:axis.profiler.show",
     "onCommand:axis.profiler.toggle",
     "onView:axis.desk",
@@ -129,6 +132,11 @@
         "icon": "$(rocket)"
       },
       {
+        "command": "axis.desk.select",
+        "title": "Select Data or Engine",
+        "category": "AXIS"
+      },
+      {
         "command": "axis.openChart",
         "title": "Open Chart",
         "category": "AXIS",
@@ -144,6 +152,12 @@
         "command": "axis.runScriptSilent",
         "title": "Run Script (Silent)",
         "category": "AXIS"
+      },
+      {
+        "command": "axis.compareEngines",
+        "title": "Compare Engines",
+        "category": "AXIS",
+        "icon": "$(diff)"
       },
       {
         "command": "axis.secrets.setProKey",
@@ -198,6 +212,12 @@
         "title": "Toggle Bar Breakpoint",
         "category": "AXIS",
         "icon": "$(debug-breakpoint)"
+      },
+      {
+        "command": "axis.inspectTrade",
+        "title": "Inspect Selected Trade",
+        "category": "AXIS",
+        "icon": "$(debug-alt)"
       },
       {
         "command": "axis.openWalkthroughFixture",
@@ -260,7 +280,9 @@
       {
         "type": "axis-bar",
         "label": "AXIS Bar Debugger",
-        "languages": ["pinescript"],
+        "languages": [
+          "pinescript"
+        ],
         "configurationAttributes": {
           "launch": {
             "required": [],
@@ -395,6 +417,9 @@
           "command": "axis.debug.toggleBarBreakpoint"
         },
         {
+          "command": "axis.inspectTrade"
+        },
+        {
           "command": "axis.engine.start"
         },
         {
@@ -420,7 +445,7 @@
           {
             "id": "axis.firstPlot.open",
             "title": "Open the fixture",
-            "description": "Opens `orb.pine` and the sibling chart (`barsPath` → `sample-bars.csv`). Sample candles are on by default; use **AXIS: Pick Data** for Sample or CSV, or open `examples/`.\n[Open fixture](command:axis.openWalkthroughFixture)",
+            "description": "Opens `orb.pine` and the sibling chart (`barsPath` \u2192 `sample-bars.csv`). Sample candles are on by default; use **AXIS: Pick Data** for Sample or CSV, or open `examples/`.\n[Open fixture](command:axis.openWalkthroughFixture)",
             "media": {
               "markdown": "media/walkthrough-first-plot.md"
             }
@@ -460,6 +485,393 @@
         "path": "./themes/hoox-axis-light-color-theme.json"
       }
     ],
+    "languageModelTools": [
+      {
+        "name": "axis_run_script",
+        "displayName": "AXIS Run Script",
+        "modelDescription": "Run the active Pine/PYNE buffer through AXIS IDE orchestration. Returns a scrubbed run summary (ids/status only \u2014 never secrets or full plot arrays).",
+        "toolReferenceName": "axis_run_script",
+        "canBeReferencedInPrompt": true,
+        "userDescription": "Run the active Pine script on the AXIS chart.",
+        "tags": [
+          "axis",
+          "pyne",
+          "run"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "focus": {
+              "type": "boolean",
+              "default": true,
+              "description": "When true, surface errors to the user (Run Script). When false, silent."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "axis_compare_engines",
+        "displayName": "AXIS Compare Engines",
+        "modelDescription": "Run the same active Pine/PYNE script on two engines with the same bars (default hosted vs pyodide; else hosted vs local). Returns a scrubbed divergence summary (counts + first N points; never secrets or full plot arrays) and paints disagreement markers on the chart.",
+        "toolReferenceName": "axis_compare_engines",
+        "canBeReferencedInPrompt": true,
+        "userDescription": "Compare the active script across two AXIS engines and mark divergences on the chart.",
+        "tags": [
+          "axis",
+          "pyne",
+          "run",
+          "compare"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "axis_stop_run",
+        "displayName": "AXIS Stop Run",
+        "modelDescription": "Abort the in-flight AXIS run (same as axis.stopRun / Ctrl+Enter while running).",
+        "toolReferenceName": "axis_stop_run",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "axis",
+          "run"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "axis_show_run_output",
+        "displayName": "AXIS Show Run Output",
+        "modelDescription": "Reveal the AXIS Run output channel.",
+        "toolReferenceName": "axis_show_run_output",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "axis",
+          "run"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "axis_open_chart",
+        "displayName": "AXIS Open Chart",
+        "modelDescription": "Open or focus the sibling *.axis.json chart for the active Pine buffer (reuse-one-tab; never default Beside).",
+        "toolReferenceName": "axis_open_chart",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "axis",
+          "chart"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "axis_pick_data",
+        "displayName": "AXIS Pick Data",
+        "modelDescription": "Pick or set chart bars. Omit fields to open the interactive Pick Data UI. Pass symbol/interval/source/exchange/barsPath to apply without prompts. source: mock|csv|coinbase|bybit. exchange: coinbase|bybit.",
+        "toolReferenceName": "axis_pick_data",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "axis",
+          "data"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "symbol": {
+              "type": "string",
+              "description": "Pair-form symbol, e.g. BTC/USDT"
+            },
+            "interval": {
+              "type": "string",
+              "enum": [
+                "1m",
+                "5m",
+                "15m",
+                "1h",
+                "4h",
+                "1d"
+              ]
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "mock",
+                "csv",
+                "coinbase",
+                "bybit"
+              ]
+            },
+            "exchange": {
+              "type": "string",
+              "enum": [
+                "coinbase",
+                "bybit"
+              ]
+            },
+            "barsPath": {
+              "type": "string",
+              "description": "CSV path relative to workspace (source=csv). Empty clears."
+            },
+            "interactive": {
+              "type": "boolean",
+              "description": "Force the interactive Pick Data UI even when fields are set."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "axis_set_config",
+        "displayName": "AXIS Set Config",
+        "modelDescription": "Update AXIS settings the product already exposes (engine mode/endpoint, mock bars, Coinbase or Bybit, statusbar, profiler). Never accepts API keys \u2014 use axis_secrets_prompt. Returns the applied patch.",
+        "toolReferenceName": "axis_set_config",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "axis",
+          "settings"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "engineMode": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "server",
+                "local",
+                "pyodide"
+              ]
+            },
+            "engineEndpoint": {
+              "type": "string"
+            },
+            "allowRemoteEndpoint": {
+              "type": "boolean"
+            },
+            "allowPyodide": {
+              "type": "boolean"
+            },
+            "localCommand": {
+              "type": "string"
+            },
+            "localPython": {
+              "type": "string"
+            },
+            "localPackage": {
+              "type": "string"
+            },
+            "localAllowDownload": {
+              "type": "boolean"
+            },
+            "useMockBars": {
+              "type": "boolean"
+            },
+            "historyBars": {
+              "type": "number"
+            },
+            "datafeedExchange": {
+              "type": "string",
+              "enum": [
+                "coinbase",
+                "bybit"
+              ]
+            },
+            "statusbarEnabled": {
+              "type": "boolean"
+            },
+            "profilerEnabled": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "axis_get_status",
+        "displayName": "AXIS Get Status",
+        "modelDescription": "Scrubbed snapshot: settings, secrets presence (set/missing only), engine status, and last-run summary (counts only \u2014 no plot arrays or key material).",
+        "toolReferenceName": "axis_get_status",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "axis",
+          "status"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "include": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "settings",
+                  "secrets",
+                  "engine",
+                  "lastRun"
+                ]
+              },
+              "description": "Sections to include. Default: all."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "axis_inspect_trade",
+        "displayName": "AXIS Inspect Trade",
+        "modelDescription": "Return a scrubbed snapshot of the last strategy-table trade selection (bar index/time, trade summary, capped series values with null=na, static lookahead flags). Never secrets or full plot arrays. Optional seek=true re-seeks the axis-bar session (confirm).",
+        "toolReferenceName": "axis_inspect_trade",
+        "canBeReferencedInPrompt": true,
+        "userDescription": "Inspect the last clicked strategy trade (scrubbed bar + series).",
+        "tags": [
+          "axis",
+          "chart",
+          "debug",
+          "strategy"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "seek": {
+              "type": "boolean",
+              "default": false,
+              "description": "When true, seek the axis-bar session to the last selected bar (starts debug if needed)."
+            },
+            "barIndex": {
+              "type": "number",
+              "description": "Optional bar index to select and inspect (implies seek)."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "axis_engine_control",
+        "displayName": "AXIS Engine Control",
+        "modelDescription": "Control the managed local engine: status | start | stop | setup | menu. Prefer status before start.",
+        "toolReferenceName": "axis_engine_control",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "axis",
+          "engine"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "status",
+                "start",
+                "stop",
+                "setup",
+                "menu"
+              ]
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "axis_secrets_prompt",
+        "displayName": "AXIS Secrets Prompt",
+        "modelDescription": "Secret flows only: status (presence), promptPro, promptWorker, or clear. Never accepts or returns key values \u2014 prompts use SecretStorage UI.",
+        "toolReferenceName": "axis_secrets_prompt",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "axis",
+          "secrets"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "status",
+                "promptPro",
+                "promptWorker",
+                "clear"
+              ]
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "axis_desk",
+        "displayName": "AXIS Desk / Start",
+        "modelDescription": "Open Choose How to Run (start), walkthrough fixture, statusbar popup, or toggle the statusbar item.",
+        "toolReferenceName": "axis_desk",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "axis",
+          "desk"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "start",
+                "walkthrough",
+                "statusbarPopup",
+                "statusbarToggle"
+              ]
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "axis_agent_knowledge",
+        "displayName": "AXIS Agent Knowledge",
+        "modelDescription": "Read scrubbed excerpts from the packaged AXIS ecosystem knowledge pack (media/agent/axis-ecosystem.md). Docs-owned content for Copilot agents.",
+        "toolReferenceName": "axis_agent_knowledge",
+        "canBeReferencedInPrompt": true,
+        "tags": [
+          "axis",
+          "docs"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "Optional case-insensitive substring filter (section/heading preference)."
+            },
+            "maxChars": {
+              "type": "number",
+              "description": "Max characters to return (default 6000)."
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    ],
     "configuration": [
       {
         "title": "AXIS IDE",
@@ -471,9 +883,14 @@
           },
           "axis.engine.mode": {
             "type": "string",
-            "enum": ["auto", "server", "local", "pyodide"],
+            "enum": [
+              "auto",
+              "server",
+              "local",
+              "pyodide"
+            ],
             "default": "server",
-            "markdownDescription": "Engine selection. `server` (default) posts to `#axis.engine.endpoint#` — the hosted `pynescript.online` endpoint, keyless. `local` starts the managed `pyne-backend` sidecar on loopback. `pyodide` forces the Wasm calculator. `auto` prefers local when provisioned, else `server`."
+            "markdownDescription": "Engine selection. `server` (default) posts to `#axis.engine.endpoint#` \u2014 the hosted `pynescript.online` endpoint, keyless. `local` starts the managed `pyne-backend` on loopback. `pyodide` forces the Wasm calculator. `auto` prefers local when provisioned, else `server`."
           },
           "axis.engine.endpoint": {
             "type": "string",
@@ -501,7 +918,7 @@
           "axis.engine.local.python": {
             "type": "string",
             "default": "python3",
-            "markdownDescription": "Python 3.10–3.13 executable used by **AXIS: Install Local Engine** to create the extension-owned venv under `globalStorage/pyne-engine`. Ignored once `axis.engine.local.command` points at an installed backend."
+            "markdownDescription": "Python 3.10\u20133.13 executable used by **AXIS: Install Local Engine** to create the extension-owned venv under `globalStorage/pyne-engine`. Ignored once `axis.engine.local.command` points at an installed backend."
           },
           "axis.engine.local.package": {
             "type": "string",
@@ -511,13 +928,13 @@
           "axis.engine.local.allowDownload": {
             "type": "boolean",
             "default": true,
-            "markdownDescription": "When the default `python3` is missing or outside 3.10–3.13, **AXIS: Install Local Engine** downloads a pinned standalone CPython 3.12 build (~50 MB, SHA-256 verified) from python-build-standalone into `globalStorage/pyne-runtime`. Disable for air-gapped machines and set `#axis.engine.local.python#` instead."
+            "markdownDescription": "When the default `python3` is missing or outside 3.10\u20133.13, **AXIS: Install Local Engine** downloads a pinned standalone CPython 3.12 build (~50 MB, SHA-256 verified) from python-build-standalone into `globalStorage/pyne-runtime`. Disable for air-gapped machines and set `#axis.engine.local.python#` instead."
           },
           "axis.engine.allowRemoteEndpoint": {
             "type": "boolean",
             "default": false,
             "scope": "application",
-            "markdownDescription": "When false (default), non-official remote endpoints are rejected so a Pro Bearer key is not sent off-machine. The official `pynescript.online` host is always allowed. **Application (user) scope only** — workspace settings cannot enable remote endpoints. Opt in only for trusted remote Pro hosts."
+            "markdownDescription": "When false (default), non-official remote endpoints are rejected so a Pro Bearer key is not sent off-machine. The official `pynescript.online` host is always allowed. **Application (user) scope only** \u2014 workspace settings cannot enable remote endpoints. Opt in only for trusted remote Pro hosts."
           },
           "axis.engine.allowPyodide": {
             "type": "boolean",
@@ -539,22 +956,20 @@
           "axis.chart.useMockBars": {
             "type": "boolean",
             "default": true,
-            "markdownDescription": "When true (default), chart sessions and runs use deterministic Sample/mock candles so a Marketplace install paints and runs without a sidecar or `ccxt`. Set false to fetch real OHLCV from `#axis.datafeed.source#` (sidecar at `#axis.datafeed.url#`, or venue via ccxt when installed)."
+            "markdownDescription": "The sidebar flowchart sets this."
           },
-          "axis.datafeed.url": {
+          "axis.datafeed.exchange": {
             "type": "string",
-            "default": "http://127.0.0.1:5003",
-            "markdownDescription": "Base URL for the local `@hoox-sh/axis-datafeed` sidecar (`GET /datafeed/ohlcv`). Defaults to loopback `:5003`. Remote URLs require `#axis.engine.allowRemoteEndpoint#`."
-          },
-          "axis.datafeed.source": {
-            "type": "string",
-            "enum": ["sidecar", "venue"],
-            "default": "sidecar",
-            "enumDescriptions": [
-              "Local axis-datafeed sidecar at axis.datafeed.url (default when Sample candles are off).",
-              "Opt-in live/historical OHLCV via ccxt (default exchange binance). Marketplace VSIX does not ship ccxt; without it AXIS falls back to Sample candles."
+            "enum": [
+              "coinbase",
+              "bybit"
             ],
-            "markdownDescription": "OHLCV history source when `#axis.chart.useMockBars#` is false. `sidecar` (default) fetches from the local axis-datafeed sidecar at `#axis.datafeed.url#` — the desk and Pick Data label this **Local feed**. `venue` is opt-in live/historical OHLCV via ccxt (default binance) when `ccxt` is installed in the extension host — labeled **Venue** on the desk; the Marketplace VSIX does not ship ccxt — without it AXIS falls back to Sample candles instead of leaving the chart empty."
+            "default": "bybit",
+            "enumDescriptions": [
+              "Coinbase Exchange public candles. Chart symbols stay pair-form: BTC/USD maps to BTC-USD. 4h is not offered.",
+              "Bybit v5 public spot klines. Chart symbols stay pair-form: BTC/USDT maps to BTCUSDT. Default when Sample candles are off and no venue is saved."
+            ],
+            "markdownDescription": "The sidebar flowchart sets this."
           },
           "axis.statusbar.enabled": {
             "type": "boolean",
@@ -568,9 +983,12 @@
           },
           "axis.debug.adapter": {
             "type": "string",
-            "enum": ["inline", "executable"],
-            "default": "executable",
-            "markdownDescription": "Bar debug adapter. 'executable' (default) runs the real out-of-process axis-bar DAP adapter (`out/debug/adapter.js`) over stdio. 'inline' keeps the in-process adapter for the extension host process. DAP type stays `axis-bar` (never `pyne`)."
+            "enum": [
+              "inline",
+              "executable"
+            ],
+            "default": "inline",
+            "markdownDescription": "Bar debug adapter. **inline** (default) keeps the in-process `axis-bar` adapter so strategy-table seek updates chart cursor + Variables (Trust the trade). **executable** runs out-of-process `out/debug/adapter.js` over stdio; host seek/step commands are limited there. DAP type stays `axis-bar` (never `pyne`)."
           }
         }
       }
@@ -600,7 +1018,6 @@
     "lint:fix": "biome check --write --unsafe ."
   },
   "dependencies": {
-    "ccxt": "^4.5.92",
     "lightweight-charts": "^5.2.0"
   },
   "devDependencies": {

@@ -43,9 +43,10 @@ import {
   CHART_HISTORY_SEQ,
   buildChartSession,
 } from '../host/chart-session';
-import { DEFAULT_DATAFEED_URL } from '../host/history-client';
+
 import { logError, logProtocolReject, logWarn } from '../host/logger';
 import { resolveHistoryBars } from '../host/resolve-bars';
+import { DEFAULT_VENUE_EXCHANGE, legacyDatafeedSource, normalizeVenueExchange } from '../host/venue-exchange';
 import { encode, HOST_TO_VIEW } from '../protocol';
 import { getLastChartFull, notifyChart, subscribeChartNotify } from '../run/chart-bus';
 import { type Profiler } from '../run/profiler';
@@ -353,22 +354,21 @@ function bundledPyodideIndex(webview: Webview, extensionUri: Uri): string {
 interface ChartHostSettings {
   useMockBars: boolean;
   historyBarsSetting?: number;
-  datafeedUrl: string;
-  allowRemote: boolean;
-  /** 'sidecar' (default) = axis.datafeed sidecar; 'venue' = ccxt venue fetch. */
-  datafeedSource: 'sidecar' | 'venue';
+  /** Legacy `axis.datafeed.source`. A leftover saved value is ignored. */
+  datafeedSource: string;
+  /** `axis.datafeed.exchange`. Empty in settings means bybit. */
+  datafeedExchange: string;
 }
 
 /** Read chart + datafeed settings (never throws). */
 function readChartHostSettings(): ChartHostSettings {
   let useMockBars = true;
   let historyBarsSetting: number | undefined;
-  let datafeedUrl = DEFAULT_DATAFEED_URL;
-  let allowRemote = false;
-  let datafeedSource: 'sidecar' | 'venue' = 'sidecar';
+  let datafeedSource = '';
+  let datafeedExchange = DEFAULT_VENUE_EXCHANGE;
   try {
     const cfg = workspace.getConfiguration('axis.chart');
-    // Sample/mock is the Marketplace default; venue/sidecar are opt-in.
+    // Sample/mock is the Marketplace default. Live candles are opt-in.
     useMockBars = cfg.get<boolean>('useMockBars', true) !== false;
     const hb = cfg.get<number>('historyBars');
     if (typeof hb === 'number' && Number.isFinite(hb)) historyBarsSetting = hb;
@@ -377,21 +377,18 @@ function readChartHostSettings(): ChartHostSettings {
   }
   try {
     const df = workspace.getConfiguration('axis.datafeed');
-    const url = df.get<string>('url');
-    if (typeof url === 'string' && url.trim()) datafeedUrl = url.trim();
-    const src = df.get<string>('source');
-    if (src === 'sidecar' || src === 'venue') datafeedSource = src;
+    datafeedSource = legacyDatafeedSource(df.get('source'));
+    const ex = df.get<string>('exchange');
+    datafeedExchange = normalizeVenueExchange(ex, DEFAULT_VENUE_EXCHANGE);
   } catch {
     // keep default
   }
-  try {
-    allowRemote =
-      workspace.getConfiguration('axis.engine').get<boolean>('allowRemoteEndpoint', false) ===
-      true;
-  } catch {
-    allowRemote = false;
-  }
-  return { useMockBars, historyBarsSetting, datafeedUrl, allowRemote, datafeedSource };
+  return {
+    useMockBars,
+    historyBarsSetting,
+    datafeedSource,
+    datafeedExchange,
+  };
 }
 
 /** Read chart settings + document into a fresh session (no stale init closure). */
@@ -447,9 +444,8 @@ async function paintHistoryAfterHandshake(
     // CSV wins inside the shared resolver even when mock is on.
     useMockBars: barsPath ? false : settings.useMockBars,
     datafeedSource: settings.datafeedSource,
+    defaultExchange: settings.datafeedExchange,
     historyBarsSetting: settings.historyBarsSetting,
-    datafeedUrl: settings.datafeedUrl,
-    allowRemote: settings.allowRemote,
     pathRoots: roots,
     mockSeed: seriesKey,
     signal,
@@ -470,10 +466,7 @@ async function paintHistoryAfterHandshake(
     return;
   }
 
-  const seq =
-    resolved.source === 'mock' || resolved.source === 'venue-sample-fallback'
-      ? CHART_HANDSHAKE_SEQ
-      : CHART_HISTORY_SEQ;
+  const seq = resolved.source === 'mock' ? CHART_HANDSHAKE_SEQ : CHART_HISTORY_SEQ;
   try {
     const postBars = () =>
       void webview.postMessage(

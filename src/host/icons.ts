@@ -210,8 +210,12 @@ export function deskActionIcon(command: string): AxisIconId | undefined {
       return 'debug-step';
     case 'axis.debug.toggleBarBreakpoint':
       return 'breakpoint';
+    case 'axis.inspectTrade':
+      return 'debug-start';
     case 'axis.showRunOutput':
       return 'output';
+    case 'axis.compareEngines':
+      return 'layers';
     case 'axis.engine.menu':
       return 'engine';
     case 'axis.engine.setup':

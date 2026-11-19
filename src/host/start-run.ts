@@ -276,7 +276,26 @@ export function renderStartHtml(view: StartView, nonce: string): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Choose how to run</title>
 <style nonce="${safeNonce}">
-  :root { color-scheme: light dark; }
+  :root {
+    color-scheme: light dark;
+    --start-gap-xs: 4px;
+    --start-gap: 8px;
+    --start-gap-lg: 16px;
+    --start-radius: 10px;
+    --start-radius-ctl: 6px;
+    --start-focus: var(--vscode-focusBorder, #8b9cff);
+    --start-border: var(--vscode-widget-border, rgba(128, 128, 128, 0.4));
+    --start-dim: var(--vscode-descriptionForeground, #9aa3b2);
+    --start-link: var(--vscode-textLink-foreground, #8b9cff);
+    --start-ok: var(--vscode-testing-iconPassed, #3ddc97);
+    --start-bad: var(--vscode-errorForeground, #f07178);
+    --start-card-bg: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.08));
+    --start-card-hover: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.14));
+    --start-btn-sec-bg: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.16));
+    --start-btn-sec-hover: var(--vscode-button-secondaryHoverBackground, rgba(128, 128, 128, 0.28));
+    --start-label: 11px;
+    --start-label-tracking: 0.06em;
+  }
   * { box-sizing: border-box; }
   body {
     margin: 0;
@@ -285,82 +304,158 @@ export function renderStartHtml(view: StartView, nonce: string): string {
     background: var(--vscode-editor-background, #0c0e14);
     font-family: var(--vscode-font-family, sans-serif);
     font-size: 14px;
-    line-height: 1.4;
+    line-height: 1.45;
   }
-  h1 { margin: 0 0 8px; font-size: 28px; font-weight: 600; letter-spacing: -0.02em; }
-  .lead { margin: 0 0 22px; max-width: 68ch; color: var(--vscode-descriptionForeground, #9aa3b2); }
-  .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  h1 {
+    margin: 0 0 10px;
+    font-size: 28px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+  .lead {
+    margin: 0 0 24px;
+    max-width: 68ch;
+    color: var(--start-dim);
+    line-height: 1.5;
+  }
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
   .card {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     gap: 10px;
-    min-height: 280px;
+    min-height: 268px;
     margin: 0;
-    padding: 22px;
+    padding: 20px 20px 18px;
     text-align: left;
-    border-radius: 12px;
-    border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.4));
-    background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.08));
+    border-radius: var(--start-radius);
+    border: 1px solid var(--start-border);
+    background: var(--start-card-bg);
     color: inherit;
     cursor: pointer;
+    font: inherit;
+    transition: background-color 120ms ease-out, border-color 120ms ease-out, transform 120ms ease-out, opacity 120ms ease-out;
   }
-  .card:hover { border-color: var(--vscode-focusBorder, #8b9cff); }
-  .card:focus-visible { outline: 2px solid var(--vscode-focusBorder, #8b9cff); outline-offset: 2px; }
+  .card:hover {
+    border-color: var(--start-focus);
+    background: var(--start-card-hover);
+  }
+  .card:active { transform: translateY(1px); opacity: 0.96; }
+  .card:focus-visible {
+    outline: 2px solid var(--start-focus);
+    outline-offset: 3px;
+  }
   .card__icon {
     display: block;
     width: 28px;
     height: 28px;
-    color: var(--vscode-textLink-foreground, #8b9cff);
+    color: var(--start-link);
     flex: 0 0 auto;
   }
   .kicker {
-    font-size: 11px;
+    font-size: var(--start-label);
     font-weight: 600;
-    letter-spacing: 0.06em;
+    letter-spacing: var(--start-label-tracking);
     text-transform: uppercase;
-    color: var(--vscode-textLink-foreground, #8b9cff);
+    color: var(--start-link);
   }
-  .title { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; }
-  .body { color: var(--vscode-descriptionForeground, #9aa3b2); }
-  .card ul { margin: auto 0 0; padding-left: 18px; }
-  .steps { list-style: none; margin: 8px 0 18px; padding: 0; max-width: 640px; }
+  .title {
+    font-size: 22px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+  .body { color: var(--start-dim); line-height: 1.45; }
+  .card ul {
+    margin: auto 0 0;
+    padding-left: 1.15em;
+    color: var(--start-dim);
+    line-height: 1.45;
+  }
+  .steps {
+    list-style: none;
+    margin: 4px 0 20px;
+    padding: 0;
+    max-width: 640px;
+    border: 1px solid var(--start-border);
+    border-radius: var(--start-radius);
+    overflow: hidden;
+    background: color-mix(in oklch, var(--start-card-bg) 80%, transparent);
+  }
   .steps li {
     display: flex;
-    gap: 12px;
-    padding: 10px 0;
-    border-bottom: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.28));
+    gap: 14px;
+    align-items: flex-start;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--start-border);
   }
+  .steps li:last-child { border-bottom: 0; }
   .mark {
-    flex: 0 0 72px;
+    flex: 0 0 76px;
+    margin-top: 1px;
     font-size: 12px;
     font-weight: 650;
     letter-spacing: 0.04em;
     text-transform: uppercase;
   }
-  li[data-state="ok"] .mark { color: var(--vscode-testing-iconPassed, #3ddc97); }
-  li[data-state="bad"] .mark { color: var(--vscode-errorForeground, #f07178); }
-  li[data-state="run"] .mark { color: var(--vscode-textLink-foreground, #8b9cff); }
-  li[data-state="skip"] .mark, li[data-state="wait"] .mark { color: var(--vscode-descriptionForeground, #9aa3b2); }
-  .label { margin: 0; }
-  .detail { margin: 4px 0 0; color: var(--vscode-descriptionForeground, #9aa3b2); }
-  .banner { margin: 0 0 12px; font-weight: 600; }
-  .banner[data-phase="error"] { color: var(--vscode-errorForeground, #f07178); }
-  .banner[data-phase="done"] { color: var(--vscode-testing-iconPassed, #3ddc97); }
+  li[data-state="ok"] .mark { color: var(--start-ok); }
+  li[data-state="bad"] .mark { color: var(--start-bad); }
+  li[data-state="run"] .mark { color: var(--start-link); }
+  li[data-state="skip"] .mark, li[data-state="wait"] .mark { color: var(--start-dim); }
+  .label { margin: 0; font-weight: 550; }
+  .detail { margin: 4px 0 0; color: var(--start-dim); line-height: 1.4; }
+  .banner {
+    margin: 0 0 16px;
+    max-width: 640px;
+    padding: 10px 12px;
+    border-radius: var(--start-radius-ctl);
+    border: 1px solid var(--start-border);
+    font-weight: 600;
+    line-height: 1.4;
+  }
+  .banner[data-phase="error"] {
+    color: var(--start-bad);
+    border-color: color-mix(in oklch, var(--start-bad) 45%, var(--start-border));
+    background: color-mix(in oklch, var(--start-bad) 12%, transparent);
+  }
+  .banner[data-phase="done"] {
+    color: var(--start-ok);
+    border-color: color-mix(in oklch, var(--start-ok) 45%, var(--start-border));
+    background: color-mix(in oklch, var(--start-ok) 12%, transparent);
+  }
   .back {
     min-height: 32px;
     padding: 6px 12px;
-    border-radius: 6px;
-    border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.4));
-    background: transparent;
+    border-radius: var(--start-radius-ctl);
+    border: 1px solid var(--start-border);
+    background: var(--start-btn-sec-bg);
     color: inherit;
     cursor: pointer;
+    font: inherit;
+    font-weight: 500;
+    transition: background-color 120ms ease-out, border-color 120ms ease-out, transform 120ms ease-out, opacity 120ms ease-out;
   }
-  .back:focus-visible { outline: 2px solid var(--vscode-focusBorder, #8b9cff); outline-offset: 2px; }
-  .dismiss-row { margin: 18px 0 0; }
+  .back:hover { background: var(--start-btn-sec-hover); }
+  .back:active { transform: translateY(0.5px); opacity: 0.92; }
+  .back:focus-visible {
+    outline: 2px solid var(--start-focus);
+    outline-offset: 3px;
+  }
+  .dismiss-row { margin: 20px 0 0; }
   @media (max-width: 860px) {
     .cards { grid-template-columns: 1fr; }
     .card { min-height: 0; }
+  }
+  @media (forced-colors: active) {
+    .card, .back, .banner, .steps { border-color: CanvasText; }
+    .card:focus-visible, .back:focus-visible { outline-color: Highlight; }
   }
 </style>
 </head>

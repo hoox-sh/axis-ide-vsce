@@ -156,7 +156,7 @@ describe('axis.webview.v1 protocol', () => {
     expect(env.ts).toBeLessThanOrEqual(after);
   });
 
-  test('chart.full extras (plotMeta/inputs/strategy/window) round-trip', () => {
+  test('chart.full extras (plotMeta/inputs/strategy/window/divergence) round-trip', () => {
     const env = encode(HOST_TO_VIEW.ChartFull, {
       bars: [],
       seq: 3,
@@ -167,6 +167,14 @@ describe('axis.webview.v1 protocol', () => {
       times: [1],
       alerts: [],
       scriptType: 'strategy',
+      overlay: false,
+      scriptName: 'RSI',
+      divergence: {
+        engines: ['server', 'pyodide'],
+        count: 1,
+        truncated: false,
+        points: [{ barIndex: 0, time: 1, kind: 'series', key: 'sma' }],
+      },
     });
     const result = decode(env);
     expect(result.ok).toBe(true);
@@ -176,10 +184,21 @@ describe('axis.webview.v1 protocol', () => {
       inputs: unknown;
       strategy: unknown;
       window: unknown;
+      divergence: unknown;
+      overlay?: boolean;
+      scriptName?: string;
     };
     expect(p.plotMeta).toEqual({ sma: { kind: 'hline' } });
+    expect(p.overlay).toBe(false);
+    expect(p.scriptName).toBe('RSI');
     expect(p.inputs).toEqual({ Length: 14 });
     expect(p.window).toEqual({ fromBar: 0, toBar: 1 });
+    expect(p.divergence).toEqual({
+      engines: ['server', 'pyodide'],
+      count: 1,
+      truncated: false,
+      points: [{ barIndex: 0, time: 1, kind: 'series', key: 'sma' }],
+    });
   });
 
   test('chart.drawing.apply accepts object batch', () => {

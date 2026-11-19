@@ -503,6 +503,9 @@ describe('RunOrchestrator', () => {
     expect(seen).toBe('https://pynescript.online/run');
     expect(orch.currentSeq).toBeGreaterThan(0);
     expect(orch.currentEpoch).toBeGreaterThan(0);
+    const bumped = orch.advanceSeq(orch.currentSeq);
+    expect(bumped).toBe(orch.currentSeq);
+    expect(bumped).toBeGreaterThan(0);
   });
 
   test('invalid Pro key shape is rejected', async () => {

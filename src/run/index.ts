@@ -18,6 +18,7 @@
 
 export {
   getLastChartFull,
+  listLastChartFulls,
   notifyChart,
   resetChartBusForTests,
   subscribeChartNotify,
@@ -62,6 +63,27 @@ export {
   type RunRequest,
   type RunSecrets,
 } from './orchestrator';
+export {
+  COMPARE_ABS_EPS,
+  COMPARE_NO_PAIR_ERROR,
+  COMPARE_POINT_CAP,
+  COMPARE_REL_EPS,
+  diffEngineResults,
+  extractSeriesColumns,
+  pickComparePair,
+  pickPaintResult,
+  summarizeCompareReport,
+  toChartDivergence,
+  withDivergence,
+  type ChartDivergencePayload,
+  type CompareEngineId,
+  type ComparePair,
+  type ComparePairInput,
+  type CompareReport,
+  type DiffOptions,
+  type DivergenceKind,
+  type DivergencePoint,
+} from './compare-engines';
 export {
   barWindowFromVisibleRange,
   lastChartViewport,

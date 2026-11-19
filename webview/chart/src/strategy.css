@@ -36,6 +36,19 @@
   color: var(--axis-text, var(--vscode-foreground, #e8eaee));
 }
 
+#chart-strategy .chart-strategy__hint {
+  margin: 0;
+  flex: 0 0 auto;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--axis-muted, var(--vscode-descriptionForeground, #9aa3b2));
+}
+
+#chart-strategy-table tbody tr[data-bar-index]:focus-visible {
+  outline: 2px solid var(--vscode-focusBorder, #3794ff);
+  outline-offset: -2px;
+}
+
 #chart-strategy-stats.chart-panel__stats {
   margin: 0;
   min-width: 0;

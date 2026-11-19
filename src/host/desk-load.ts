@@ -23,9 +23,11 @@
 
 import {
   type DeskChartState,
+  type DeskEngineFacts,
   type DeskSession,
   deskFromChartDoc,
   emptyDeskChart,
+  normalizeDeskEngineFacts,
 } from './desk';
 
 export type DeskTabInput<T> =
@@ -80,15 +82,27 @@ export async function loadDeskChartState<T>(opts: {
   scriptName: string;
   engineLabel: string;
   useMockBars: boolean;
-  datafeedSource?: 'sidecar' | 'venue';
+  datafeedSource?: string;
+  datafeedExchange?: string;
+  engineFacts?: Partial<DeskEngineFacts>;
   uri: T | undefined;
   readText: (uri: T) => Promise<string | undefined>;
   parse: (text: string) => ParsedDeskChart;
 }): Promise<DeskChartState> {
   const { scriptName, engineLabel, useMockBars } = opts;
-  const datafeedSource = opts.datafeedSource === 'venue' ? 'venue' : 'sidecar';
+  const datafeedSource = typeof opts.datafeedSource === 'string' ? opts.datafeedSource : '';
+  const datafeedExchange = typeof opts.datafeedExchange === 'string' ? opts.datafeedExchange : '';
+  const engineFacts = normalizeDeskEngineFacts(opts.engineFacts);
   if (opts.uri === undefined) {
-    return { ...emptyDeskChart(), scriptName, engineLabel, useMockBars, datafeedSource };
+    return {
+      ...emptyDeskChart(),
+      scriptName,
+      engineLabel,
+      useMockBars,
+      datafeedSource,
+      datafeedExchange,
+      ...engineFacts,
+    };
   }
   const text = await opts.readText(opts.uri);
   const parsed = text === undefined ? undefined : opts.parse(text);
@@ -100,6 +114,8 @@ export async function loadDeskChartState<T>(opts: {
       chartOpen: true,
       useMockBars,
       datafeedSource,
+      datafeedExchange,
+      ...engineFacts,
     };
   }
   return deskFromChartDoc(parsed.doc, {
@@ -108,6 +124,8 @@ export async function loadDeskChartState<T>(opts: {
     scriptName,
     engineLabel,
     datafeedSource,
+    datafeedExchange,
+    engineFacts,
   });
 }
 
@@ -123,6 +141,7 @@ export async function refreshDeskSnapshot(state: {
   scriptName: () => string;
   load: (scriptName: string) => Promise<DeskChartState>;
   engineLabel: () => string;
+  engineFacts?: () => DeskEngineFacts;
 }): Promise<void> {
   const session = state.getSession();
   if (!session || state.deactivated()) return;
@@ -132,10 +151,12 @@ export async function refreshDeskSnapshot(state: {
   try {
     chart = await state.load(scriptName);
   } catch {
+    const facts = state.engineFacts ? normalizeDeskEngineFacts(state.engineFacts()) : {};
     chart = {
       ...emptyDeskChart(),
       scriptName,
       engineLabel: state.engineLabel(),
+      ...facts,
     };
   }
   if (gen !== state.current() || state.deactivated() || state.getSession() !== session) return;

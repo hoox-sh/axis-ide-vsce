@@ -26,6 +26,7 @@ import {
   dataSourceLabel,
   formatDataPickSummary,
   isDataTimeframe,
+  venueIdForSource,
 } from './data-pick';
 
 describe('data pick', () => {
@@ -38,25 +39,34 @@ describe('data pick', () => {
     expect(isDataTimeframe('')).toBe(false);
   });
 
-  test('source choices use readable labels and do not invent a browser', () => {
-    const choices = dataSourceChoices({
-      datafeedUrl: 'http://127.0.0.1:5003',
-      barsPath: 'fixtures/sample-bars.csv',
-    });
-    expect(choices.map((item) => item.label)).toEqual(['CSV', 'Sample candles', 'Local feed']);
-    expect(choices.map((item) => item.id)).toEqual(['csv', 'mock', 'feed']);
+  test('source choices are CSV, Sample, Coinbase, and Bybit', () => {
+    const choices = dataSourceChoices({ barsPath: 'fixtures/sample-bars.csv' });
+    expect(choices.map((item) => item.label)).toEqual([
+      'CSV',
+      'Sample candles',
+      'Coinbase',
+      'Bybit',
+    ]);
+    expect(choices.map((item) => item.id)).toEqual(['csv', 'mock', 'coinbase', 'bybit']);
     expect(choices[0]?.description).toBe('fixtures/sample-bars.csv');
-    expect(choices[2]?.detail).toBe('http://127.0.0.1:5003');
+    expect(choices[2]?.description).toContain('BTC/USD');
+    expect(choices[3]?.description).toContain('BTCUSDT');
     const empty = dataSourceChoices();
     expect(empty[0]?.description).toContain('OHLCV');
-    expect(empty[2]?.detail).toBeUndefined();
     expect(dataSourceLabel('mock')).toBe('sample candles');
-    expect(dataSourceLabel('feed')).toBe('local feed');
+    expect(dataSourceLabel('coinbase')).toBe('Coinbase');
+    expect(dataSourceLabel('bybit')).toBe('Bybit');
     expect(dataSourceLabel('csv', ' fixtures/sample-bars.csv ')).toBe('CSV fixtures/sample-bars.csv');
     expect(dataSourceLabel('csv', '  ')).toBe('CSV');
+    expect(venueIdForSource('coinbase')).toBe('coinbase');
+    expect(venueIdForSource('bybit')).toBe('bybit');
+    expect(venueIdForSource('csv')).toBeUndefined();
+    expect(venueIdForSource('mock')).toBeUndefined();
     expect(formatDataPickSummary('BTC/USDT', '1h', 'sample candles')).toBe(
       'BTC/USDT · 1h · sample candles',
     );
+    const blob = JSON.stringify(choices);
+    expect(blob.toLowerCase()).not.toMatch(/ccxt|sidecar|binance|local feed/);
   });
 
   test('applyDataPickToDoc merges non-empty fields and lowercases exchange', () => {

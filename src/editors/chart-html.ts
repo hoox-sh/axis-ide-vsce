@@ -144,6 +144,10 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
       </div>
       <button type="button" id="chart-toggle-inputs" class="chart-toolbar__btn" data-chrome="inputs" aria-pressed="false" hidden title="Inputs" aria-label="Inputs">${axisIconLabel('inputs', 'Inputs', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
       <button type="button" id="chart-toggle-strategy" class="chart-toolbar__btn" data-chrome="strategy" aria-pressed="false" hidden title="Strategy" aria-label="Strategy">${axisIconLabel('strategy', 'Strategy', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
+      <div id="chart-pane-chrome" class="chart-pane-chrome" role="group" aria-label="Chart panes" hidden>
+        <button type="button" id="chart-toggle-volume-pane" class="chart-toolbar__btn" data-chrome="pane-volume" aria-pressed="true" title="Collapse or expand the volume pane" aria-label="Volume pane">Vol</button>
+        <button type="button" id="chart-toggle-oscillator-pane" class="chart-toolbar__btn" data-chrome="pane-oscillator" aria-pressed="true" title="Collapse or expand the oscillator pane" aria-label="Oscillator pane">Osc</button>
+      </div>
     </div>
     <div id="chart-legend" class="chart-legend" aria-label="Legend">
       <span id="chart-legend-title" class="chart-legend__title">AXIS</span>
@@ -179,6 +183,7 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
         <p id="chart-strategy-stats" class="chart-panel__stats chart-strategy__net" aria-live="polite">—</p>
         <button type="button" id="chart-strategy-csv" class="chart-toolbar__btn" title="Export CSV" aria-label="Export CSV">${axisIconLabel('csv', 'CSV', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
       </header>
+      <p id="chart-strategy-hint" class="chart-strategy__hint">Click a trade to inspect that bar (chart cursor + Variables)</p>
       <div id="chart-strategy-equity" class="chart-strategy__equity" hidden></div>
       <div id="chart-strategy-metrics" class="chart-strategy__metrics"></div>
       <div id="chart-strategy-trips" class="chart-strategy__trips" hidden></div>

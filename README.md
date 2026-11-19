@@ -47,7 +47,7 @@ A strategy gets a short stats line, an equity sparkline, and a trade table. Clic
 
 ## Pick a symbol
 
-**AXIS: Pick Data** asks for a symbol, then a timeframe (`1m`, `5m`, `15m`, `1h`, `4h`, or `1d`). Bars can come from a CSV in the workspace, from sample candles, or from a local data feed on your machine. Sample candles are on by default (`axis.chart.useMockBars`) so a fresh install paints and runs without a sidecar or `ccxt`.
+**AXIS: Pick Data** asks for a symbol, then a timeframe (`1m`, `5m`, `15m`, `1h`, `4h`, or `1d`). Bars can come from a CSV in the workspace, from sample candles, or from public **Coinbase** or **Bybit** candles. Symbols stay pair-form (`BTC/USD`, `BTC/USDT`). Sample candles are on by default (`axis.chart.useMockBars`) so a fresh install never calls the network.
 
 ![Pick a symbol](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/pick-data.png)
 
@@ -67,13 +67,13 @@ Pick either with **Preferences: Color Theme**. The `examples/` folder sets HOOX 
 
 ![Pine Script colored with the HOOX AXIS theme](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/theme-pine.png)
 
-## Live venue data (Binance via ccxt, opt-in)
+## Live candles (Coinbase and Bybit)
 
-Sample candles are the default so Marketplace installs work without extra packages. For live OHLCV, set `axis.chart.useMockBars` to `false` and `axis.datafeed.source` to `venue` when `ccxt` is available in the extension host (dev tree: `bun add ccxt`). The Marketplace VSIX does not ship `ccxt`; without it AXIS falls back to Sample candles. Prefer the local axis-datafeed sidecar with `axis.datafeed.source` = `sidecar` at `http://127.0.0.1:5003`. Remote endpoints stay off by default.
+Sample candles are the default, so a fresh install paints and runs without calling the network. For public candles, set `axis.chart.useMockBars` to `false` and pick `axis.datafeed.exchange` (`bybit` when nothing is saved, or `coinbase`). The sidebar flowchart sets both. **AXIS: Pick Data** offers the same Coinbase / Bybit choice. Symbols stay pair-form: `BTC/USD` maps to Coinbase `BTC-USD`, and `BTC/USDT` maps to Bybit `BTCUSDT` (spot). One request per history load. No API key and no orders. Coinbase Exchange does not offer `4h`. A removed saved exchange uses Sample candles instead of fetching. An HTTP error or an empty candle list fails the chart and the run.
 
 ## AXIS side panel
 
-The **AXIS** icon on the activity bar opens the chart desk. It shows the symbol, the timeframe, where the bars come from (**Sample**, **CSV**, **Local feed**, or **Venue**), and the engine. Run, Stop, Open Chart, Pick Data, bar debug, and the engine menu are buttons on that panel. The same Run and Open Chart actions sit in the panel's title bar.
+The **AXIS** icon on the activity bar opens the chart desk. It shows the symbol, the timeframe, where the bars come from (**CSV**, **Sample**, **Coinbase**, or **Bybit**), and the engine. Run, Stop, Open Chart, Pick Data, bar debug, and the engine menu are buttons on that panel. The same Run and Open Chart actions sit in the panel's title bar.
 
 ## Status bar
 

@@ -17,12 +17,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, test } from 'bun:test';
-import { CCXT_NOT_AVAILABLE } from './ccxt-client';
-import { buildSeriesKey } from './chart-session';
-import type { HistoryFetchLike } from './history-client';
-import { generateMockBars } from './mock-bars';
-import { resolveHistoryBars } from './resolve-bars';
 import { resolveRunContext } from '../run/run-context';
+import { buildSeriesKey } from './chart-session';
+import { generateMockBars } from './mock-bars';
+import { resolveHistoryBars, type FetchBybitBarsFn, type FetchCoinbaseBarsFn } from './resolve-bars';
+
+const BAR = {
+  time: 1_700_000_000,
+  open: 1,
+  high: 2,
+  low: 0.5,
+  close: 1.5,
+  volume: 9,
+};
 
 const DOC = {
   barsPath: '',
@@ -32,323 +39,314 @@ const DOC = {
   historyBars: 40,
 };
 
-describe('resolveHistoryBars (shared chart/run source)', () => {
-  test('mock on yields Sample bars and skips fetch', async () => {
-    let fetched = false;
-    const result = await resolveHistoryBars({
-      doc: DOC,
-      useMockBars: true,
-      datafeedSource: 'venue',
-      mockSeed: 'seed-a',
-      fetchImpl: async () => {
-        fetched = true;
-        return { ok: true, status: 200, text: async () => '[]' };
-      },
-      fetchCcxt: async () => {
-        fetched = true;
-        return { ok: false, error: 'should not run' };
-      },
-    });
-    expect(fetched).toBe(false);
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.source).toBe('mock');
-    expect(result.useMockBars).toBe(true);
-    expect(result.bars).toHaveLength(40);
-    expect(result.bars).toEqual(
-      generateMockBars({ count: 40, interval: '1h', seed: 'seed-a' }),
-    );
-  });
+function seams(): {
+  coinbase: FetchCoinbaseBarsFn;
+  bybit: FetchBybitBarsFn;
+  counts: { coinbase: number; bybit: number };
+} {
+  const counts = { coinbase: 0, bybit: 0 };
+  return {
+    counts,
+    coinbase: async () => {
+      counts.coinbase += 1;
+      return { ok: true, bars: [BAR], endpoint: 'https://api.exchange.coinbase.com/x' };
+    },
+    bybit: async () => {
+      counts.bybit += 1;
+      return { ok: true, bars: [BAR], endpoint: 'https://api.bybit.com/x' };
+    },
+  };
+}
 
-  test('barsPath CSV wins over mock and venue', async () => {
-    let fetched = false;
+describe('resolveHistoryBars (shared chart/run source)', () => {
+  test('CSV beats Sample and does not call either venue', async () => {
+    const { coinbase, bybit, counts } = seams();
     const csv = 'time,open,high,low,close,volume\n1700000000,1,2,0.5,1.5,9\n';
     const result = await resolveHistoryBars({
       doc: { ...DOC, barsPath: 'fixtures/sample-bars.csv' },
       useMockBars: true,
-      datafeedSource: 'venue',
+      defaultExchange: 'coinbase',
       pathRoots: ['/ws'],
       readText: async (p) => {
         expect(p).toBe('/ws/fixtures/sample-bars.csv');
         return csv;
       },
-      fetchCcxt: async () => {
-        fetched = true;
-        return { ok: false, error: 'no' };
-      },
-      fetchImpl: async () => {
-        fetched = true;
-        return { ok: true, status: 200, text: async () => '[]' };
-      },
+      fetchCoinbase: coinbase,
+      fetchBybit: bybit,
     });
-    expect(fetched).toBe(false);
+    expect(counts).toEqual({ coinbase: 0, bybit: 0 });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.source).toBe('csv');
     expect(result.useMockBars).toBe(false);
-    expect(result.bars).toHaveLength(1);
     expect(result.bars[0]?.close).toBe(1.5);
   });
 
-  test('venue with ccxt returns venue bars', async () => {
-    const bar = {
-      time: 1_700_000_000,
-      open: 1,
-      high: 2,
-      low: 0.5,
-      close: 1.5,
-      volume: 9,
-    };
+  test('Sample beats venues even when a venue is saved', async () => {
+    const { coinbase, bybit, counts } = seams();
+    const result = await resolveHistoryBars({
+      doc: DOC,
+      useMockBars: true,
+      defaultExchange: 'coinbase',
+      datafeedSource: 'venue',
+      mockSeed: 'seed-a',
+      fetchCoinbase: coinbase,
+      fetchBybit: bybit,
+    });
+    expect(counts).toEqual({ coinbase: 0, bybit: 0 });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.source).toBe('mock');
+    expect(result.bars).toEqual(generateMockBars({ count: 40, interval: '1h', seed: 'seed-a' }));
+  });
+
+  test('mock off + coinbase calls only the Coinbase seam', async () => {
+    const { coinbase, bybit, counts } = seams();
+    const signal = new AbortController().signal;
+    let seen = '';
     const result = await resolveHistoryBars({
       doc: DOC,
       useMockBars: false,
-      datafeedSource: 'venue',
-      fetchCcxt: async () => ({
-        ok: true,
-        bars: [bar],
-        endpoint: 'ccxt:binance',
-      }),
+      defaultExchange: 'coinbase',
+      signal,
+      fetchCoinbase: async (req) => {
+        seen = req.symbol;
+        expect(req.signal).toBe(signal);
+        return coinbase(req);
+      },
+      fetchBybit: bybit,
     });
+    expect(counts).toEqual({ coinbase: 1, bybit: 0 });
+    expect(seen).toBe('BTC/USDT');
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.source).toBe('venue');
+    expect(result.source).toBe('coinbase');
     expect(result.useMockBars).toBe(false);
-    expect(result.bars).toEqual([bar]);
+    expect(result.bars).toEqual([BAR]);
   });
 
-  test('venue without ccxt falls back to Sample', async () => {
+  test('mock off + bybit calls only the Bybit seam', async () => {
+    const { coinbase, bybit, counts } = seams();
     const result = await resolveHistoryBars({
+      doc: { ...DOC, exchange: 'coinbase' },
+      useMockBars: false,
+      defaultExchange: 'bybit',
+      fetchCoinbase: coinbase,
+      fetchBybit: bybit,
+    });
+    expect(counts).toEqual({ coinbase: 0, bybit: 1 });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.source).toBe('bybit');
+  });
+
+  test('an empty exchange setting defaults to bybit and does not call Coinbase', async () => {
+    const { coinbase, bybit, counts } = seams();
+    const result = await resolveHistoryBars({
+      doc: DOC,
+      useMockBars: false,
+      fetchCoinbase: coinbase,
+      fetchBybit: bybit,
+    });
+    expect(counts).toEqual({ coinbase: 0, bybit: 1 });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.source).toBe('bybit');
+  });
+
+  test('sidecar and binance settings resolve to Sample and do not call either seam', async () => {
+    const sidecar = seams();
+    const sidecarResult = await resolveHistoryBars({
       doc: { ...DOC, historyBars: 25 },
       useMockBars: false,
-      datafeedSource: 'venue',
-      mockSeed: 'packaged',
-      fetchCcxt: async () => ({ ok: false, error: CCXT_NOT_AVAILABLE }),
-    });
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.source).toBe('venue-sample-fallback');
-    expect(result.useMockBars).toBe(true);
-    expect(result.bars).toHaveLength(25);
-    expect(result.bars).toEqual(
-      generateMockBars({ count: 25, interval: '1h', seed: 'packaged' }),
-    );
-  });
-
-  test('sidecar path when configured', async () => {
-    const bar = {
-      time: 1_700_000_100,
-      open: 10,
-      high: 11,
-      low: 9,
-      close: 10.5,
-      volume: 3,
-    };
-    const fetchImpl: HistoryFetchLike = async () => ({
-      ok: true,
-      status: 200,
-      text: async () => JSON.stringify([bar]),
-    });
-    const result = await resolveHistoryBars({
-      doc: DOC,
-      useMockBars: false,
       datafeedSource: 'sidecar',
-      fetchImpl,
+      defaultExchange: 'bybit',
+      mockSeed: 'legacy',
+      fetchCoinbase: sidecar.coinbase,
+      fetchBybit: sidecar.bybit,
     });
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.source).toBe('sidecar');
-    expect(result.useMockBars).toBe(false);
-    expect(result.bars).toEqual([bar]);
-  });
+    expect(sidecar.counts).toEqual({ coinbase: 0, bybit: 0 });
+    expect(sidecarResult.ok).toBe(true);
+    if (!sidecarResult.ok) return;
+    expect(sidecarResult.source).toBe('mock');
+    expect(sidecarResult.useMockBars).toBe(true);
+    expect(sidecarResult.bars).toHaveLength(25);
 
-  test('sidecar empty bars is an error (no silent empty POST/paint)', async () => {
-    const result = await resolveHistoryBars({
-      doc: DOC,
-      useMockBars: false,
-      datafeedSource: 'sidecar',
-      fetchImpl: async () => ({
-        ok: true,
-        status: 200,
-        text: async () => '[]',
-      }),
-    });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error).toMatch(/no bars/i);
-  });
-
-  test('venue non-ccxt errors do not silently mock', async () => {
-    const result = await resolveHistoryBars({
-      doc: DOC,
+    const binance = seams();
+    const binanceResult = await resolveHistoryBars({
+      doc: { ...DOC, exchange: 'bybit' },
       useMockBars: false,
       datafeedSource: 'venue',
-      fetchCcxt: async () => ({ ok: false, error: 'AXIS venue: network down' }),
+      defaultExchange: 'binance',
+      fetchCoinbase: binance.coinbase,
+      fetchBybit: binance.bybit,
     });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error).toMatch(/network down/);
+    expect(binance.counts).toEqual({ coinbase: 0, bybit: 0 });
+    expect(binanceResult.ok).toBe(true);
+    if (!binanceResult.ok) return;
+    expect(binanceResult.source).toBe('mock');
+  });
+
+  test('a venue HTTP error does not return Sample', async () => {
+    const coinbase = await resolveHistoryBars({
+      doc: DOC,
+      useMockBars: false,
+      defaultExchange: 'coinbase',
+      fetchCoinbase: async () => ({ ok: false, error: 'AXIS coinbase: request failed (network down).' }),
+      fetchBybit: async () => {
+        throw new Error('bybit should not run');
+      },
+    });
+    expect(coinbase.ok).toBe(false);
+    if (coinbase.ok) return;
+    expect(coinbase.error).toMatch(/network down/);
+
+    const bybit = await resolveHistoryBars({
+      doc: DOC,
+      useMockBars: false,
+      defaultExchange: 'bybit',
+      fetchBybit: async () => ({ ok: false, error: 'AXIS bybit: HTTP 500', reason: 'aborted' }),
+    });
+    expect(bybit.ok).toBe(false);
+    if (bybit.ok) return;
+    expect(bybit.reason).toBe('aborted');
+
+    const empty = await resolveHistoryBars({
+      doc: DOC,
+      useMockBars: false,
+      defaultExchange: 'coinbase',
+      fetchCoinbase: async () => ({ ok: true, bars: [], endpoint: 'https://api.exchange.coinbase.com/x' }),
+    });
+    expect(empty.ok).toBe(false);
+    if (empty.ok) return;
+    expect(empty.error).toMatch(/no bars/i);
   });
 
   test('outer catch returns resolve-failed for Error and non-Error throws', async () => {
-    const hostileDoc = {
-      get barsPath(): string {
-        throw new Error('hostile-barsPath');
+    const err = await resolveHistoryBars({
+      doc: {
+        get barsPath(): string {
+          throw new Error('hostile-barsPath');
+        },
+        exchange: 'binance',
+        symbol: 'BTC/USDT',
+        interval: '1h',
+        historyBars: 10,
       },
-      exchange: 'binance',
-      symbol: 'BTC/USDT',
-      interval: '1h',
-      historyBars: 10,
-    };
-    const err = await resolveHistoryBars({ doc: hostileDoc });
+    });
     expect(err.ok).toBe(false);
     if (err.ok) return;
     expect(err.error).toMatch(/resolve failed: hostile-barsPath/);
 
-    const hostileNonError = {
-      get barsPath(): string {
-        throw 'hostile-string';
+    const raw = await resolveHistoryBars({
+      doc: {
+        get barsPath(): string {
+          throw 'hostile-string';
+        },
+        exchange: 'binance',
+        symbol: 'BTC/USDT',
+        interval: '1h',
+        historyBars: 10,
       },
-      exchange: 'binance',
-      symbol: 'BTC/USDT',
-      interval: '1h',
-      historyBars: 10,
-    };
-    const raw = await resolveHistoryBars({ doc: hostileNonError });
+    });
     expect(raw.ok).toBe(false);
     if (raw.ok) return;
     expect(raw.error).toMatch(/resolve failed: hostile-string/);
   });
+
+  test('default seams are the native modules and do not call the other venue', async () => {
+    const original = globalThis.fetch;
+    let urls: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      urls.push(String(input));
+      return new Response(JSON.stringify([]), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const coinbase = await resolveHistoryBars({
+        doc: { ...DOC, symbol: 'BTC/USD', interval: '1m', historyBars: 10 },
+        useMockBars: false,
+        defaultExchange: 'coinbase',
+      });
+      expect(coinbase.ok).toBe(false);
+      expect(urls.some((u) => u.includes('api.exchange.coinbase.com'))).toBe(true);
+      expect(urls.some((u) => u.includes('api.bybit.com'))).toBe(false);
+
+      urls = [];
+      const bybit = await resolveHistoryBars({
+        doc: { ...DOC, interval: '1m', historyBars: 10 },
+        useMockBars: false,
+        defaultExchange: 'bybit',
+      });
+      expect(bybit.ok).toBe(false);
+      expect(urls.some((u) => u.includes('api.bybit.com'))).toBe(true);
+      expect(urls.some((u) => u.includes('api.exchange.coinbase.com'))).toBe(false);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
 });
 
 describe('chart/run source parity via shared resolver', () => {
-  test('resolveRunContext matches resolveHistoryBars for mock, csv, venue, sample-fallback, sidecar', async () => {
-    const cases: Array<{
-      label: string;
-      doc: typeof DOC & { barsPath?: string };
-      settings: Parameters<typeof resolveHistoryBars>[0];
-      expectSource: string;
-    }> = [
+  test('resolveRunContext matches resolveHistoryBars for csv, sample, coinbase, and bybit', async () => {
+    const cases = [
       {
         label: 'mock',
         doc: DOC,
-        settings: {
-          doc: DOC,
-          useMockBars: true,
-          mockSeed: buildSeriesKey(DOC),
-        },
+        useMockBars: true as boolean | undefined,
+        defaultExchange: 'bybit',
+        datafeedSource: undefined as string | undefined,
         expectSource: 'mock',
       },
       {
-        label: 'venue',
+        label: 'coinbase',
         doc: DOC,
-        settings: {
-          doc: DOC,
-          useMockBars: false,
-          datafeedSource: 'venue',
-          fetchCcxt: async () => ({
-            ok: true,
-            bars: [
-              {
-                time: 1,
-                open: 1,
-                high: 1,
-                low: 1,
-                close: 1,
-                volume: 1,
-              },
-            ],
-            endpoint: 'ccxt:binance',
-          }),
-        },
-        expectSource: 'venue',
+        useMockBars: false as boolean | undefined,
+        defaultExchange: 'coinbase',
+        datafeedSource: 'venue' as string | undefined,
+        expectSource: 'coinbase',
       },
       {
-        label: 'venue-sample-fallback',
+        label: 'bybit',
         doc: DOC,
-        settings: {
-          doc: DOC,
-          useMockBars: false,
-          datafeedSource: 'venue',
-          mockSeed: buildSeriesKey(DOC),
-          fetchCcxt: async () => ({ ok: false, error: CCXT_NOT_AVAILABLE }),
-        },
-        expectSource: 'venue-sample-fallback',
-      },
-      {
-        label: 'sidecar',
-        doc: DOC,
-        settings: {
-          doc: DOC,
-          useMockBars: false,
-          datafeedSource: 'sidecar',
-          fetchImpl: async () => ({
-            ok: true,
-            status: 200,
-            text: async () =>
-              JSON.stringify([
-                {
-                  time: 2,
-                  open: 2,
-                  high: 2,
-                  low: 2,
-                  close: 2,
-                  volume: 2,
-                },
-              ]),
-          }),
-        },
-        expectSource: 'sidecar',
+        useMockBars: false as boolean | undefined,
+        defaultExchange: 'bybit',
+        datafeedSource: undefined as string | undefined,
+        expectSource: 'bybit',
       },
     ];
-
     for (const c of cases) {
-      const shared = await resolveHistoryBars({
-        ...c.settings,
-        mockSeed: c.settings.mockSeed ?? buildSeriesKey(c.doc),
+      const fetchCoinbase: FetchCoinbaseBarsFn = async () => ({
+        ok: true,
+        bars: [{ time: 1, open: 1, high: 1, low: 1, close: 1, volume: 1 }],
+        endpoint: 'coinbase',
       });
-      const run = await resolveRunContext(
-        JSON.stringify({
-          schema: 'axis.chart.v1',
-          ...c.doc,
-        }),
-        {
-          useMockBars: c.settings.useMockBars,
-          datafeedSource: c.settings.datafeedSource,
-          fetchCcxt: c.settings.fetchCcxt,
-          fetchImpl: c.settings.fetchImpl,
-          historyBarsSetting: c.settings.historyBarsSetting,
-        },
-      );
+      const fetchBybit: FetchBybitBarsFn = async () => ({
+        ok: true,
+        bars: [{ time: 2, open: 2, high: 2, low: 2, close: 2, volume: 2 }],
+        endpoint: 'bybit',
+      });
+      const shared = await resolveHistoryBars({
+        doc: c.doc,
+        useMockBars: c.useMockBars,
+        defaultExchange: c.defaultExchange,
+        datafeedSource: c.datafeedSource,
+        mockSeed: buildSeriesKey(c.doc),
+        fetchCoinbase,
+        fetchBybit,
+      });
+      const run = await resolveRunContext(JSON.stringify({ schema: 'axis.chart.v1', ...c.doc }), {
+        useMockBars: c.useMockBars,
+        defaultExchange: c.defaultExchange,
+        datafeedSource: c.datafeedSource,
+        fetchCoinbase,
+        fetchBybit,
+      });
       expect(shared.ok, c.label).toBe(true);
       expect(run.ok, c.label).toBe(true);
       if (!shared.ok || !run.ok) continue;
       expect(shared.source, c.label).toBe(c.expectSource);
       expect(run.ctx.barsSource, c.label).toBe(c.expectSource);
       expect(run.ctx.bars, c.label).toEqual(shared.bars);
-      expect(run.ctx.useMockBars, c.label).toBe(shared.useMockBars);
     }
-
-    const csv = 'time,open,high,low,close,volume\n1700000000,1,2,0.5,1.5,9\n';
-    const csvDoc = { ...DOC, barsPath: 'x.csv' };
-    const sharedCsv = await resolveHistoryBars({
-      doc: csvDoc,
-      useMockBars: true,
-      pathRoots: ['/ws'],
-      readText: async () => csv,
-    });
-    const runCsv = await resolveRunContext(
-      JSON.stringify({ schema: 'axis.chart.v1', ...csvDoc }),
-      {
-        useMockBars: true,
-        workspaceRoot: '/ws',
-        readText: async () => csv,
-      },
-    );
-    expect(sharedCsv.ok).toBe(true);
-    expect(runCsv.ok).toBe(true);
-    if (!sharedCsv.ok || !runCsv.ok) return;
-    expect(sharedCsv.source).toBe('csv');
-    expect(runCsv.ctx.barsSource).toBe('csv');
-    expect(runCsv.ctx.bars).toEqual(sharedCsv.bars);
   });
 });

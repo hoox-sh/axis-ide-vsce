@@ -19,8 +19,9 @@
 /**
  * AXIS IDE — charting VS Code extension.
  * AXIS chart custom editor (*.axis.json) + run orchestration + one activity-bar
- * desk (`axis.desk`) + a status-bar symbol button. No live, mcp, plugins, or
- * the old studio set (watchlist, alerts, layers, scripts, workers).
+ * desk (`axis.desk`) + a status-bar symbol button + Copilot languageModelTools.
+ * No live, mcp, plugins, or the old studio set (watchlist, alerts, layers,
+ * scripts, workers).
  */
 
 import {
@@ -56,9 +57,10 @@ import {
   DeskSession,
   deskStatusText,
   deskStatusTooltip,
-  engineDeskLabel,
+  deskWiringLabel,
   fileBaseName,
   type DeskChartState,
+  type DeskEngineFacts,
 } from './host/desk';
 import { findChartUri, loadDeskChartState, refreshDeskSnapshot, type DeskTabInput } from './host/desk-load';
 import {
@@ -69,12 +71,16 @@ import {
   dataSourceLabel,
   formatDataPickSummary,
   isDataTimeframe,
+  venueIdForSource,
 } from './host/data-pick';
+import { DEFAULT_VENUE_EXCHANGE, legacyDatafeedSource, normalizeVenueExchange } from './host/venue-exchange';
+import { planDeskSelect, deskSelectArg } from './host/desk-select';
 import {
   OPEN_CHART_NO_PINE_MESSAGE,
   PINE_LANGUAGE_ID,
   isPineFilePath,
   openChartEditorOptions,
+  resolveOpenChartReveal,
   planSiblingChartOpen,
   siblingAxisJsonPath,
 } from './host/open-chart';
@@ -96,7 +102,6 @@ import {
 import { chooseEngine, type EngineMode } from './host/engine-choice';
 import { engineStatusView } from './host/engine-status';
 import { AXIS_ICON_MEDIA } from './host/icons';
-import { DEFAULT_DATAFEED_URL } from './host/history-client';
 import { logInfo, setLogSink } from './host/logger';
 import {
   ALLOW_PYODIDE_DEFAULT,
@@ -113,6 +118,11 @@ import { pathToFileURL } from 'node:url';
 import { registerAxisBarDebugger, type AxisBarDebugHandle } from './debug/register';
 import { lastBarDebugLaunch, launchFromRun, rememberBarDebugLaunch } from './debug/snapshot';
 import {
+  buildInspectTradePayload,
+  lastSelectedTrade,
+  rememberSelectedBar,
+} from './debug/selected-trade';
+import {
   DEFAULT_ENGINE_ENDPOINT,
   LOCAL_ENGINE_DEFAULT_COMMAND,
   LOCAL_ENGINE_HOST,
@@ -120,12 +130,17 @@ import {
   LOCAL_ENGINE_VENV_DIR,
   LocalEngine,
   RunOrchestrator,
+  chartFullFromRunResult,
   checkEngineEndpoint,
   createPyodideCalculator,
+  diffEngineResults,
+  listLastChartFulls,
   ensureStandalonePython,
   installPynescriptRuntime,
   loadPyodideRuntime,
   notifyChart,
+  pickComparePair,
+  pickPaintResult,
   postEngineRun,
   provisionLocalEngine,
   resolveLocalEnginePackage,
@@ -133,13 +148,18 @@ import {
   resolveRunContext,
   resolveRuntimeTarget,
   scrubSecrets,
+  summarizeCompareReport,
   venvConsoleScript,
+  withDivergence,
+  withLookahead,
+  type EngineRunResult,
   type ProvisionCommandResult,
   type ProvisionResult,
   type PyodideCalculator,
   type RunDeps,
   type RunMode,
 } from './run';
+import { scanPineLookahead } from './host/lookahead';
 import { Profiler } from './run/profiler';
 
 import {
@@ -158,11 +178,14 @@ import {
   type StartCardId,
   type StartStepState,
 } from './host/start-run';
+import { registerAxisLanguageModelTools } from './lm/register';
+import type { AxisSettingsSnapshot } from './host/lm-tools';
 
 export const COMMANDS = {
   openChart: 'axis.openChart',
   runScript: 'axis.runScript',
   runScriptSilent: 'axis.runScriptSilent',
+  compareEngines: 'axis.compareEngines',
   setProKey: 'axis.secrets.setProKey',
   setWorkerKey: 'axis.secrets.setWorkerKey',
   clearSecrets: 'axis.secrets.clear',
@@ -172,6 +195,7 @@ export const COMMANDS = {
   debugStart: 'axis.debug.start',
   debugStepBar: 'axis.debug.stepBar',
   debugToggleBarBreakpoint: 'axis.debug.toggleBarBreakpoint',
+  inspectTrade: 'axis.inspectTrade',
   openWalkthroughFixture: 'axis.openWalkthroughFixture',
   engineStart: 'axis.engine.start',
   engineStop: 'axis.engine.stop',
@@ -180,6 +204,7 @@ export const COMMANDS = {
   engineMenu: 'axis.engine.menu',
   profilerShow: 'axis.profiler.show',
   profilerToggle: 'axis.profiler.toggle',
+  deskSelect: 'axis.desk.select',
 } as const;
 
 const PYNE_EXT_ID = 'hoox-sh.pyne';
@@ -245,8 +270,10 @@ function readEngineSettings(): {
   pyodideWheelUrl?: string;
   historyBarsSetting?: number;
   useMockBars: boolean;
-  datafeedUrl: string;
-  datafeedSource: 'sidecar' | 'venue';
+  /** Legacy `axis.datafeed.source`. A leftover saved value is ignored. */
+  datafeedSource: string;
+  /** `axis.datafeed.exchange`. Empty in settings means bybit. */
+  datafeedExchange: string;
   engineMode: EngineMode;
   localCommand: string;
   localArgs: string[];
@@ -261,8 +288,8 @@ function readEngineSettings(): {
   let pyodideWheelUrl: string | undefined;
   let historyBarsSetting: number | undefined;
   let useMockBars = true;
-  let datafeedUrl = DEFAULT_DATAFEED_URL;
-  let datafeedSource: 'sidecar' | 'venue' = 'sidecar';
+  let datafeedSource = '';
+  let datafeedExchange = DEFAULT_VENUE_EXCHANGE;
   let engineMode: EngineMode = 'server';
   let localCommand = LOCAL_ENGINE_DEFAULT_COMMAND;
   let localArgs: string[] = [];
@@ -308,10 +335,9 @@ function readEngineSettings(): {
   }
   try {
     const dfCfg = workspace.getConfiguration('axis.datafeed');
-    const url = dfCfg.get<string>('url');
-    if (typeof url === 'string' && url.trim()) datafeedUrl = url.trim();
-    const src = dfCfg.get<string>('source');
-    if (src === 'sidecar' || src === 'venue') datafeedSource = src;
+    datafeedSource = legacyDatafeedSource(dfCfg.get('source'));
+    const ex = dfCfg.get<string>('exchange');
+    datafeedExchange = normalizeVenueExchange(ex, DEFAULT_VENUE_EXCHANGE);
   } catch {
     // keep defaults
   }
@@ -322,8 +348,8 @@ function readEngineSettings(): {
     pyodideWheelUrl,
     historyBarsSetting,
     useMockBars,
-    datafeedUrl,
     datafeedSource,
+    datafeedExchange,
     engineMode,
     localCommand,
     localArgs,
@@ -403,12 +429,39 @@ function currentScriptName(): string {
   return deskScriptName;
 }
 
-function currentEngineLabel(): string {
+/**
+ * Wiring facts for the desk flowchart. `edgeCurrent` stays false: `src/run`
+ * and settings name `pynescript.online` as the hosted server, and pyne-worker
+ * is not an `EngineMode`. No endpoint check here may invent that signal.
+ */
+async function readDeskEngineFacts(): Promise<DeskEngineFacts> {
+  const settings = readEngineSettings();
+  let resolved: DeskEngineFacts['resolvedEngine'] = 'server';
   try {
-    return engineDeskLabel(selectedEngineId(readEngineSettings()));
+    resolved = selectedEngineId(settings);
   } catch {
-    return 'Server';
+    resolved = 'server';
   }
+  let proKeyPresent = false;
+  try {
+    proKeyPresent = (await secrets?.hasProKey()) === true;
+  } catch {
+    proKeyPresent = false;
+  }
+  let localProvisioned = false;
+  try {
+    localProvisioned = localEngineProvisioned();
+  } catch {
+    localProvisioned = false;
+  }
+  return {
+    resolvedEngine: resolved,
+    modeAuto: settings.engineMode === 'auto',
+    localProvisioned,
+    allowPyodide: settings.allowPyodide === true,
+    proKeyPresent,
+    edgeCurrent: false,
+  };
 }
 
 function toDeskTab(tab: { input: unknown }): DeskTabInput<Uri> {
@@ -455,30 +508,71 @@ async function readUriText(uri: Uri): Promise<string | undefined> {
   }
 }
 
-async function loadDeskChart(scriptName: string): Promise<DeskChartState> {
-  const engineLabel = currentEngineLabel();
+async function loadDeskChart(
+  scriptName: string,
+  facts: DeskEngineFacts,
+): Promise<DeskChartState> {
   const settings = readEngineSettings();
   return loadDeskChartState({
     scriptName,
-    engineLabel,
+    engineLabel: deskWiringLabel(facts),
+    engineFacts: facts,
     useMockBars: settings.useMockBars,
     datafeedSource: settings.datafeedSource,
+    datafeedExchange: settings.datafeedExchange,
     uri: findOpenChartUri(),
     readText: (uri) => readUriText(uri),
     parse: (text) => parseChartDocument(text),
   });
 }
 
+/**
+ * Flowchart choice. Unknown args do nothing. Writes use the same
+ * workspace-or-global target as Pick Data, then the desk repaints.
+ */
+async function deskSelectCommand(choice: unknown): Promise<void> {
+  if (deactivated) return;
+  const settings = readEngineSettings();
+  let resolved: 'server' | 'local' | 'pyodide' = 'server';
+  try {
+    resolved = selectedEngineId(settings);
+  } catch {
+    resolved = 'server';
+  }
+  let provisioned = false;
+  try {
+    provisioned = localEngineProvisioned();
+  } catch {
+    provisioned = false;
+  }
+  const plan = planDeskSelect(deskSelectArg(choice), {
+    localProvisioned: provisioned,
+    allowPyodide: settings.allowPyodide === true,
+    resolvedEngine: resolved,
+  });
+  if (plan.writes.length === 0 && !plan.command) return;
+  const target = workspace.workspaceFolders?.length
+    ? ConfigurationTarget.Workspace
+    : ConfigurationTarget.Global;
+  for (const write of plan.writes) {
+    await workspace.getConfiguration(write.section).update(write.key, write.value, target);
+  }
+  if (plan.command) await commands.executeCommand(plan.command);
+  void refreshDesk();
+}
+
 /** Pull the open chart, script, and engine into the side panel and status button. */
 async function refreshDesk(): Promise<void> {
+  const facts = await readDeskEngineFacts();
   await refreshDeskSnapshot({
     getSession: () => desk,
     deactivated: () => deactivated,
     bump: () => ++deskRefresh,
     current: () => deskRefresh,
     scriptName: currentScriptName,
-    load: loadDeskChart,
-    engineLabel: currentEngineLabel,
+    load: (scriptName) => loadDeskChart(scriptName, facts),
+    engineLabel: () => deskWiringLabel(facts),
+    engineFacts: () => facts,
   });
 }
 
@@ -950,7 +1044,7 @@ async function runScriptCore(opts: {
     const pinePath = doc.uri.scheme === 'file' ? doc.uri.fsPath : '';
     if (pinePath) {
       try {
-        await ensureSiblingChartBeside(pinePath, doc, true);
+        await ensureSiblingChart(pinePath, doc, true);
       } catch {
         // run still proceeds
       }
@@ -994,9 +1088,8 @@ async function runScriptCore(opts: {
       activeEngineId: undefined,
       endpoint,
       useMockBars: settings.useMockBars,
-      datafeedUrl: settings.datafeedUrl,
       datafeedSource: settings.datafeedSource,
-      allowRemote: settings.allowRemote,
+      defaultExchange: settings.datafeedExchange,
       signal,
       chartDir: pinePath ? joinPath(pinePath, '..') : undefined,
       workspaceRoot: workspace.workspaceFolders?.[0]?.uri.fsPath,
@@ -1166,6 +1259,323 @@ async function runScriptCore(opts: {
   }
 }
 
+/** Trust-the-trade: seek last/selected trade bar and return a scrubbed inspect payload. */
+async function inspectTradeCommand(barIndexArg?: unknown): Promise<Record<string, unknown>> {
+  const lasts = listLastChartFulls();
+  const latest = lasts.length > 0 ? lasts[lasts.length - 1] : undefined;
+  const strategy = latest?.payload.strategy;
+  const lookahead = latest?.payload.lookahead;
+  const adapterRaw = workspace.getConfiguration('axis.debug').get<string>('adapter', 'inline');
+  const adapter = adapterRaw === 'executable' ? 'executable' : 'inline';
+
+  if (typeof barIndexArg === 'number' && Number.isFinite(barIndexArg)) {
+    rememberSelectedBar(Math.trunc(barIndexArg), { strategy });
+    await barDebug?.seekToBar(Math.trunc(barIndexArg));
+  } else {
+    const last = lastSelectedTrade();
+    if (!last) {
+      void window.showInformationMessage(
+        'AXIS: Click a strategy trade first (or pass a bar index). Run a strategy, then click a row.',
+      );
+      return buildInspectTradePayload({ adapter, strategy, lookahead });
+    }
+    await barDebug?.seekToBar(last.barIndex);
+  }
+
+  const payload = buildInspectTradePayload({ adapter, strategy, lookahead });
+  if (payload.available && typeof payload.barIndex === 'number') {
+    void window.showInformationMessage(
+      `AXIS: Inspecting bar ${payload.barIndex}${payload.trade?.kind ? ` (${payload.trade.kind})` : ''}. Check Variables for Bar/Series.`,
+    );
+  }
+  return payload;
+}
+
+async function compareEnginesCommand(showErrors = true): Promise<Record<string, unknown>> {
+  return compareEnginesCore({ showErrors });
+}
+
+/**
+ * Same script + same bars on two engines; paint primary (or secondary) + divergence markers.
+ * Returns a scrubbed summary suitable for Copilot tools.
+ */
+async function compareEnginesCore(opts: {
+  showErrors: boolean;
+  token?: CancellationToken;
+}): Promise<Record<string, unknown>> {
+  const { showErrors } = opts;
+  if (deactivated) {
+    return { ok: false, error: 'AXIS IDE deactivated' };
+  }
+  if (!pyneLanguageInstalled()) {
+    const err =
+      'AXIS: PYNE Language Support (hoox-sh.pyne) is not installed. Hover/diagnostics will be dead until you install it.';
+    if (showErrors) warnIfPyneBelowRecommended();
+    return { ok: false, error: err };
+  }
+  let myGen = 0;
+  let markedRunning = false;
+  try {
+    const doc = window.activeTextEditor?.document;
+    if (
+      !doc ||
+      (doc.languageId !== PINE_LANGUAGE_ID &&
+        !(doc.uri.scheme === 'file' && isPineFilePath(doc.uri.fsPath)))
+    ) {
+      if (showErrors) void window.showErrorMessage(RUN_NO_PINE_MESSAGE);
+      return { ok: false, error: RUN_NO_PINE_MESSAGE };
+    }
+    if (!secrets || !orchestrator || !runOutput) {
+      const err = 'AXIS: Compare Engines is not ready (activate incomplete).';
+      if (showErrors) void window.showErrorMessage(err);
+      return { ok: false, error: err };
+    }
+    const secretStore = secrets;
+    const runOrch = orchestrator;
+    const output = runOutput;
+
+    const settings = readEngineSettings();
+    const localCmd =
+      String(settings.localCommand ?? '').trim() || LOCAL_ENGINE_DEFAULT_COMMAND;
+    const pair = pickComparePair({
+      allowPyodide: settings.allowPyodide === true,
+      localReady:
+        localEngineProvisioned() || localCmd !== LOCAL_ENGINE_DEFAULT_COMMAND,
+    });
+    if (!pair.ok) {
+      const err = scrubSecrets(pair.error);
+      output.appendLine(err);
+      if (showErrors) void window.showErrorMessage(err);
+      return { ok: false, error: err };
+    }
+
+    const script = doc.getText();
+    const pinePath = doc.uri.scheme === 'file' ? doc.uri.fsPath : '';
+    if (pinePath) {
+      try {
+        await ensureSiblingChart(pinePath, doc, true);
+      } catch {
+        // compare still proceeds
+      }
+    }
+    const chartJson = pinePath ? await readSiblingChartJson(pinePath) : null;
+    if (deactivated) return { ok: false, reason: 'aborted', error: 'aborted' };
+
+    const endpointCheck = checkEngineEndpoint(settings.endpoint, {
+      allowRemote: settings.allowRemote,
+    });
+    if (!endpointCheck.ok) {
+      const err = scrubSecrets(endpointCheck.error);
+      output.appendLine(err);
+      if (showErrors) void window.showErrorMessage(err);
+      return { ok: false, error: err };
+    }
+    const endpoint = endpointCheck.endpoint;
+
+    const signal = beginCommandAbort();
+    myGen = ++runGeneration;
+    markedRunning = true;
+    setRunRunning(true);
+    publishRunChrome('running', myGen);
+    const token = opts.token;
+    if (token) {
+      if (token.isCancellationRequested) {
+        try {
+          commandAbort?.abort();
+        } catch {}
+        publishRunChrome('stopped', myGen);
+        return { ok: false, reason: 'aborted', error: 'aborted' };
+      }
+      token.onCancellationRequested(() => {
+        try {
+          commandAbort?.abort();
+        } catch {}
+      });
+    }
+
+    const resolved = await resolveRunContext(chartJson, {
+      historyBarsSetting: settings.historyBarsSetting,
+      engineId: pair.primary,
+      activeEngineId: undefined,
+      endpoint,
+      useMockBars: settings.useMockBars,
+      datafeedSource: settings.datafeedSource,
+      defaultExchange: settings.datafeedExchange,
+      signal,
+      chartDir: pinePath ? joinPath(pinePath, '..') : undefined,
+      workspaceRoot: workspace.workspaceFolders?.[0]?.uri.fsPath,
+    });
+    if (deactivated) return { ok: false, reason: 'aborted', error: 'aborted' };
+    if (!resolved.ok) {
+      if (resolved.reason === 'aborted') {
+        publishRunChrome('stopped', myGen);
+        return { ok: false, reason: 'aborted', error: 'aborted' };
+      }
+      const err = scrubSecrets(resolved.error);
+      output.appendLine(err);
+      if (showErrors) void window.showErrorMessage(err);
+      publishRunChrome('error', myGen);
+      return { ok: false, error: err };
+    }
+    const ctx = resolved.ctx;
+    const runMode: RunMode = ctx.mode || 'auto';
+    const inputs = ctx.inputs;
+
+    output.appendLine(
+      scrubSecrets(
+        `compare start engines=${pair.primary}+${pair.secondary} series=${ctx.seriesKey} bars=${ctx.bars.length}`,
+      ),
+    );
+
+    let sidecarEndpoint: string | undefined;
+    if (pair.secondary === 'local' || pair.primary === 'local') {
+      const started = await startLocalEngine();
+      if (!started.ok) {
+        const err = scrubSecrets(started.error);
+        output.appendLine(err);
+        if (showErrors) {
+          void window.showErrorMessage(err, 'Install Local Engine').then((choice) => {
+            if (choice) void commands.executeCommand(COMMANDS.engineSetup);
+          });
+        }
+        publishRunChrome('error', myGen);
+        return { ok: false, error: err };
+      }
+      sidecarEndpoint = started.endpoint;
+    }
+    if (signal.aborted) {
+      publishRunChrome('stopped', myGen);
+      return { ok: false, reason: 'aborted', error: 'aborted' };
+    }
+
+    const runOne = async (engineId: typeof pair.primary): Promise<EngineRunResult> => {
+      if (engineId === 'pyodide') {
+        if (!settings.allowPyodide || !pyodideCalc) {
+          return {
+            status: 'error',
+            plots: [],
+            series: {},
+            events: [],
+            error: 'AXIS Pyodide calculator is off or not ready.',
+            diagnostics: [],
+            meta: { transport: 'rest' },
+          };
+        }
+        return pyodideCalc.run(true, {
+          script,
+          bars: ctx.bars,
+          mode: runMode,
+          signal,
+          inputs,
+        });
+      }
+      if (engineId === 'local') {
+        if (!sidecarEndpoint) {
+          return {
+            status: 'error',
+            plots: [],
+            series: {},
+            events: [],
+            error: 'AXIS local engine is not ready.',
+            diagnostics: [],
+            meta: { transport: 'rest' },
+          };
+        }
+        return postEngineRun({
+          endpoint: sidecarEndpoint,
+          script,
+          bars: ctx.bars,
+          mode: runMode,
+          symbol: ctx.doc.symbol,
+          inputs,
+          timeframe: ctx.timeframe,
+          fromBar: ctx.fromBar,
+          toBar: ctx.toBar,
+          allowRemote: false,
+          signal,
+          timeoutMs: 120_000,
+        });
+      }
+      const rawPro = await secretStore.getProKey();
+      const rawWorker = await secretStore.getWorkerKey();
+      const workerKey = typeof rawWorker === 'string' ? rawWorker.trim() : '';
+      const proKey = typeof rawPro === 'string' ? rawPro.trim() : '';
+      const envKey = process.env.AXIS_WORKER_KEY || process.env.AXIS_PRO_KEY;
+      const apiKey = workerKey || proKey || (typeof envKey === 'string' ? envKey : undefined);
+      return postEngineRun({
+        endpoint,
+        script,
+        bars: ctx.bars,
+        mode: runMode,
+        symbol: ctx.doc.symbol,
+        apiKey: typeof apiKey === 'string' && apiKey.trim() ? apiKey.trim() : undefined,
+        allowRemote: settings.allowRemote,
+        signal,
+        inputs,
+        timeframe: ctx.timeframe,
+        fromBar: ctx.fromBar,
+        toBar: ctx.toBar,
+      });
+    };
+
+    const [resultA, resultB] = await Promise.all([
+      runOne(pair.primary),
+      runOne(pair.secondary),
+    ]);
+    if (deactivated || signal.aborted) {
+      publishRunChrome('stopped', myGen);
+      return { ok: false, reason: 'aborted', error: 'aborted' };
+    }
+
+    const report = diffEngineResults(pair.primary, resultA, pair.secondary, resultB, {
+      bars: ctx.bars,
+      times: resultA.times ?? resultB.times,
+    });
+    const painted = pickPaintResult(resultA, resultB);
+    const nextSeq = runOrch.advanceSeq(ctx.seq);
+    const full = withDivergence(
+      withLookahead(
+        chartFullFromRunResult(painted.result, ctx.bars, nextSeq),
+        scanPineLookahead(script),
+      ),
+      report,
+    );
+    notifyChart({ type: 'chart.full', payload: full, seriesKey: ctx.seriesKey });
+
+    const summary = summarizeCompareReport(report);
+    summary.paintFrom = painted.from;
+    summary.seq = nextSeq;
+    summary.seriesKey = scrubSecrets(ctx.seriesKey);
+    summary.barsSource = ctx.barsSource;
+
+    output.appendLine(
+      scrubSecrets(
+        `compare ok engines=${pair.primary}+${pair.secondary} divergences=${report.divergenceCount} seq=${nextSeq}`,
+      ),
+    );
+    if (showErrors) {
+      const msg =
+        report.divergenceCount === 0
+          ? `AXIS compare: ${pair.primary} vs ${pair.secondary} — no divergences (${ctx.bars.length} bars).`
+          : `AXIS compare: ${pair.primary} vs ${pair.secondary} — ${report.divergenceCount} divergence(s) marked on chart.`;
+      void window.showInformationMessage(msg);
+    }
+    publishRunChrome('ok', myGen);
+    return summary;
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    const err = scrubSecrets(`AXIS: Compare Engines failed: ${message}`);
+    runOutput?.appendLine(err);
+    if (showErrors) void window.showErrorMessage(err);
+    if (markedRunning) publishRunChrome('error', myGen);
+    return { ok: false, error: err };
+  } finally {
+    if (markedRunning && (deactivated || runGeneration === myGen)) {
+      setRunRunning(false);
+    }
+  }
+}
+
 async function openWalkthroughFixture(extensionPath: string): Promise<void> {
   const pine = Uri.file(joinPath(extensionPath, 'fixtures', 'orb.pine'));
   const chart = Uri.file(joinPath(extensionPath, 'fixtures', 'orb.axis.json'));
@@ -1224,6 +1634,7 @@ async function promptAndSetProKey(): Promise<string | undefined> {
     void window.showInformationMessage(
       cleared ? 'AXIS Pro key cleared (SecretStorage).' : 'AXIS Pro key saved (SecretStorage).',
     );
+    void refreshDesk();
     return cleared ? 'cleared' : 'ok';
   } catch {
     void window.showErrorMessage(SECRET_STORE_ERROR);
@@ -1273,6 +1684,7 @@ async function promptAndClearSecrets(): Promise<string | undefined> {
   try {
     await secrets.clearWorkerAndProKeys();
     void window.showInformationMessage('AXIS Worker and Pro secrets cleared.');
+    void refreshDesk();
     return 'cleared';
   } catch {
     void window.showErrorMessage(SECRET_STORE_ERROR);
@@ -1280,7 +1692,8 @@ async function promptAndClearSecrets(): Promise<string | undefined> {
   }
 }
 
-async function revealChartBeside(uri: Uri, preserveFocus: boolean): Promise<void> {
+/** Open/reveal a chart in the active group — never Beside (no default split). */
+async function revealChart(uri: Uri, preserveFocus: boolean): Promise<void> {
   const opts = openChartEditorOptions(preserveFocus);
   try {
     await commands.executeCommand('vscode.openWith', uri, CHART_VIEW_TYPE, opts);
@@ -1289,13 +1702,13 @@ async function revealChartBeside(uri: Uri, preserveFocus: boolean): Promise<void
     // fall through
   }
   await commands.executeCommand('vscode.open', uri, {
-    viewColumn: ViewColumn.Beside,
+    viewColumn: ViewColumn.Active,
     preview: opts.preview,
     preserveFocus: opts.preserveFocus,
   });
 }
 
-async function ensureSiblingChartBeside(
+async function ensureSiblingChart(
   pinePath: string,
   doc: TextDocument,
   preserveFocus: boolean,
@@ -1310,7 +1723,17 @@ async function ensureSiblingChartBeside(
     siblingExists: true,
   });
   if (!probe.ok) return;
-  const siblingUri = Uri.file(probe.siblingPath);
+  const openFs = findOpenChartUri()?.fsPath;
+  const reveal = resolveOpenChartReveal({
+    siblingPath: probe.siblingPath,
+    openChartFsPath: openFs,
+  });
+  const siblingUri = Uri.file(reveal.path);
+  if (reveal.reuseExisting) {
+    if (deactivated) return;
+    await revealChart(siblingUri, preserveFocus);
+    return;
+  }
   let exists = false;
   try {
     await workspace.fs.stat(siblingUri);
@@ -1326,18 +1749,20 @@ async function ensureSiblingChartBeside(
   } catch {
     historyBarsSetting = undefined;
   }
+  const exchange = readEngineSettings().datafeedExchange;
   const plan = planSiblingChartOpen({
     pinePath,
     pineFileName,
     siblingExists: exists,
     historyBarsSetting,
+    exchange,
   });
   if (!plan.ok) return;
   if (plan.writeBytes) {
     await workspace.fs.writeFile(siblingUri, plan.writeBytes);
   }
   if (deactivated) return;
-  await revealChartBeside(siblingUri, preserveFocus);
+  await revealChart(siblingUri, preserveFocus);
 }
 
 async function openChartCommand(): Promise<string | undefined> {
@@ -1353,7 +1778,7 @@ async function openChartCommand(): Promise<string | undefined> {
       return OPEN_CHART_NO_PINE_MESSAGE;
     }
 
-    await ensureSiblingChartBeside(fsPath, doc, false);
+    await ensureSiblingChart(fsPath, doc, false);
     const sibling = siblingAxisJsonPath(fsPath);
     void refreshDesk();
     return sibling ? Uri.file(sibling).toString() : undefined;
@@ -1383,7 +1808,7 @@ async function pickDataCommand(): Promise<string | undefined> {
 
     let chartPath = fsPath;
     if (pineOk) {
-      await ensureSiblingChartBeside(fsPath, doc, true);
+      await ensureSiblingChart(fsPath, doc, true);
       const sibling = siblingAxisJsonPath(fsPath);
       if (!sibling) {
         void window.showErrorMessage(OPEN_CHART_NO_PINE_MESSAGE);
@@ -1428,10 +1853,7 @@ async function pickDataCommand(): Promise<string | undefined> {
     const settings = readEngineSettings();
     const workspaceRoot = workspace.workspaceFolders?.[0]?.uri.fsPath;
     const barsMode = await window.showQuickPick(
-      dataSourceChoices({
-        datafeedUrl: settings.datafeedUrl,
-        barsPath: chartDoc.barsPath,
-      }),
+      dataSourceChoices({ barsPath: chartDoc.barsPath }),
       {
         title: DATA_PICK_COPY.sourceTitle,
         placeHolder: DATA_PICK_COPY.sourcePlaceholder,
@@ -1441,6 +1863,8 @@ async function pickDataCommand(): Promise<string | undefined> {
     if (deactivated || !barsMode) return 'cancelled';
 
     let barsPath = '';
+    const venuePick = venueIdForSource(barsMode.id);
+    let pickedExchange = venuePick ?? settings.datafeedExchange;
     if (barsMode.id === 'csv') {
       const found = await workspace.findFiles(
         '**/*.csv',
@@ -1486,7 +1910,7 @@ async function pickDataCommand(): Promise<string | undefined> {
     const nextDoc = applyDataPickToDoc(chartDoc, {
       symbol,
       interval: tf,
-      exchange: chartDoc.exchange || 'binance',
+      exchange: pickedExchange,
       barsPath,
     });
     const chartUri = Uri.file(chartPath);
@@ -1496,12 +1920,14 @@ async function pickDataCommand(): Promise<string | undefined> {
     );
     applyChartDocumentQuiet(chartUri, nextDoc);
 
-    const useMock = barsMode.id === 'mock';
-    if (barsMode.id !== 'csv') {
-      const target = workspace.workspaceFolders?.length
-        ? ConfigurationTarget.Workspace
-        : ConfigurationTarget.Global;
-      await workspace.getConfiguration('axis.chart').update('useMockBars', useMock, target);
+    const target = workspace.workspaceFolders?.length
+      ? ConfigurationTarget.Workspace
+      : ConfigurationTarget.Global;
+    if (barsMode.id === 'mock') {
+      await workspace.getConfiguration('axis.chart').update('useMockBars', true, target);
+    } else if (venuePick) {
+      await workspace.getConfiguration('axis.chart').update('useMockBars', false, target);
+      await workspace.getConfiguration('axis.datafeed').update('exchange', venuePick, target);
     }
 
     const sourceLabel = dataSourceLabel(barsMode.id, nextDoc.barsPath);
@@ -1651,6 +2077,9 @@ export function activate(context: ExtensionContext): void {
         barDebug?.toggleBarBreakpoint(barIndex);
       },
       onSelectTrade: (barIndex) => {
+        const lasts = listLastChartFulls();
+        const latest = lasts.length > 0 ? lasts[lasts.length - 1] : undefined;
+        rememberSelectedBar(barIndex, { strategy: latest?.payload.strategy });
         void barDebug?.seekToBar(barIndex);
       },
       profiler,
@@ -1663,12 +2092,16 @@ export function activate(context: ExtensionContext): void {
     commands.registerCommand(COMMANDS.openChart, () => openChartCommand()),
     commands.registerCommand(COMMANDS.runScript, () => runScriptCommand(true)),
     commands.registerCommand(COMMANDS.runScriptSilent, () => runScriptCommand(false)),
+    commands.registerCommand(COMMANDS.compareEngines, () => compareEnginesCommand(true)),
     commands.registerCommand(COMMANDS.setProKey, () => promptAndSetProKey()),
     commands.registerCommand(COMMANDS.setWorkerKey, () => promptAndSetWorkerKey()),
     commands.registerCommand(COMMANDS.clearSecrets, () => promptAndClearSecrets()),
     commands.registerCommand(COMMANDS.stopRun, () => stopRunCommand()),
     commands.registerCommand(COMMANDS.showRunOutput, () => showRunOutputCommand()),
     commands.registerCommand(COMMANDS.pickData, () => pickDataCommand()),
+    commands.registerCommand(COMMANDS.inspectTrade, (barIndex?: unknown) =>
+      inspectTradeCommand(barIndex),
+    ),
     commands.registerCommand(COMMANDS.debugStart, () => {
       const doc = window.activeTextEditor?.document;
       const pinePath =
@@ -1705,6 +2138,7 @@ export function activate(context: ExtensionContext): void {
     commands.registerCommand(COMMANDS.engineMenu, () => engineMenuCommand()),
     commands.registerCommand(COMMANDS.profilerShow, () => void profilerShowCommand()),
     commands.registerCommand(COMMANDS.profilerToggle, () => void profilerToggleCommand()),
+    commands.registerCommand(COMMANDS.deskSelect, (choice?: unknown) => deskSelectCommand(choice)),
   );
 
   // AXIS IDE statusbar item (HOOX logo) with a click popup.
@@ -1761,6 +2195,53 @@ export function activate(context: ExtensionContext): void {
   ) {
     startPanel.reveal();
   }
+
+  registerAxisLanguageModelTools(context, {
+    readSettings: (): AxisSettingsSnapshot => {
+      const s = readEngineSettings();
+      return {
+        engineMode: s.engineMode,
+        engineEndpoint: s.endpoint,
+        allowRemoteEndpoint: s.allowRemote,
+        allowPyodide: s.allowPyodide,
+        localCommand: s.localCommand,
+        localPython: s.localPython,
+        localPackage: s.localPackage,
+        localAllowDownload: s.localAllowDownload,
+        useMockBars: s.useMockBars,
+        historyBars: s.historyBarsSetting,
+        datafeedSource: s.datafeedSource,
+        datafeedExchange: s.datafeedExchange,
+        statusbarEnabled:
+          workspace.getConfiguration('axis').get<boolean>('statusbar.enabled', true) === true,
+        profilerEnabled: readProfilerEnabled(),
+      };
+    },
+    secretsPresence: async () => {
+      const store = secrets;
+      if (!store) return { pro: 'missing' as const, worker: 'missing' as const };
+      return {
+        pro: (await store.hasProKey()) ? ('set' as const) : ('missing' as const),
+        worker: (await store.hasWorkerKey()) ? ('set' as const) : ('missing' as const),
+      };
+    },
+    engineStatus: async () => {
+      const settings = readEngineSettings();
+      const status = localEngine?.status() ?? { state: 'stopped' as const };
+      const view = engineStatusView(status, settings.engineMode);
+      return {
+        mode: settings.engineMode,
+        selected: selectedEngineId(settings),
+        local: status,
+        statusBar: view.show
+          ? { text: view.text, tooltip: scrubSecrets(view.tooltip) }
+          : null,
+      };
+    },
+    runScript: async ({ focus, token }) =>
+      runScriptCore({ mode: 'auto', focus, showErrors: focus, token }),
+    compareEngines: async ({ token }) => compareEnginesCore({ showErrors: false, token }),
+  });
 
   warnIfPyneBelowRecommended();
   const ver = String(context.extension.packageJSON?.version ?? '');

@@ -16,6 +16,8 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import { buildChartWebviewHtml } from './chart-html';
 import { handleChartWebviewMessage } from './chart-messages';
@@ -27,6 +29,14 @@ import {
 } from '../protocol';
 
 const CSP_SOURCE = 'https://csp.example.vscode-webview.test';
+const CHART_MAIN_TS = readFileSync(
+  join(import.meta.dir, '../../webview/chart/src/main.ts'),
+  'utf8',
+);
+const CHART_STYLE_CSS = readFileSync(
+  join(import.meta.dir, '../../webview/chart/src/style.css'),
+  'utf8',
+);
 
 function buildHtml(): string {
   return buildChartWebviewHtml({
@@ -50,6 +60,8 @@ const ACTION_BAR_BUTTON_IDS = [
   'chart-debug-step',
   'chart-toggle-inputs',
   'chart-toggle-strategy',
+  'chart-toggle-volume-pane',
+  'chart-toggle-oscillator-pane',
   'chart-inputs-apply',
   'chart-strategy-csv',
 ] as const;
@@ -66,6 +78,8 @@ const CHROME_ATTRIBUTES = [
   'debug-step',
   'inputs',
   'strategy',
+  'pane-volume',
+  'pane-oscillator',
 ] as const;
 
 /** Every data-tool attribute value present in the toolbar markup — each must be handled in main.ts. */
@@ -113,6 +127,15 @@ describe('chart action bar — no orphaned attributes', () => {
         `unhandled data-chrome="${action}"`,
       ).toBe(true);
     }
+    for (const action of CHROME_ATTRIBUTES) {
+      expect(
+        CHART_MAIN_TS.includes(`action === '${action}'`),
+        `main.ts missing action === '${action}'`,
+      ).toBe(true);
+    }
+    expect(CHART_MAIN_TS).toContain("getAttribute('data-tool')");
+    expect(CHART_MAIN_TS).toContain('chart-inputs-apply');
+    expect(CHART_MAIN_TS).toContain('chart-strategy-csv');
   });
 
   test('every data-tool attribute has a corresponding handler in main.ts', () => {
@@ -127,6 +150,18 @@ describe('chart action bar — no orphaned attributes', () => {
         `unhandled data-tool="${tool}"`,
       ).toBe(true);
     }
+  });
+
+  test('HUD chips hide via CSS when [hidden] (plot-count blank oval regression)', () => {
+    const html = buildHtml();
+    expect(html).toContain('id="chart-plot-count"');
+    expect(html).toContain('id="chart-window-chip"');
+    expect(html).toContain('id="chart-alerts-chip"');
+    expect(html).toMatch(/id="chart-plot-count"[^>]*class="chart-plugins__chip"[^>]*hidden/);
+    expect(CHART_STYLE_CSS).toContain('.chart-plugins__chip[hidden]');
+    expect(CHART_STYLE_CSS).toMatch(/\.chart-plugins__chip\[hidden\]\s*\{\s*display:\s*none/);
+    expect(CHART_MAIN_TS).toContain('data-plot-count');
+    expect(CHART_MAIN_TS).toContain("el.textContent = String(n)");
   });
 });
 

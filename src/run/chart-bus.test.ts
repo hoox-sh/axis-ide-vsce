@@ -19,6 +19,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import {
   getLastChartFull,
+  listLastChartFulls,
   notifyChart,
   resetChartBusForTests,
   subscribeChartNotify,
@@ -111,6 +112,9 @@ describe('chart-bus', () => {
     expect(getLastChartFull('x|y|Z|5m')?.payload.seq).toBe(4);
     expect(getLastChartFull('missing')).toBeUndefined();
     expect(getLastChartFull('')).toBeUndefined();
+    const listed = listLastChartFulls();
+    expect(listed).toHaveLength(2);
+    expect(listed.map((e) => e.seriesKey).sort()).toEqual(['a|b|C|1m', 'x|y|Z|5m']);
   });
 
   test('fans out chart.delta without retaining for replay', () => {

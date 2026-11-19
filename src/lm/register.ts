@@ -1,0 +1,552 @@
+// Copyright (C) 2026 jango_blockchained
+//
+// This file is part of AXIS IDE (hoox-sh.axis-ide).
+//
+// AXIS IDE is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, version 3 of the License only.
+//
+// AXIS IDE is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with AXIS IDE.  If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
+/**
+ * Register Copilot `languageModelTools` for the current AXIS feature surface.
+ * Pure policy/scrub helpers live in `src/host/lm-tools.ts`.
+ */
+
+import { readFile } from 'node:fs/promises';
+import { join as joinPath } from 'node:path';
+import {
+  ConfigurationTarget,
+  LanguageModelTextPart,
+  LanguageModelToolResult,
+  MarkdownString,
+  Uri,
+  commands,
+  lm,
+  window,
+  workspace,
+  type CancellationToken,
+  type ExtensionContext,
+  type LanguageModelTool,
+  type LanguageModelToolInvocationOptions,
+  type LanguageModelToolInvocationPrepareOptions,
+  type PreparedToolInvocation,
+} from 'vscode';
+
+import {
+  applyDataPickToDoc,
+  isDataTimeframe,
+  formatDataPickSummary,
+  dataSourceLabel,
+} from '../host/data-pick';
+import {
+  AGENT_KNOWLEDGE_REL_PATH,
+  LM_COMMAND,
+  LM_TOOL_NAMES,
+  excerptAgentKnowledge,
+  formatSecretsPresence,
+  lmToolJsonResult,
+  normalizePickDataSource,
+  pickDataIsInteractive,
+  planConfigUpdates,
+  planPickDataSettings,
+  prepareLmTool,
+  scrubSettingsSnapshot,
+  summarizeLastRun,
+  type AxisSettingsSnapshot,
+  type LmConfigPatch,
+  type LmToolName,
+  type SecretPresenceSnapshot,
+} from '../host/lm-tools';
+import {
+  defaultChartDocument,
+  parseChartDocument,
+  serializeChartDocument,
+} from '../editors/chart-document';
+import { applyChartDocumentQuiet } from '../editors/chart-editor';
+import { isCsvBarsPath, toStoredBarsPath } from '../host/csv-bars';
+import { PINE_LANGUAGE_ID, isPineFilePath, siblingAxisJsonPath } from '../host/open-chart';
+import { listLastChartFulls } from '../run/chart-bus';
+import { scrubSecrets } from '../run/scrub';
+import { buildInspectTradePayload } from '../debug/selected-trade';
+import {
+  DEFAULT_VENUE_EXCHANGE,
+  isVenueExchangeId,
+  normalizeVenueExchange,
+} from '../host/venue-exchange';
+
+export type LmToolsHost = {
+  readSettings(): AxisSettingsSnapshot;
+  secretsPresence(): Promise<SecretPresenceSnapshot>;
+  engineStatus(): Promise<unknown>;
+  /** Optional structured run path; falls back to commands. */
+  runScript?(opts: { focus: boolean; token: CancellationToken }): Promise<unknown>;
+  /** Optional compare path; falls back to axis.compareEngines. */
+  compareEngines?(opts: { token: CancellationToken }): Promise<unknown>;
+};
+
+function textResult(payload: unknown): LanguageModelToolResult {
+  return new LanguageModelToolResult([new LanguageModelTextPart(lmToolJsonResult(payload))]);
+}
+
+function preparedFrom(name: LmToolName, input: unknown): PreparedToolInvocation {
+  const decision = prepareLmTool(
+    name,
+    input && typeof input === 'object' ? (input as Record<string, unknown>) : {},
+  );
+  const out: PreparedToolInvocation = {
+    invocationMessage: decision.invocationMessage,
+  };
+  if (decision.confirmation) {
+    out.confirmationMessages = {
+      title: decision.confirmation.title,
+      message: new MarkdownString(decision.confirmation.message),
+    };
+  }
+  return out;
+}
+
+async function applyPatches(patches: LmConfigPatch[]): Promise<void> {
+  for (const patch of patches) {
+    const target =
+      patch.target === 'application'
+        ? ConfigurationTarget.Global
+        : patch.target === 'workspace'
+          ? workspace.workspaceFolders?.length
+            ? ConfigurationTarget.Workspace
+            : ConfigurationTarget.Global
+          : ConfigurationTarget.Global;
+    await workspace.getConfiguration(patch.section).update(patch.key, patch.value, target);
+  }
+}
+
+async function resolveChartPath(): Promise<
+  { ok: true; chartPath: string } | { ok: false; error: string }
+> {
+  const editor = window.activeTextEditor;
+  const doc = editor?.document;
+  const fsPath = doc?.uri?.scheme === 'file' ? (doc.uri.fsPath ?? '') : '';
+  const langOk = doc?.languageId === PINE_LANGUAGE_ID;
+  const pineOk = Boolean(fsPath) && (langOk || isPineFilePath(fsPath));
+  const chartOk = Boolean(fsPath) && fsPath.toLowerCase().endsWith('.axis.json');
+  if (doc?.uri.scheme !== 'file' || (!pineOk && !chartOk)) {
+    return {
+      ok: false,
+      error: 'AXIS: Pick Data needs an active Pine Script™ or *.axis.json file.',
+    };
+  }
+  if (chartOk) return { ok: true, chartPath: fsPath };
+  const sibling = siblingAxisJsonPath(fsPath);
+  if (!sibling) {
+    return { ok: false, error: 'AXIS: Open Chart / sibling *.axis.json is required first.' };
+  }
+  // Ensure sibling exists via the same command path users use.
+  await commands.executeCommand(LM_COMMAND.openChart);
+  return { ok: true, chartPath: sibling };
+}
+
+async function applyStructuredPickData(input: Record<string, unknown>): Promise<unknown> {
+  const resolved = await resolveChartPath();
+  if (!resolved.ok) return { ok: false, error: resolved.error };
+
+  let chartJson: string | null = null;
+  try {
+    const bytes = await workspace.fs.readFile(Uri.file(resolved.chartPath));
+    chartJson = new TextDecoder().decode(bytes);
+  } catch {
+    chartJson = null;
+  }
+  const parsed = parseChartDocument(chartJson ?? '');
+  const chartDoc = parsed.ok ? parsed.doc : defaultChartDocument();
+
+  const symbol =
+    typeof input.symbol === 'string' && input.symbol.trim()
+      ? input.symbol.trim()
+      : chartDoc.symbol || 'BTC/USDT';
+  const intervalRaw = typeof input.interval === 'string' ? input.interval.trim() : chartDoc.interval;
+  if (intervalRaw && !isDataTimeframe(intervalRaw)) {
+    return { ok: false, error: `invalid interval: ${intervalRaw}` };
+  }
+  const interval = intervalRaw && isDataTimeframe(intervalRaw) ? intervalRaw : chartDoc.interval || '1m';
+  const source = normalizePickDataSource(
+    typeof input.source === 'string' ? input.source : undefined,
+  );
+  const exchange = normalizeVenueExchange(
+    typeof input.exchange === 'string' ? input.exchange : chartDoc.exchange,
+    DEFAULT_VENUE_EXCHANGE,
+  );
+  if (typeof input.exchange === 'string' && input.exchange.trim() && !isVenueExchangeId(exchange)) {
+    return { ok: false, error: `invalid exchange: ${input.exchange}` };
+  }
+
+  let barsPath = chartDoc.barsPath ?? '';
+  if (typeof input.barsPath === 'string') {
+    const raw = input.barsPath.trim();
+    if (!raw) {
+      barsPath = '';
+    } else {
+      const workspaceRoot = workspace.workspaceFolders?.[0]?.uri.fsPath;
+      const abs = raw.startsWith('/') || /^[A-Za-z]:[\\/]/.test(raw) ? raw : joinPath(workspaceRoot ?? '', raw);
+      if (!isCsvBarsPath(abs) && !isCsvBarsPath(raw)) {
+        return { ok: false, error: 'AXIS: barsPath must be a .csv path without "..".' };
+      }
+      barsPath = toStoredBarsPath(abs, workspaceRoot);
+    }
+  } else if (source === 'mock' || source === 'coinbase' || source === 'bybit') {
+    barsPath = '';
+  }
+
+  const venuePick = source === 'coinbase' || source === 'bybit' ? source : undefined;
+  const nextDoc = applyDataPickToDoc(chartDoc, {
+    symbol,
+    interval,
+    exchange: venuePick ?? exchange,
+    barsPath,
+  });
+  const chartUri = Uri.file(resolved.chartPath);
+  await workspace.fs.writeFile(
+    chartUri,
+    new TextEncoder().encode(serializeChartDocument(nextDoc)),
+  );
+  applyChartDocumentQuiet(chartUri, nextDoc);
+
+  if (source) {
+    await applyPatches(planPickDataSettings(source));
+  }
+
+  const sourceLabel = dataSourceLabel(source ?? (barsPath ? 'csv' : 'mock'), nextDoc.barsPath);
+  const summary = formatDataPickSummary(nextDoc.symbol, nextDoc.interval, sourceLabel);
+  return { ok: true, summary, scrubbed: scrubSecrets(summary) };
+}
+
+function makeTool<T extends object>(
+  name: LmToolName,
+  invoke: (
+    options: LanguageModelToolInvocationOptions<T>,
+    token: CancellationToken,
+  ) => Promise<LanguageModelToolResult>,
+): LanguageModelTool<T> {
+  return {
+    prepareInvocation(
+      options: LanguageModelToolInvocationPrepareOptions<T>,
+      _token: CancellationToken,
+    ): PreparedToolInvocation {
+      return preparedFrom(name, options.input);
+    },
+    invoke,
+  };
+}
+
+/**
+ * Register every contributed AXIS language-model tool.
+ * Call once from `activate`. VS Code also activates via `onLanguageModelTool:*`.
+ */
+export function registerAxisLanguageModelTools(
+  context: ExtensionContext,
+  host: LmToolsHost,
+): void {
+  const tools: Array<{ name: LmToolName; tool: LanguageModelTool<object> }> = [];
+
+  tools.push({
+    name: 'axis_run_script',
+    tool: makeTool('axis_run_script', async (options, token) => {
+      const focus = (options.input as { focus?: boolean })?.focus !== false;
+      try {
+        if (host.runScript) {
+          const result = await host.runScript({ focus, token });
+          return textResult({ ok: true, result: typeof result === 'string' ? scrubSecrets(result) : result });
+        }
+        const command = focus ? LM_COMMAND.runScript : LM_COMMAND.runScriptSilent;
+        const result = await commands.executeCommand(command);
+        return textResult({
+          ok: true,
+          result: result === undefined ? 'ok' : scrubSecrets(result),
+        });
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e);
+        return textResult({ ok: false, error: scrubSecrets(message) });
+      }
+    }),
+  });
+
+  tools.push({
+    name: 'axis_compare_engines',
+    tool: makeTool('axis_compare_engines', async (_options, token) => {
+      try {
+        if (host.compareEngines) {
+          const result = await host.compareEngines({ token });
+          return textResult(
+            result && typeof result === 'object'
+              ? result
+              : { ok: true, result: scrubSecrets(result) },
+          );
+        }
+        const result = await commands.executeCommand(LM_COMMAND.compareEngines);
+        return textResult(
+          result && typeof result === 'object'
+            ? result
+            : { ok: true, result: result === undefined ? 'ok' : scrubSecrets(result) },
+        );
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e);
+        return textResult({ ok: false, error: scrubSecrets(message) });
+      }
+    }),
+  });
+
+  tools.push({
+    name: 'axis_stop_run',
+    tool: makeTool('axis_stop_run', async () => {
+      const result = await commands.executeCommand(LM_COMMAND.stopRun);
+      return textResult({ ok: true, result: scrubSecrets(result ?? 'stopped') });
+    }),
+  });
+
+  tools.push({
+    name: 'axis_show_run_output',
+    tool: makeTool('axis_show_run_output', async () => {
+      const result = await commands.executeCommand(LM_COMMAND.showRunOutput);
+      return textResult({ ok: true, result: scrubSecrets(result ?? 'AXIS Run') });
+    }),
+  });
+
+  tools.push({
+    name: 'axis_open_chart',
+    tool: makeTool('axis_open_chart', async () => {
+      const result = await commands.executeCommand(LM_COMMAND.openChart);
+      return textResult({
+        ok: true,
+        result: result === undefined ? 'ok' : scrubSecrets(result),
+      });
+    }),
+  });
+
+  tools.push({
+    name: 'axis_pick_data',
+    tool: makeTool('axis_pick_data', async (options) => {
+      const input = (options.input ?? {}) as Record<string, unknown>;
+      if (pickDataIsInteractive(input)) {
+        const result = await commands.executeCommand(LM_COMMAND.pickData);
+        return textResult({
+          ok: true,
+          mode: 'interactive',
+          result: result === undefined ? 'ok' : scrubSecrets(result),
+        });
+      }
+      const applied = await applyStructuredPickData(input);
+      return textResult(applied);
+    }),
+  });
+
+  tools.push({
+    name: 'axis_set_config',
+    tool: makeTool('axis_set_config', async (options) => {
+      const planned = planConfigUpdates(options.input as Record<string, unknown>);
+      if (!planned.ok) return textResult(planned);
+      await applyPatches(planned.patches);
+      return textResult({
+        ok: true,
+        applied: planned.patches.map((p) => ({
+          setting: `${p.section}.${p.key}`,
+          value: p.value,
+          target: p.target,
+        })),
+      });
+    }),
+  });
+
+  tools.push({
+    name: 'axis_get_status',
+    tool: makeTool('axis_get_status', async (options) => {
+      const includeRaw = (options.input as { include?: string[] } | undefined)?.include;
+      const include = new Set(
+        Array.isArray(includeRaw) && includeRaw.length > 0
+          ? includeRaw
+          : ['settings', 'secrets', 'engine', 'lastRun'],
+      );
+      const out: Record<string, unknown> = {};
+      if (include.has('settings')) {
+        out.settings = scrubSettingsSnapshot(host.readSettings());
+      }
+      if (include.has('secrets')) {
+        out.secrets = formatSecretsPresence(await host.secretsPresence());
+      }
+      if (include.has('engine')) {
+        out.engine = await host.engineStatus();
+      }
+      if (include.has('lastRun')) {
+        const lasts = listLastChartFulls();
+        out.lastRun = lasts.length
+          ? lasts.map((entry) =>
+              summarizeLastRun({
+                seriesKey: entry.seriesKey,
+                seq: entry.payload.seq,
+                bars: entry.payload.bars,
+                plots: entry.payload.plots,
+                series: entry.payload.series,
+                drawings: entry.payload.drawings,
+                strategy: entry.payload.strategy,
+                window: entry.payload.window,
+                scriptType: entry.payload.scriptType,
+                inputs: entry.payload.inputs,
+                alerts: entry.payload.alerts,
+              }),
+            )
+          : summarizeLastRun(undefined);
+      }
+      return textResult(out);
+    }),
+  });
+
+  tools.push({
+    name: 'axis_inspect_trade',
+    tool: makeTool('axis_inspect_trade', async (options) => {
+      const input = (options.input ?? {}) as { seek?: boolean; barIndex?: number };
+      const hasBar =
+        typeof input.barIndex === 'number' && Number.isFinite(input.barIndex);
+      const seek = input.seek === true || hasBar;
+      if (seek) {
+        const result = await commands.executeCommand(
+          LM_COMMAND.inspectTrade,
+          hasBar ? Math.trunc(input.barIndex as number) : undefined,
+        );
+        return textResult(
+          result && typeof result === 'object'
+            ? result
+            : { ok: true, result: result === undefined ? 'ok' : scrubSecrets(result) },
+        );
+      }
+      const lasts = listLastChartFulls();
+      const latest = lasts.length > 0 ? lasts[lasts.length - 1] : undefined;
+      const adapterRaw = workspace.getConfiguration('axis.debug').get<string>('adapter', 'inline');
+      const adapter = adapterRaw === 'executable' ? 'executable' : 'inline';
+      return textResult(
+        buildInspectTradePayload({
+          adapter,
+          strategy: latest?.payload.strategy,
+          lookahead: latest?.payload.lookahead,
+        }),
+      );
+    }),
+  });
+
+  tools.push({
+    name: 'axis_engine_control',
+    tool: makeTool('axis_engine_control', async (options) => {
+      const action = String((options.input as { action?: string })?.action ?? '');
+      const map: Record<string, string> = {
+        status: LM_COMMAND.engineStatus,
+        start: LM_COMMAND.engineStart,
+        stop: LM_COMMAND.engineStop,
+        setup: LM_COMMAND.engineSetup,
+        menu: LM_COMMAND.engineMenu,
+      };
+      const command = map[action];
+      if (!command) {
+        return textResult({ ok: false, error: `unknown action: ${action}` });
+      }
+      const result = await commands.executeCommand(command);
+      return textResult({
+        ok: true,
+        action,
+        result: result === undefined ? 'ok' : scrubSecrets(result),
+      });
+    }),
+  });
+
+  tools.push({
+    name: 'axis_secrets_prompt',
+    tool: makeTool('axis_secrets_prompt', async (options) => {
+      const action = String((options.input as { action?: string })?.action ?? '');
+      if (action === 'status') {
+        return textResult({
+          ok: true,
+          secrets: formatSecretsPresence(await host.secretsPresence()),
+        });
+      }
+      const map: Record<string, string> = {
+        promptPro: LM_COMMAND.setProKey,
+        promptWorker: LM_COMMAND.setWorkerKey,
+        clear: LM_COMMAND.clearSecrets,
+      };
+      const command = map[action];
+      if (!command) {
+        return textResult({ ok: false, error: `unknown action: ${action}` });
+      }
+      const result = await commands.executeCommand(command);
+      // Presence only after prompt — never echo command return if it looks like a key.
+      const presence = await host.secretsPresence();
+      return textResult({
+        ok: true,
+        action,
+        result:
+          typeof result === 'string' && /^(ok|cleared|cancelled)$/i.test(result)
+            ? result
+            : 'done',
+        secrets: formatSecretsPresence(presence),
+      });
+    }),
+  });
+
+  tools.push({
+    name: 'axis_desk',
+    tool: makeTool('axis_desk', async (options) => {
+      const action = String((options.input as { action?: string })?.action ?? '');
+      const map: Record<string, string> = {
+        start: LM_COMMAND.start,
+        walkthrough: LM_COMMAND.walkthrough,
+        statusbarPopup: LM_COMMAND.statusbarPopup,
+        statusbarToggle: LM_COMMAND.statusbarToggle,
+      };
+      const command = map[action];
+      if (!command) {
+        return textResult({ ok: false, error: `unknown action: ${action}` });
+      }
+      const result = await commands.executeCommand(command);
+      return textResult({
+        ok: true,
+        action,
+        result: result === undefined ? 'ok' : scrubSecrets(result),
+      });
+    }),
+  });
+
+  tools.push({
+    name: 'axis_agent_knowledge',
+    tool: makeTool('axis_agent_knowledge', async (options) => {
+      const input = (options.input ?? {}) as { query?: string; maxChars?: number };
+      const abs = context.asAbsolutePath(AGENT_KNOWLEDGE_REL_PATH);
+      let markdown = '';
+      try {
+        markdown = await readFile(abs, 'utf8');
+      } catch {
+        markdown = '';
+      }
+      const excerpt = excerptAgentKnowledge(markdown, {
+        query: input.query,
+        maxChars: input.maxChars,
+      });
+      return textResult(excerpt);
+    }),
+  });
+
+  // Guard: registration set must match the pure inventory.
+  const registered = new Set(tools.map((t) => t.name));
+  for (const name of LM_TOOL_NAMES) {
+    if (!registered.has(name)) {
+      throw new Error(`AXIS LM tool missing registration: ${name}`);
+    }
+  }
+
+  for (const { name, tool } of tools) {
+    context.subscriptions.push(lm.registerTool(name, tool));
+  }
+}

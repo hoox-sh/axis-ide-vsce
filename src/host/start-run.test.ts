@@ -131,6 +131,8 @@ describe('start screen', () => {
     expect(pick).toContain('aria-label="This computer"');
     expect(pick).toContain('aria-label="In the editor"');
     expect(pick).toContain('viewBox="0 0 16 16"');
+    expect(pick).toContain('outline-offset: 3px');
+    expect(pick).toContain('--start-focus');
     const run = renderStartHtml(
       {
         ...runningView('local'),
@@ -161,6 +163,8 @@ describe('start screen', () => {
     expect(done).toContain('data-phase="done"');
     expect(done).toContain('In the editor');
     expect(done).toContain('Waiting');
+    expect(done).toContain('class="banner"');
+    expect(done).toContain('color: var(--start-ok)');
     const bare = renderStartHtml({ phase: 'done', steps: [] }, 'n');
     expect(bare).toContain('<h1>Setup</h1>');
     expect(bare).not.toContain('<ol');

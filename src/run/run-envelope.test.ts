@@ -125,6 +125,30 @@ describe('run envelope extras', () => {
     expect(csv.startsWith('id,kind,direction,qty,time,price,comment')).toBe(true);
     expect(csv).toContain('"a,b"');
     expect(csv).toContain('"say ""hi"""');
+    expect(Object.hasOwn(full, 'overlay')).toBe(false);
+    expect(Object.hasOwn(full, 'scriptName')).toBe(false);
+  });
+
+  test('chartFullFromRunResult copies overlay false and scriptName; omits overlay when absent', () => {
+    const flagged = mapEngineResponse({
+      status: 'ok',
+      plots: [1],
+      overlay: false,
+      script_name: 'RSI Threshold',
+    });
+    const full = chartFullFromRunResult(flagged, [], 1);
+    expect(full.overlay).toBe(false);
+    expect(full.scriptName).toBe('RSI Threshold');
+
+    const namedOnly = mapEngineResponse({ status: 'ok', plots: [1], script_name: 'SMA' });
+    const named = chartFullFromRunResult(namedOnly, [], 2);
+    expect(Object.hasOwn(named, 'overlay')).toBe(false);
+    expect(named.scriptName).toBe('SMA');
+
+    const neither = mapEngineResponse({ status: 'ok', plots: [1] });
+    const bare = chartFullFromRunResult(neither, [], 3);
+    expect(Object.hasOwn(bare, 'overlay')).toBe(false);
+    expect(Object.hasOwn(bare, 'scriptName')).toBe(false);
   });
 
   test('attachRunEnvelope never throws when extras getters explode', () => {

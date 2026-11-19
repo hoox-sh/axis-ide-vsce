@@ -26,6 +26,7 @@ import {
   type AxisChartDocV1,
 } from '../editors/chart-document';
 import { MOCK_BARS_DEFAULT, clampMockBarCount } from './mock-bars';
+import { DEFAULT_VENUE_EXCHANGE } from './venue-exchange';
 
 /** PYNE / Pine Script™ language id contributed by `hoox-sh.pyne`. */
 export const PINE_LANGUAGE_ID = 'pinescript';
@@ -47,7 +48,13 @@ export const OPEN_CHART_SOURCE_TOOL = 'open-source';
 
 const AXIS_JSON_SUFFIX = '.axis.json';
 
-/** `vscode.ViewColumn.Beside` — keep the Pine editor visible in the current group. */
+/**
+ * `vscode.ViewColumn.Active` — open/reveal in the current editor group.
+ * Product: reuse one chart tab; never default to a side-by-side split (`Beside`).
+ */
+export const OPEN_CHART_VIEW_COLUMN_ACTIVE = -1;
+
+/** @deprecated Use {@link OPEN_CHART_VIEW_COLUMN_ACTIVE}; Beside splits are no longer the openChart default. */
 export const OPEN_CHART_VIEW_COLUMN_BESIDE = -2;
 
 /** Show options for `vscode.open` / `vscode.openWith` (preview off so the chart stays). */
@@ -57,15 +64,39 @@ export function openChartEditorOptions(preserveFocus = false): {
   preserveFocus: boolean;
 } {
   return {
-    viewColumn: OPEN_CHART_VIEW_COLUMN_BESIDE,
+    viewColumn: OPEN_CHART_VIEW_COLUMN_ACTIVE,
     preview: false,
     preserveFocus: preserveFocus === true,
   };
 }
 
+function normalizeFsPath(path: string): string {
+  return String(path ?? '').replace(/\\/g, '/').toLowerCase();
+}
+
+/**
+ * Decide which chart URI to reveal for Open Chart.
+ * If the sibling is already open as a chart tab, reuse it; otherwise open the sibling.
+ * Never implies a split — callers must pass {@link openChartEditorOptions}.
+ */
+export function resolveOpenChartReveal(input: {
+  siblingPath: string;
+  /** fsPath of an already-open AXIS chart custom editor, if any. */
+  openChartFsPath?: string | null;
+}): { path: string; reuseExisting: boolean } {
+  const sibling = String(input.siblingPath ?? '');
+  const open = String(input.openChartFsPath ?? '');
+  if (sibling && open && normalizeFsPath(open) === normalizeFsPath(sibling)) {
+    return { path: sibling, reuseExisting: true };
+  }
+  return { path: sibling, reuseExisting: false };
+}
+
 export interface SiblingChartOptions {
   /** Copied from `axis.chart.historyBars` so the setting wins on new siblings. */
   historyBars?: number;
+  /** Default venue exchange id (`axis.datafeed.exchange`) when the base doc omits one. */
+  exchange?: string;
 }
 
 /**
@@ -181,8 +212,8 @@ export function defaultChartDocumentForPine(
     ...base,
     historyBars,
     symbol: base.symbol || 'BTC/USDT',
-    exchange: base.exchange || 'binance',
-    source: base.source || 'binance',
+    exchange: base.exchange || opts?.exchange || DEFAULT_VENUE_EXCHANGE,
+    source: base.source || opts?.exchange || DEFAULT_VENUE_EXCHANGE,
     scripts: [{ id, uri: `./${name}`, inputs: {} }],
   };
 }
@@ -205,6 +236,8 @@ export function planSiblingChartOpen(input: {
   pineFileName: string;
   siblingExists: boolean;
   historyBarsSetting?: number;
+  /** `axis.datafeed.exchange` for new siblings (bybit when unset). */
+  exchange?: string;
 }):
   | { ok: true; siblingPath: string; writeBytes: Uint8Array | null }
   | { ok: false; error: string } {
@@ -221,6 +254,7 @@ export function planSiblingChartOpen(input: {
     }
     const writeBytes = serializeSiblingChartDocument(input.pineFileName, {
       historyBars: input.historyBarsSetting,
+      ...(input.exchange ? { exchange: input.exchange } : {}),
     });
     return { ok: true, siblingPath, writeBytes };
   } catch (e) {

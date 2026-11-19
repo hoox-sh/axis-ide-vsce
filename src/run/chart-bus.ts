@@ -97,6 +97,11 @@ export function getLastChartFull(seriesKey: string): ChartFullNotify | undefined
   return lastFullBySeries.get(key);
 }
 
+/** All retained chart.full paints (for scrubbed LM status summaries). */
+export function listLastChartFulls(): readonly ChartFullNotify[] {
+  return [...lastFullBySeries.values()];
+}
+
 /** Test helper — clear listeners + last-full cache. */
 export function resetChartBusForTests(): void {
   listeners.clear();

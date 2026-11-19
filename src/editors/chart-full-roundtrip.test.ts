@@ -24,14 +24,19 @@ import { HOST_TO_VIEW, VIEW_TO_HOST, decode, encode } from '../protocol';
 import { LineStyle } from 'lightweight-charts';
 import {
   applyPlotOverlays,
+  barsHaveVolume,
   chartLayoutOptions,
   createChartPainter,
   mapPlotLineStyle,
   overlayPriceScaleId,
+  resolvePlotPaneTarget,
+  divergenceMarkersFromState,
   shapeMarkersFromPlots,
   strategyMarkersFromTrades,
+  syncChartSubpanes,
   toFillBandPoints,
   toOhlcOverlayPoints,
+  volumeBarsFromState,
 } from '../../webview/chart/src/paint';
 import { createDrawingOverlay } from '../../webview/chart/src/drawings';
 import {
@@ -46,7 +51,9 @@ import {
   inputWidget,
   normalizeInputs,
   normalizePlotLines,
+  normalizeDivergence,
   normalizeStrategy,
+  parsePlotPaneHint,
   pickChartPlugins,
   pluginChipSpecs,
   reduceChartMessage,
@@ -660,6 +667,20 @@ describe('chart.delta merge + seq gap → requestReload', () => {
     expect(bare).toHaveLength(1);
     expect(bare[0]?.text).toBe('');
     expect(bare[0]?.color).toBe('#8b9cff');
+    const div = normalizeDivergence({
+      engines: ['server', 'pyodide'],
+      count: 2,
+      truncated: false,
+      points: [
+        { barIndex: 0, time: 1, kind: 'series', key: 'sma' },
+        { barIndex: 1, kind: 'event', key: 'entry|1||long' },
+      ],
+    });
+    expect(div?.engines).toEqual(['server', 'pyodide']);
+    const dMarkers = divergenceMarkersFromState([b(1), b(2)], div);
+    expect(dMarkers).toHaveLength(2);
+    expect(dMarkers[0]?.shape).toBe('square');
+    expect(dMarkers[1]?.text).toBe('Evt');
   });
 
   test('stub painter records plot kinds and strategy trade count', () => {
@@ -690,6 +711,33 @@ describe('chart.delta merge + seq gap → requestReload', () => {
     expect(host.getAttribute('data-axis-strategy-trades')).toBe('1');
     expect(host.getAttribute('data-axis-engine-drawings')).toBe('1');
     expect(host.getAttribute('data-axis-plot-count')).toBe('2');
+    painter.dispose();
+  });
+
+  test('painter opens the oscillator pane from chart.full overlay and script name', () => {
+    if (typeof document === 'undefined') return;
+    const host = document.createElement('div');
+    const painter = createChartPainter(host);
+    painter.apply({
+      ...initialChartState(),
+      ready: true,
+      bars: [b(1), b(2)],
+      plots: [{ id: 'plot', title: 'Close', values: [1, 2], kind: 'line' }],
+      overlay: false,
+      scriptName: 'Separate pane',
+      seq: 1,
+    });
+    expect(host.getAttribute('data-axis-pane-oscillator')).toBe('1');
+    painter.apply({
+      ...initialChartState(),
+      ready: true,
+      bars: [b(1), b(2)],
+      plots: [{ id: 'sma', title: 'SMA', values: [1, 2], kind: 'line' }],
+      overlay: true,
+      scriptName: 'SMA',
+      seq: 2,
+    });
+    expect(host.getAttribute('data-axis-pane-oscillator')).toBe('0');
     painter.dispose();
   });
 
@@ -812,13 +860,13 @@ describe('chart.delta merge + seq gap → requestReload', () => {
     expect(brsSeries?.opts.upColor).not.toBe(brsSeries?.opts.downColor);
   });
 
-  test('equity and off-price histograms do not use the candle scale', () => {
+  test('equity and off-price histograms target subpanes / equity scale', () => {
     const bars = [b(1), b(2), b(3), b(4)];
-    const added: Array<{ opts: Record<string, unknown> }> = [];
+    const added: Array<{ opts: Record<string, unknown>; paneIndex?: number }> = [];
     const scales: string[] = [];
     const chart = {
-      addSeries(_type: unknown, opts: Record<string, unknown>) {
-        const rec = { opts, data: [] as unknown[] };
+      addSeries(_type: unknown, opts: Record<string, unknown>, paneIndex?: number) {
+        const rec = { opts, data: [] as unknown[], paneIndex };
         added.push(rec);
         return {
           setData(data: unknown[]) {
@@ -826,6 +874,10 @@ describe('chart.delta merge + seq gap → requestReload', () => {
           },
           applyOptions(next: Record<string, unknown>) {
             Object.assign(rec.opts, next);
+          },
+          moveToPane() {},
+          getPane() {
+            return { paneIndex: () => paneIndex ?? 0 };
           },
         };
       },
@@ -845,29 +897,46 @@ describe('chart.delta merge + seq gap → requestReload', () => {
     const volume = { id: 'vol', values: [1000, 2000, 1500, 1800], kind: 'histogram' as const, color: '#60a5fa' };
     const equity = { id: '__equity', values: [10000, 10050, 10020, 10100], kind: 'line' as const, color: '#e7e5e4' };
     const sma = { id: 'sma', values: [1, 1.2, 1.1, 1.3], kind: 'line' as const, color: '#22d3ee' };
+    expect(resolvePlotPaneTarget(near, bars)).toBe('price');
+    expect(resolvePlotPaneTarget(volume, bars)).toBe('volume');
+    expect(resolvePlotPaneTarget(equity, bars)).toBe('price');
+    expect(resolvePlotPaneTarget(sma, bars)).toBe('price');
     expect(overlayPriceScaleId(near, bars)).toBeUndefined();
     expect(overlayPriceScaleId(volume, bars)).toBe('osc');
     expect(overlayPriceScaleId(equity, bars)).toBe('equity');
     expect(overlayPriceScaleId(sma, bars)).toBeUndefined();
-    applyPlotOverlays(chart as never, candle as never, new Map(), [], bars, [volume, near, equity, sma]);
+    const layout = { volumeIndex: 1, oscillatorIndex: 2 };
+    applyPlotOverlays(
+      chart as never,
+      candle as never,
+      new Map(),
+      [],
+      bars,
+      [volume, near, equity, sma],
+      undefined,
+      layout,
+    );
     const equitySeries = added.find((a) => a.opts.priceScaleId === 'equity');
     expect(equitySeries?.opts.lastValueVisible).toBe(false);
     expect(equitySeries?.opts.priceLineVisible).toBe(false);
     expect(equitySeries?.opts.lineStyle).toBe(LineStyle.LargeDashed);
-    expect(added.find((a) => a.opts.title === 'sma')?.opts.priceScaleId).toBeUndefined();
-    expect(added.find((a) => a.opts.title === 'cols')?.opts.priceScaleId).toBeUndefined();
-    expect(added.find((a) => a.opts.title === 'vol')?.opts.priceScaleId).toBe('osc');
+    expect(added.find((a) => a.opts.title === 'sma')?.paneIndex).toBe(0);
+    expect(added.find((a) => a.opts.title === 'cols')?.paneIndex).toBe(0);
+    expect(added.find((a) => a.opts.title === 'vol')?.paneIndex).toBe(1);
     expect(scales).toContain('equity');
-    expect(scales).toContain('osc');
     const areaChart = {
-      addSeries(_type: unknown, opts: Record<string, unknown>) {
-        const rec = { opts, data: [] as unknown[] };
+      addSeries(_type: unknown, opts: Record<string, unknown>, paneIndex?: number) {
+        const rec = { opts, data: [] as unknown[], paneIndex };
         added.push(rec);
         return {
           setData(data: unknown[]) {
             rec.data = data;
           },
           applyOptions() {},
+          moveToPane() {},
+          getPane() {
+            return { paneIndex: () => paneIndex ?? 0 };
+          },
         };
       },
       removeSeries() {},
@@ -883,6 +952,321 @@ describe('chart.delta merge + seq gap → requestReload', () => {
     expect(String(area?.opts.topColor)).toMatch(/^rgba\(/);
     expect(area?.opts.topColor).not.toBe('#34d399');
     expect(area?.opts.relativeGradient).toBe(true);
+  });
+
+  test('resolvePlotPaneTarget honours plot_meta.pane and oscillator ids', () => {
+    const bars = [b(1), b(2), b(3), b(4)];
+    expect(parsePlotPaneHint('vol')).toBe('volume');
+    expect(parsePlotPaneHint('oscillator')).toBe('oscillator');
+    expect(parsePlotPaneHint('main')).toBe('price');
+    const rsi = { id: 'rsi', values: [40, 50, 60, 55], kind: 'line' as const };
+    const macdHist = {
+      id: 'macd_hist',
+      values: [0.1, -0.2, 0.3, 0.05],
+      kind: 'histogram' as const,
+    };
+    const forced = {
+      id: 'custom',
+      values: [1, 2, 3, 4],
+      kind: 'line' as const,
+      pane: 'oscillator' as const,
+    };
+    expect(resolvePlotPaneTarget(rsi, bars)).toBe('oscillator');
+    expect(resolvePlotPaneTarget(macdHist, bars)).toBe('oscillator');
+    expect(resolvePlotPaneTarget(forced, bars)).toBe('oscillator');
+    const fromMeta = normalizePlotLines(
+      undefined,
+      { osc: [10, 20, 30, 40] },
+      { osc: { style: 'histogram', pane: 'volume' } },
+    );
+    expect(fromMeta[0]?.pane).toBe('volume');
+    expect(resolvePlotPaneTarget(fromMeta[0]!, bars)).toBe('volume');
+  });
+
+  test('resolvePlotPaneTarget sends RSI and overlay false to the oscillator pane', () => {
+    const bars = [b(1), b(2), b(3), b(4)];
+    const rsiTitle = { id: 'plot', title: 'RSI', values: [40, 55, 60, 48], kind: 'line' as const };
+    const rsiPriceLike = { id: 'plot', title: 'RSI', values: [1, 1.2, 1.1, 1.3], kind: 'line' as const };
+    expect(resolvePlotPaneTarget(rsiTitle, bars, { scriptName: 'SMA', overlay: true })).toBe('oscillator');
+    expect(resolvePlotPaneTarget(rsiPriceLike, bars, { overlay: true })).toBe('oscillator');
+    expect(
+      resolvePlotPaneTarget({ id: 'plot', values: [40, 55, 60, 48], kind: 'line' }, bars, {
+        scriptName: 'RSI Threshold',
+        overlay: true,
+      }),
+    ).toBe('oscillator');
+
+    const close = { id: 'plot', title: 'Close', values: [1, 1.2, 1.1, 1.3], kind: 'line' as const };
+    expect(resolvePlotPaneTarget(close, bars, { overlay: false })).toBe('oscillator');
+    expect(resolvePlotPaneTarget(close, bars)).toBe('price');
+    expect(resolvePlotPaneTarget(close, bars, { overlay: true, scriptName: 'AXIS first plot' })).toBe('price');
+
+    const sma = { id: 'sma', title: 'SMA', values: [1, 1.2, 1.1, 1.3], kind: 'line' as const };
+    expect(resolvePlotPaneTarget(sma, bars, { overlay: true, scriptName: 'SMA' })).toBe('price');
+    expect(resolvePlotPaneTarget({ ...sma, id: 'SMA' }, bars, { overlay: true })).toBe('price');
+
+    expect(
+      resolvePlotPaneTarget({ ...rsiTitle, pane: 'price' }, bars, { overlay: false, scriptName: 'RSI' }),
+    ).toBe('price');
+
+    const equity = { id: '__equity', values: [1, 2, 3, 4], kind: 'line' as const };
+    expect(resolvePlotPaneTarget(equity, bars, { overlay: false, scriptName: 'RSI' })).toBe('price');
+    const vol = { id: 'volume', values: [10, 20, 15, 18], kind: 'histogram' as const };
+    expect(resolvePlotPaneTarget(vol, bars, { overlay: false, scriptName: 'RSI' })).toBe('volume');
+
+    const hline = { id: 'ob', values: [70, 70, 70, 70], kind: 'hline' as const };
+    expect(resolvePlotPaneTarget(hline, bars, { scriptName: 'RSI', overlay: true })).toBe('oscillator');
+    expect(resolvePlotPaneTarget(hline, bars, { overlay: false })).toBe('oscillator');
+    expect(resolvePlotPaneTarget(hline, bars)).toBe('price');
+    expect(resolvePlotPaneTarget(hline, bars, { overlay: true, scriptName: 'SMA' })).toBe('price');
+
+    const bg = { id: 'bg', values: [1, 1, 1, 1], kind: 'bgcolor' as const };
+    const shape = { id: 'sig', values: [1, 0, 1, 0], kind: 'shape' as const };
+    const barcolor = { id: 'bc', values: [1, 1, 1, 1], kind: 'barcolor' as const };
+    expect(resolvePlotPaneTarget(bg, bars, { scriptName: 'RSI', overlay: false })).toBe('price');
+    expect(resolvePlotPaneTarget(shape, bars, { scriptName: 'RSI', overlay: false })).toBe('price');
+    expect(resolvePlotPaneTarget(barcolor, bars, { scriptName: 'RSI', overlay: false })).toBe('price');
+  });
+
+  test('chart.full keeps overlay and script name and plot title for pane targeting', () => {
+    const rsi = reduceChartMessage(initialChartState(), 'chart.full', {
+      bars: [b(1), b(2)],
+      series: { plot: [40, 55] },
+      plotMeta: { plot: { kind: 'plot', title: 'RSI' } },
+      overlay: true,
+      scriptName: 'RSI Threshold',
+      seq: 1,
+    });
+    expect(rsi.overlay).toBe(true);
+    expect(rsi.scriptName).toBe('RSI Threshold');
+    const rsiPlot = rsi.plots[0];
+    expect(rsiPlot?.id).toBe('plot');
+    expect(rsiPlot?.title).toBe('RSI');
+    if (!rsiPlot) return;
+    expect(
+      resolvePlotPaneTarget(rsiPlot, rsi.bars, { scriptName: rsi.scriptName, overlay: rsi.overlay }),
+    ).toBe('oscillator');
+
+    const history = applyChartHostMessage(rsi, 'chart.full', { bars: [b(1), b(2), b(3)], seq: 2 });
+    expect(history.state.overlay).toBe(true);
+    expect(history.state.scriptName).toBe('RSI Threshold');
+
+    const sma = applyChartHostMessage(rsi, 'chart.full', {
+      bars: [b(1), b(2)],
+      series: { sma: [1, 2] },
+      seq: 3,
+    });
+    expect(sma.state.overlay).toBeUndefined();
+    expect(sma.state.scriptName).toBeUndefined();
+    const smaPlot = sma.state.plots[0];
+    if (!smaPlot) return;
+    expect(resolvePlotPaneTarget(smaPlot, sma.state.bars, {
+      scriptName: sma.state.scriptName,
+      overlay: sma.state.overlay,
+    })).toBe('price');
+
+    const separate = reduceChartMessage(initialChartState(), 'chart.full', {
+      bars: [b(1), b(2)],
+      plots: [{ id: 'plot', title: 'Close', values: [1, 2] }],
+      overlay: false,
+      seq: 4,
+    });
+    expect(separate.overlay).toBe(false);
+    const closePlot = separate.plots[0];
+    expect(closePlot?.title).toBe('Close');
+    if (!closePlot) return;
+    expect(resolvePlotPaneTarget(closePlot, separate.bars, { overlay: separate.overlay })).toBe('oscillator');
+  });
+
+  test('RSI hlines paint on the oscillator pane, not the candle price scale', () => {
+    const bars = [b(1), b(2), b(3), b(4)];
+    const added: Array<{ opts: Record<string, unknown>; paneIndex?: number; data: unknown[] }> = [];
+    const priceLines: Array<Record<string, unknown>> = [];
+    const chart = {
+      addSeries(_type: unknown, opts: Record<string, unknown>, paneIndex?: number) {
+        const rec = { opts, paneIndex, data: [] as unknown[] };
+        added.push(rec);
+        return {
+          setData(data: unknown[]) {
+            rec.data = data;
+          },
+          applyOptions() {},
+          moveToPane() {},
+          getPane() {
+            return { paneIndex: () => paneIndex ?? 0 };
+          },
+        };
+      },
+      removeSeries() {},
+      priceScale() {
+        return { applyOptions() {} };
+      },
+    };
+    const candle = {
+      createPriceLine(opts: Record<string, unknown>) {
+        priceLines.push(opts);
+        return opts;
+      },
+      removePriceLine() {},
+    };
+    applyPlotOverlays(
+      chart as never,
+      candle as never,
+      new Map(),
+      [],
+      bars,
+      [
+        { id: 'plot', title: 'RSI', values: [40, 50, 60, 55], kind: 'line' },
+        { id: 'ob', values: [70, 70, 70, 70], kind: 'hline' },
+        { id: 'sma', title: 'SMA', values: [1, 1.1, 1.2, 1.15], kind: 'line' },
+      ],
+      undefined,
+      { volumeIndex: null, oscillatorIndex: 1 },
+      { overlay: true },
+    );
+    expect(priceLines).toHaveLength(0);
+    expect(added.find((a) => a.opts.title === 'plot')?.paneIndex).toBe(1);
+    expect(added.find((a) => a.opts.title === 'ob')?.paneIndex).toBe(1);
+    expect(added.find((a) => a.opts.title === 'sma')?.paneIndex).toBe(0);
+
+    const smaLines: Array<Record<string, unknown>> = [];
+    const smaAdded: Array<{ opts: Record<string, unknown>; paneIndex?: number }> = [];
+    applyPlotOverlays(
+      {
+        addSeries(_type: unknown, opts: Record<string, unknown>, paneIndex?: number) {
+          smaAdded.push({ opts, paneIndex });
+          return {
+            setData() {},
+            applyOptions() {},
+            moveToPane() {},
+            getPane() {
+              return { paneIndex: () => paneIndex ?? 0 };
+            },
+          };
+        },
+        removeSeries() {},
+        priceScale() {
+          return { applyOptions() {} };
+        },
+      } as never,
+      {
+        createPriceLine(opts: Record<string, unknown>) {
+          smaLines.push(opts);
+          return opts;
+        },
+        removePriceLine() {},
+      } as never,
+      new Map(),
+      [],
+      bars,
+      [
+        { id: 'sma', title: 'SMA', values: [1, 1.1, 1.2, 1.15], kind: 'line' },
+        { id: 'level', values: [1.5, 1.5, 1.5, 1.5], kind: 'hline' },
+      ],
+      undefined,
+      { volumeIndex: null, oscillatorIndex: null },
+      { overlay: true, scriptName: 'SMA' },
+    );
+    expect(smaAdded.find((a) => a.opts.title === 'sma')?.paneIndex).toBe(0);
+    expect(smaLines).toHaveLength(1);
+    expect(smaLines[0]?.price).toBe(1.5);
+  });
+
+  test('syncChartSubpanes adds volume then oscillator and applies collapse stretch', () => {
+    const stretches: number[] = [];
+    const panes: Array<{ setStretchFactor: (n: number) => void }> = [
+      {
+        setStretchFactor(n: number) {
+          stretches[0] = n;
+        },
+      },
+    ];
+    const chart = {
+      panes() {
+        return panes;
+      },
+      addPane() {
+        const idx = panes.length;
+        panes.push({
+          setStretchFactor(n: number) {
+            stretches[idx] = n;
+          },
+        });
+        return panes[idx];
+      },
+      removePane(index: number) {
+        panes.splice(index, 1);
+        stretches.splice(index, 1);
+      },
+    };
+    const open = syncChartSubpanes(chart as never, true, true, {
+      volume: false,
+      oscillator: false,
+    });
+    expect(open).toEqual({ volumeIndex: 1, oscillatorIndex: 2 });
+    expect(panes).toHaveLength(3);
+    expect(stretches[0]).toBe(3);
+    expect(stretches[1]).toBe(1);
+    expect(stretches[2]).toBe(1);
+    const collapsed = syncChartSubpanes(chart as never, true, true, {
+      volume: true,
+      oscillator: false,
+    });
+    expect(collapsed.volumeIndex).toBe(1);
+    expect(stretches[1]).toBe(0.02);
+    const onlyOsc = syncChartSubpanes(chart as never, false, true, {
+      volume: false,
+      oscillator: false,
+    });
+    expect(onlyOsc).toEqual({ volumeIndex: null, oscillatorIndex: 1 });
+    expect(panes).toHaveLength(2);
+  });
+
+  test('volumeBarsFromState maps OHLCV and barsHaveVolume detects it', () => {
+    const withVol = [
+      { ...b(1), volume: 10 },
+      { ...b(2), volume: 12 },
+      { time: 3, open: 1, high: 2, low: 0.5, close: 1.5 },
+    ];
+    const noVol = [
+      { time: 1, open: 1, high: 2, low: 0.5, close: 1.5 },
+      { time: 2, open: 1, high: 2, low: 0.5, close: 1.5 },
+    ];
+    expect(barsHaveVolume(withVol)).toBe(true);
+    expect(barsHaveVolume(noVol)).toBe(false);
+    const pts = volumeBarsFromState(withVol);
+    expect(pts).toHaveLength(2);
+    expect(pts[0]?.value).toBe(10);
+    expect(pts[0]?.time).toBe(1);
+  });
+
+  test('stub painter exposes volume/oscillator pane attrs and collapse toggles', () => {
+    if (typeof document === 'undefined') return;
+    const host = document.createElement('div');
+    const painter = createChartPainter(host);
+    painter.apply({
+      ...initialChartState(),
+      ready: true,
+      bars: [
+        { ...b(1), volume: 9 },
+        { ...b(2), volume: 8 },
+      ],
+      plots: [
+        { id: 'rsi', values: [40, 50], kind: 'line' },
+        { id: 'vol', values: [9, 8], kind: 'histogram' },
+      ],
+      seq: 1,
+    });
+    expect(host.getAttribute('data-axis-panes')).toBe('price,volume,oscillator');
+    expect(host.getAttribute('data-axis-pane-volume')).toBe('1');
+    expect(host.getAttribute('data-axis-pane-oscillator')).toBe('1');
+    expect(painter.subpaneState().volume).toBe(true);
+    expect(painter.subpaneState().oscillator).toBe(true);
+    painter.toggleSubpaneCollapsed('volume');
+    expect(host.getAttribute('data-axis-pane-volume-collapsed')).toBe('1');
+    painter.setSubpaneCollapsed('volume', false);
+    expect(host.getAttribute('data-axis-pane-volume-collapsed')).toBe('0');
+    painter.dispose();
   });
 
   test('drawing overlay keeps stroke, label contrast, and box fill', () => {

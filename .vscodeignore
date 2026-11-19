@@ -33,6 +33,9 @@ examples/**
 !fixtures/
 !fixtures/**
 !media/walkthrough-*.md
+# Copilot agent knowledge pack (Docs-owned markdown).
+!media/agent/
+!media/agent/**
 !media/pyodide/
 !media/pyodide/**
 # Vendored hoox-pyne-backend wheel for AXIS: Install Local Engine.
@@ -81,6 +84,7 @@ okf/
 
 # Dev / AI / orchestration artifacts (build-time or repo-only; never in VSIX or installed extension)
 .openorchestrate/**
+.oo/**
 .githooks/**
 .ooignore
 llms.txt

@@ -132,6 +132,38 @@ describe('loadDeskChartState', () => {
       engineLabel: 'Pyodide',
     });
   });
+
+  test('engine facts survive a closed chart and a parsed document', async () => {
+    const facts = {
+      resolvedEngine: 'local' as const,
+      modeAuto: true,
+      localProvisioned: true,
+      allowPyodide: false,
+      proKeyPresent: true,
+      edgeCurrent: false,
+    };
+    const closed = await loadDeskChartState({
+      scriptName: 'sma.pine',
+      engineLabel: 'Local',
+      useMockBars: false,
+      engineFacts: facts,
+      uri: undefined,
+      readText: async () => '{}',
+      parse: () => ({ ok: false }),
+    });
+    expect(closed).toMatchObject(facts);
+    expect(closed.chartOpen).toBe(false);
+    const open = await loadDeskChartState({
+      scriptName: 'sma.pine',
+      engineLabel: 'Local',
+      useMockBars: false,
+      engineFacts: facts,
+      uri: 'file',
+      readText: async () => '{}',
+      parse: () => ({ ok: true, doc: { symbol: 'BTC/USDT' } }),
+    });
+    expect(open).toMatchObject({ ...facts, symbol: 'BTC/USDT', chartOpen: true });
+  });
 });
 
 describe('refreshDeskSnapshot', () => {
@@ -193,6 +225,35 @@ describe('refreshDeskSnapshot', () => {
     expect(session.get().symbol).toBe('');
     expect(session.get().scriptName).toBe('orb.pine');
     expect(session.get().engineLabel).toBe('Local');
+  });
+
+  test('a thrown load keeps host engine facts', async () => {
+    const session = new DeskSession();
+    let gen = 0;
+    await refreshDeskSnapshot({
+      getSession: () => session,
+      deactivated: () => false,
+      bump: () => ++gen,
+      current: () => gen,
+      scriptName: () => 'orb.pine',
+      load: async () => {
+        throw new Error('read failed');
+      },
+      engineLabel: () => 'Pro',
+      engineFacts: () => ({
+        resolvedEngine: 'server',
+        modeAuto: false,
+        localProvisioned: false,
+        allowPyodide: true,
+        proKeyPresent: true,
+        edgeCurrent: false,
+      }),
+    });
+    expect(session.get().scriptName).toBe('orb.pine');
+    expect(session.get().engineLabel).toBe('Pro');
+    expect(session.get().proKeyPresent).toBe(true);
+    expect(session.get().resolvedEngine).toBe('server');
+    expect(session.get().edgeCurrent).toBe(false);
   });
 
   test('drops a stale generation, a shutdown, and a replaced session', async () => {
