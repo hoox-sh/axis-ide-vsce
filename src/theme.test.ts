@@ -47,7 +47,7 @@ describe('HOOX AXIS color themes', () => {
     const theme = load('hoox-axis-dark-color-theme.json');
     expect(theme.name).toBe('HOOX AXIS');
     expect(theme.type).toBe('dark');
-    expect(theme.colors?.['editor.background']).toBe('#090b12');
+    expect(theme.colors?.['editor.background']).toBe('#030304');
     expect(theme.colors?.['charts.green']).toBe('#aad94c');
     expect(theme.colors?.['charts.red']).toBe('#f07178');
     const scopes = scopesOf(theme);
@@ -60,7 +60,7 @@ describe('HOOX AXIS color themes', () => {
     ]) {
       expect(scopes).toContain(scope);
     }
-    expect(theme.semanticTokenColors?.series).toBe('#8b9cff');
+    expect(theme.semanticTokenColors?.series).toBe('#39bae6');
     expect(theme.semanticTokenColors?.['*.simple']).toBe('#c4b5fd');
   });
 

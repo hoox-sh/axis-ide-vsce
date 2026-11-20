@@ -103,7 +103,7 @@
   border: var(--axis-border-w, 1px) solid
     var(--axis-border, var(--vscode-panel-border, rgba(128, 128, 128, 0.35)));
   border-radius: var(--axis-radius-chip, 2px);
-  background: color-mix(in oklch, var(--axis-bg-elev, #10131b) 92%, transparent);
+  background: color-mix(in oklch, var(--axis-bg-elev, #0a0b10) 92%, transparent);
   color: inherit;
   font-size: inherit;
 }
@@ -121,7 +121,7 @@
   border: var(--axis-border-w, 1px) solid
     var(--axis-border, var(--vscode-panel-border, rgba(128, 128, 128, 0.35)));
   border-radius: var(--axis-radius-panel, 6px);
-  background: var(--axis-bg-elev, var(--vscode-editorWidget-background, #10131b));
+  background: var(--axis-bg-elev, var(--vscode-editorWidget-background, #0a0b10));
   box-shadow: 0 8px 28px var(--axis-shadow-panel, rgba(0, 0, 0, 0.48));
   font-size: var(--axis-font-base, 13px);
   line-height: 1.35;
@@ -195,7 +195,7 @@
 
 #drawing-overlay.drawing-overlay .drawing-overlay__handle,
 #drawing-overlay.drawing-overlay .drawing-overlay__draft {
-  fill: var(--axis-bg, var(--vscode-editor-background, #0c0e14));
+  fill: var(--axis-bg, var(--vscode-editor-background, #030304));
   stroke: var(--axis-warn, var(--vscode-charts-yellow, #ffb454));
   stroke-width: 1.5;
 }
@@ -215,14 +215,14 @@
 }
 
 #drawing-overlay.drawing-overlay .drawing-overlay__label-bg {
-  fill: color-mix(in oklch, var(--axis-bg-elev, #10131b) 92%, transparent);
+  fill: color-mix(in oklch, var(--axis-bg-elev, #0a0b10) 92%, transparent);
   stroke: var(--axis-border, var(--vscode-panel-border, #1c2230));
   stroke-width: 1;
 }
 
 #drawing-overlay.drawing-overlay .drawing-overlay__label {
   fill: var(--axis-text, var(--vscode-editor-foreground, #bfbdb6));
-  stroke: var(--axis-bg, var(--vscode-editor-background, #0c0e14));
+  stroke: var(--axis-bg, var(--vscode-editor-background, #030304));
   stroke-width: 3px;
   paint-order: stroke fill;
   font-family: var(--axis-font, var(--vscode-font-family, system-ui, sans-serif));

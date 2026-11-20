@@ -102,7 +102,7 @@
   padding: 1px 6px;
   border: var(--axis-border-w, 1px) solid var(--axis-accent, var(--vscode-focusBorder, #007acc));
   border-radius: var(--axis-radius-chip, 2px);
-  background: var(--axis-bg-elev, var(--vscode-editorWidget-background, #10131b));
+  background: var(--axis-bg-elev, var(--vscode-editorWidget-background, #0a0b10));
   color: var(--axis-text, var(--vscode-editor-foreground, #e0e0e0));
   font-size: 10px;
   font-weight: 600;

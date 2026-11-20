@@ -6,8 +6,8 @@
 /* AXIS void-minimalism token layer — VS Code semantics first, AXIS hexes last. */
 :root {
   /* Surfaces */
-  --axis-bg:        var(--vscode-panel-background, #0c0e14);
-  --axis-bg-elev:   var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #10131b));
+  --axis-bg:        var(--vscode-panel-background, #030304);
+  --axis-bg-elev:   var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #0a0b10));
   --axis-bg-hover:  var(--vscode-list-hoverBackground, var(--vscode-toolbar-hoverBackground, #161a24));
   /* Hairlines — always 1px */
   --axis-border:        var(--vscode-panel-border, #1c2230);

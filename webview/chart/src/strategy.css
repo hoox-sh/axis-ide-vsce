@@ -105,7 +105,7 @@
   border: var(--axis-border-w, 1px) solid
     var(--axis-border-soft, var(--vscode-widget-border, rgba(128, 128, 128, 0.22)));
   border-radius: var(--axis-radius-chip, 2px);
-  background: color-mix(in srgb, var(--axis-bg, #0c0e14) 55%, transparent);
+  background: color-mix(in srgb, var(--axis-bg, #030304) 55%, transparent);
 }
 
 #chart-strategy .chart-strategy__metric-label {
@@ -276,7 +276,7 @@ button.chart-strategy__trip {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--axis-bg-elev, var(--vscode-editorWidget-background, #10131b));
+  background: var(--axis-bg-elev, var(--vscode-editorWidget-background, #0a0b10));
   color: var(--axis-dim, var(--vscode-descriptionForeground, #9aa3b2));
   font-size: 10px;
   font-weight: 600;

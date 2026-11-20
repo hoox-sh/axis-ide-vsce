@@ -301,7 +301,7 @@ export function renderStartHtml(view: StartView, nonce: string): string {
     margin: 0;
     padding: 28px 24px 40px;
     color: var(--vscode-foreground, #bfbdb6);
-    background: var(--vscode-editor-background, #0c0e14);
+    background: var(--vscode-editor-background, #030304);
     font-family: var(--vscode-font-family, sans-serif);
     font-size: 14px;
     line-height: 1.45;
