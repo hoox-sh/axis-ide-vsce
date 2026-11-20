@@ -81,8 +81,10 @@ import {
   isPineFilePath,
   openChartEditorOptions,
   resolveOpenChartReveal,
-  planSiblingChartOpen,
-  siblingAxisJsonPath,
+  planChartOpen,
+  chartPathForPine,
+  chartSaveLocationFromConfig,
+  type ChartSaveLocation,
 } from './host/open-chart';
 import { RUN_RUNNING_CONTEXT } from './host/pine-lang';
 import {
@@ -113,7 +115,7 @@ import {
 import { spawn as spawnProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { join as joinPath } from 'node:path';
+import { join as joinPath, dirname as dirnamePath } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { registerAxisBarDebugger, type AxisBarDebugHandle } from './debug/register';
 import { lastBarDebugLaunch, launchFromRun, rememberBarDebugLaunch } from './debug/snapshot';
@@ -982,9 +984,23 @@ async function profilerToggleCommand(): Promise<void> {
   );
 }
 
+/** Chart location for the current `axis.chart.location` setting. */
+function chartSaveLocationSetting(): ChartSaveLocation {
+  try {
+    return chartSaveLocationFromConfig(workspace.getConfiguration('axis.chart').get('location'));
+  } catch {
+    return 'tmp';
+  }
+}
+
+/** Active chart JSON path for a Pine file honoring `axis.chart.location`. */
+function chartPathForPineSetting(pinePath: string): string | null {
+  return chartPathForPine(pinePath, chartSaveLocationSetting());
+}
+
 async function readSiblingChartJson(pineFsPath: string): Promise<string | null> {
   try {
-    const sibling = siblingAxisJsonPath(pineFsPath);
+    const sibling = chartPathForPineSetting(pineFsPath);
     if (!sibling) return null;
     const bytes = await workspace.fs.readFile(Uri.file(sibling));
     return new TextDecoder().decode(bytes);
@@ -1717,15 +1733,12 @@ async function ensureSiblingChart(
     doc.uri.path.split('/').pop() ||
     doc.fileName.split(/[/\\]/).pop() ||
     'script.pyne';
-  const probe = planSiblingChartOpen({
-    pinePath,
-    pineFileName,
-    siblingExists: true,
-  });
-  if (!probe.ok) return;
+  const location = chartSaveLocationSetting();
+  const chartPath = chartPathForPineSetting(pinePath);
+  if (!chartPath) return;
   const openFs = findOpenChartUri()?.fsPath;
   const reveal = resolveOpenChartReveal({
-    siblingPath: probe.siblingPath,
+    siblingPath: chartPath,
     openChartFsPath: openFs,
   });
   const siblingUri = Uri.file(reveal.path);
@@ -1750,15 +1763,17 @@ async function ensureSiblingChart(
     historyBarsSetting = undefined;
   }
   const exchange = readEngineSettings().datafeedExchange;
-  const plan = planSiblingChartOpen({
+  const plan = planChartOpen({
     pinePath,
     pineFileName,
-    siblingExists: exists,
+    chartExists: exists,
     historyBarsSetting,
     exchange,
+    location,
   });
   if (!plan.ok) return;
   if (plan.writeBytes) {
+    await workspace.fs.createDirectory(Uri.file(dirnamePath(siblingUri.fsPath)));
     await workspace.fs.writeFile(siblingUri, plan.writeBytes);
   }
   if (deactivated) return;
@@ -1779,9 +1794,9 @@ async function openChartCommand(): Promise<string | undefined> {
     }
 
     await ensureSiblingChart(fsPath, doc, false);
-    const sibling = siblingAxisJsonPath(fsPath);
+    const chartPath = chartPathForPineSetting(fsPath);
     void refreshDesk();
-    return sibling ? Uri.file(sibling).toString() : undefined;
+    return chartPath ? Uri.file(chartPath).toString() : undefined;
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     const err = `AXIS: Open Chart failed: ${message}`;
@@ -1809,12 +1824,12 @@ async function pickDataCommand(): Promise<string | undefined> {
     let chartPath = fsPath;
     if (pineOk) {
       await ensureSiblingChart(fsPath, doc, true);
-      const sibling = siblingAxisJsonPath(fsPath);
-      if (!sibling) {
+      const chartPathNew = chartPathForPineSetting(fsPath);
+      if (!chartPathNew) {
         void window.showErrorMessage(OPEN_CHART_NO_PINE_MESSAGE);
         return OPEN_CHART_NO_PINE_MESSAGE;
       }
-      chartPath = sibling;
+      chartPath = chartPathNew;
     }
 
     let chartJson: string | null = null;

@@ -165,7 +165,7 @@ export const LM_TOOL_CONTRIBUTES: readonly LmToolContribute[] = [
     name: 'axis_open_chart',
     displayName: 'AXIS Open Chart',
     modelDescription:
-      'Open or focus the sibling *.axis.json chart for the active Pine buffer (reuse-one-tab; never default Beside).',
+      'Open or focus the *.axis.json chart for the active Pine buffer (reuse-one-tab; never default Beside; location follows the axis.chart.location setting).',
     toolReferenceName: 'axis_open_chart',
     canBeReferencedInPrompt: true,
     tags: ['axis', 'chart'],

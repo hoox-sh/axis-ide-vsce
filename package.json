@@ -958,6 +958,19 @@
             "default": true,
             "markdownDescription": "The sidebar flowchart sets this."
           },
+          "axis.chart.location": {
+            "type": "string",
+            "enum": [
+              "tmp",
+              "file"
+            ],
+            "default": "tmp",
+            "enumDescriptions": [
+              "Create the chart JSON in a temp folder (`<tmp>/axis-charts/<name>-<hash>.axis.json`). Keeps workspaces clean; the OS may purge it.",
+              "Create the chart JSON next to the Pine file (e.g. `strategy.axis.json`). Persists; shows up in version control."
+            ],
+            "markdownDescription": "Where `axis.openChart` creates the chart JSON for a Pine file. `tmp` (default) writes to the OS temp folder; `file` writes next to the Pine file (previous behavior). Drawings and barsPath survive either way until the file is deleted."
+          },
           "axis.datafeed.exchange": {
             "type": "string",
             "enum": [

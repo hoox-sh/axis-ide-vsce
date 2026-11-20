@@ -107,6 +107,7 @@ const EXPECTED_SETTINGS = [
   'axis.engine.local.allowDownload',
   'axis.chart.historyBars',
   'axis.chart.useMockBars',
+  'axis.chart.location',
   'axis.datafeed.exchange',
   'axis.debug.adapter',
   'axis.profiler.enabled',
@@ -491,6 +492,21 @@ suite('AXIS IDE Extension Activation', () => {
   test('default axis.chart.useMockBars is true (Sample candles for Marketplace)', () => {
     const config = vscode.workspace.getConfiguration('axis.chart');
     assert.strictEqual(config.get('useMockBars'), true);
+  });
+
+  test('default axis.chart.location is tmp with tmp/file enum', () => {
+    const config = vscode.workspace.getConfiguration('axis.chart');
+    assert.strictEqual(config.get('location'), 'tmp');
+    const cfg = (
+      pkg as {
+        contributes?: {
+          configuration?: Array<{ properties?: Record<string, { enum?: string[]; default?: unknown }> }>;
+        };
+      }
+    ).contributes?.configuration;
+    const prop = cfg?.[0]?.properties?.['axis.chart.location'];
+    assert.deepStrictEqual(prop?.enum, ['tmp', 'file']);
+    assert.strictEqual(prop?.default, 'tmp');
   });
 
   test('axis.datafeed.source is not contributed', () => {

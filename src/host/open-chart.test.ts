@@ -32,6 +32,11 @@ import {
   serializeSiblingChartDocument,
   siblingAxisJsonPath,
   siblingPineCandidates,
+  chartPathForPine,
+  chartSaveLocationFromConfig,
+  chartTmpFileName,
+  planChartOpen,
+  dirOfPath,
 } from './open-chart';
 
 describe('openChart sibling helper', () => {
@@ -226,5 +231,122 @@ describe('openChart sibling helper', () => {
     ).toBe('/w/macd.pine');
     expect(resolveChartSourcePath('/w/rsi.axis.json')).toBe('/w/rsi.pyne');
     expect(resolveChartSourcePath('/w/readme.md')).toBeNull();
+  });
+});
+
+describe('chartPathForPine / planChartOpen (location setting)', () => {
+  test('config parsing: defaults to tmp, honors file', () => {
+    expect(chartSaveLocationFromConfig(undefined)).toBe('tmp');
+    expect(chartSaveLocationFromConfig('nonsense')).toBe('tmp');
+    expect(chartSaveLocationFromConfig('tmp')).toBe('tmp');
+    expect(chartSaveLocationFromConfig('file')).toBe('file');
+    expect(chartSaveLocationFromConfig('sibling')).toBe('file');
+  });
+
+  test('tmp paths are deterministic, sanitized, and live under <tmp>/axis-charts', () => {
+    const a = chartPathForPine('/home/u/proj/My Strategy v2.pyne', 'tmp', '/tmp');
+    expect(a).toMatch(/^\/tmp\/axis-charts\/my-strategy-v2-[0-9a-f]{10}\.axis\.json$/i);
+    const b = chartPathForPine('/home/u/proj/My Strategy v2.pyne', 'tmp', '/tmp');
+    expect(b).toBe(a);
+    // Same filename, different directory → different chart file (no collision)
+    const c = chartPathForPine('/home/u/other/My Strategy v2.pyne', 'tmp', '/tmp');
+    expect(c).not.toBe(a);
+    // Non-Pine input is rejected in both modes
+    expect(chartPathForPine('/home/u/proj/readme.md', 'tmp', '/tmp')).toBeNull();
+    expect(chartPathForPine('/home/u/proj/readme.md', 'file')).toBeNull();
+  });
+
+  test('tmp file name is filesystem-safe for hostile stems', () => {
+    const name = chartTmpFileName('..\\weird/../evil name?.pyne', '/x/evil.pyne');
+    expect(name).not.toContain('/');
+    expect(name).not.toContain('\\');
+    expect(name).not.toContain('..');
+    expect(name.endsWith('.axis.json')).toBe(true);
+  });
+
+  test('file mode matches legacy sibling behavior', () => {
+    const filePath = chartPathForPine('/proj/rsi.pyne', 'file');
+    expect(filePath).toBe(siblingAxisJsonPath('/proj/rsi.pyne'));
+  });
+
+  test('planChartOpen tmp mode embeds sourceFile; file mode does not', () => {
+    const tmpPlan = planChartOpen({
+      pinePath: '/proj/rsi.pyne',
+      pineFileName: 'rsi.pyne',
+      chartExists: false,
+      tmpDir: '/tmp',
+    });
+    if (!tmpPlan.ok) throw new Error(tmpPlan.error);
+    expect(tmpPlan.chartPath.startsWith('/tmp/axis-charts/')).toBe(true);
+    expect(tmpPlan.writeBytes).toBeDefined();
+    const tmpText = new TextDecoder().decode(tmpPlan.writeBytes);
+    const tmpDoc = parseChartDocument(tmpText);
+    expect(tmpDoc.ok).toBe(true);
+    if (tmpDoc.ok) expect(tmpDoc.doc.sourceFile).toBe('/proj/rsi.pyne');
+
+    const filePlan = planChartOpen({
+      pinePath: '/proj/rsi.pyne',
+      pineFileName: 'rsi.pyne',
+      chartExists: false,
+      location: 'file',
+    });
+    if (!filePlan.ok) throw new Error(filePlan.error);
+    expect(filePlan.chartPath).toBe('/proj/rsi.axis.json');
+    expect(filePlan.writeBytes).toBeDefined();
+    const fileText = new TextDecoder().decode(filePlan.writeBytes);
+    const fileDoc = parseChartDocument(fileText);
+    expect(fileDoc.ok).toBe(true);
+    if (fileDoc.ok) expect(fileDoc.doc.sourceFile).toBe('');
+
+    const existsPlan = planChartOpen({
+      pinePath: '/proj/rsi.pyne',
+      pineFileName: 'rsi.pyne',
+      chartExists: true,
+      location: 'file',
+    });
+    if (!existsPlan.ok) throw new Error(existsPlan.error);
+    expect(existsPlan.writeBytes).toBeNull();
+  });
+
+  test('chartSourceFromScripts honors baseDir (tmp charts resolve next to their Pine file)', () => {
+    expect(
+      chartSourceFromScripts([{ id: 'a', uri: './rsi.pyne' }], '/tmp/axis-charts/x.axis.json', '/proj/src'),
+    ).toBe('/proj/src/rsi.pyne');
+    // default behavior unchanged without baseDir
+    expect(chartSourceFromScripts([{ id: 'a', uri: './rsi.pyne' }], '/proj/src/x.axis.json')).toBe(
+      '/proj/src/rsi.pyne',
+    );
+    // baseDir cannot escape via traversal
+    expect(
+      chartSourceFromScripts([{ id: 'a', uri: '../outside.pyne' }], '/tmp/x.axis.json', '/proj'),
+    ).toBeNull();
+  });
+});
+
+describe('dirOfPath + planChartOpen edges', () => {
+  test('dirOfPath returns the parent dir and handles root-ish input', () => {
+    expect(dirOfPath('/a/b/c.txt')).toBe('/a/b');
+    expect(dirOfPath('/a/b.txt')).toBe('/a');
+    expect(dirOfPath('file.txt')).toBe('');
+  });
+
+  test('planChartOpen rejects non-Pine input and survives serialization explosions', () => {
+    const notPine = planChartOpen({
+      pinePath: '/tmp/readme.md',
+      pineFileName: 'readme.md',
+      chartExists: false,
+    });
+    expect(notPine.ok).toBe(false);
+    const boom = planChartOpen({
+      pinePath: '/tmp/x.pyne',
+      pineFileName: {
+        toString() {
+          throw new Error('boom');
+        },
+      } as unknown as string,
+      chartExists: false,
+    });
+    expect(boom.ok).toBe(false);
+    if (!boom.ok) expect(boom.error).toContain('boom');
   });
 });

@@ -70,6 +70,7 @@ import { buildChartWebviewHtml } from './chart-html';
 import { handleChartWebviewMessage } from './chart-messages';
 import {
   OPEN_CHART_SOURCE_TOOL,
+  dirOfPath,
   resolveChartSourcePath,
   siblingPineCandidates,
 } from '../host/open-chart';
@@ -298,10 +299,14 @@ async function openChartSource(document: AxisChartDocument): Promise<void> {
     void window.showErrorMessage('AXIS: Open source needs a file-backed chart.');
     return;
   }
-  const preferred = resolveChartSourcePath(fsPath, document.documentData.scripts);
+  const baseDir = document.documentData.sourceFile ? dirOfPath(document.documentData.sourceFile) : undefined;
+  const preferred = resolveChartSourcePath(fsPath, document.documentData.scripts, baseDir);
+  const fallback = document.documentData.sourceFile
+    ? [document.documentData.sourceFile]
+    : siblingPineCandidates(fsPath);
   const candidates = [
     ...(preferred ? [preferred] : []),
-    ...siblingPineCandidates(fsPath),
+    ...fallback,
   ];
   const seen = new Set<string>();
   for (const candidate of candidates) {
@@ -434,6 +439,12 @@ async function paintHistoryAfterHandshake(
   const roots: string[] = [];
   if (document.uri.scheme === 'file' && document.uri.fsPath) {
     roots.push(dirname(document.uri.fsPath));
+  }
+  // Tmp-located charts (axis.chart.location = 'tmp'): also resolve relative
+  // barsPath against the Pine file's directory.
+  if (document.documentData.sourceFile) {
+    const base = dirOfPath(document.documentData.sourceFile);
+    if (base && !roots.includes(base)) roots.push(base);
   }
   for (const folder of workspace.workspaceFolders ?? []) {
     if (folder.uri.scheme === 'file') roots.push(folder.uri.fsPath);

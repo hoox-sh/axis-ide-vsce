@@ -20,6 +20,10 @@
  * `axis.openChart` — sibling `*.axis.json` beside the active Pine buffer (Q1 / Task 08).
  */
 
+import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+
 import {
   defaultChartDocument,
   serializeChartDocument,
@@ -47,6 +51,55 @@ export const OPEN_CHART_NO_PINE_MESSAGE =
 export const OPEN_CHART_SOURCE_TOOL = 'open-source';
 
 const AXIS_JSON_SUFFIX = '.axis.json';
+
+/** Where `axis.openChart` creates the `*.axis.json` chart workspace. */
+export type ChartSaveLocation = 'tmp' | 'file';
+
+/** Setting value → known mode. Unknown / unset → `tmp` (chart files out of the repo). */
+export function chartSaveLocationFromConfig(value: unknown): ChartSaveLocation {
+  return value === 'file' || value === 'sibling' ? 'file' : 'tmp';
+}
+
+/** Filesystem-safe stem for tmp chart file names. */
+function sanitizeChartStem(stem: string): string {
+  const cleaned = stem
+    .replace(/\.[^.]+$/, '')
+    .replace(/[^A-Za-z0-9._-]+/g, '-')
+    .replace(/\.{2,}/g, '.')
+    .replace(/^[-.]+|[-.]+$/g, '');
+  return (cleaned || 'chart').slice(0, 48);
+}
+
+/**
+ * Stable file name for a tmp chart: `<stem>-<hash>.axis.json`.
+ * The hash of the absolute Pine path keeps same-stem scripts from colliding.
+ */
+export function chartTmpFileName(pineFileName: string, pinePath: string): string {
+  const stem = sanitizeChartStem(String(pineFileName ?? ''));
+  const hash = createHash('sha256').update(String(pinePath)).digest('hex').slice(0, 10);
+  return `${stem}-${hash}${AXIS_JSON_SUFFIX}`;
+}
+
+/**
+ * Where the chart JSON for a Pine file goes.
+ * `tmp` → `<tmpDir|os.tmpdir()>/axis-charts/<stem>-<hash>.axis.json` (default);
+ * `file` → sibling `*.axis.json` next to the Pine file (previous behavior).
+ */
+export function chartPathForPine(
+  pinePath: string,
+  location: ChartSaveLocation,
+  tmpDir?: string,
+): string | null {
+  if (!isPineFilePath(pinePath)) return null;
+  if (location === 'file') return siblingAxisJsonPath(pinePath);
+  const stem = basename(String(pinePath));
+  return join(tmpDir ?? tmpdir(), 'axis-charts', chartTmpFileName(stem, pinePath));
+}
+
+/** Directory of a path (posix or windows separators). */
+export function dirOfPath(filePath: string): string {
+  return parentDir(String(filePath ?? ''));
+}
 
 /**
  * `vscode.ViewColumn.Active` — open/reveal in the current editor group.
@@ -97,6 +150,8 @@ export interface SiblingChartOptions {
   historyBars?: number;
   /** Default venue exchange id (`axis.datafeed.exchange`) when the base doc omits one. */
   exchange?: string;
+  /** Absolute Pine path for tmp-located charts so relative scripts still resolve. */
+  sourceFile?: string;
 }
 
 /**
@@ -161,9 +216,10 @@ export function siblingPineCandidates(chartPath: string): string[] {
 export function chartSourceFromScripts(
   scripts: unknown,
   chartPath: string,
+  baseDir?: string,
 ): string | null {
   if (!Array.isArray(scripts)) return null;
-  const dir = parentDir(String(chartPath ?? ''));
+  const dir = typeof baseDir === 'string' && baseDir.trim() ? baseDir : parentDir(String(chartPath ?? ''));
   for (const entry of scripts) {
     if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
       continue;
@@ -187,8 +243,9 @@ export function chartSourceFromScripts(
 export function resolveChartSourcePath(
   chartPath: string,
   scripts?: unknown,
+  baseDir?: string,
 ): string | null {
-  const linked = chartSourceFromScripts(scripts, chartPath);
+  const linked = chartSourceFromScripts(scripts, chartPath, baseDir);
   if (linked) return linked;
   return siblingPineCandidates(chartPath)[0] ?? null;
 }
@@ -205,7 +262,7 @@ export function defaultChartDocumentForPine(
       : MOCK_BARS_DEFAULT;
   const name = String(pineFileName ?? '').trim();
   if (!name) {
-    return { ...base, historyBars };
+    return { ...base, historyBars, ...(opts?.sourceFile ? { sourceFile: opts.sourceFile } : {}) };
   }
   const id = name.replace(/\.[^.]+$/, '') || name;
   return {
@@ -215,6 +272,7 @@ export function defaultChartDocumentForPine(
     exchange: base.exchange || opts?.exchange || DEFAULT_VENUE_EXCHANGE,
     source: base.source || opts?.exchange || DEFAULT_VENUE_EXCHANGE,
     scripts: [{ id, uri: `./${name}`, inputs: {} }],
+    ...(opts?.sourceFile ? { sourceFile: opts.sourceFile } : {}),
   };
 }
 
@@ -257,6 +315,45 @@ export function planSiblingChartOpen(input: {
       ...(input.exchange ? { exchange: input.exchange } : {}),
     });
     return { ok: true, siblingPath, writeBytes };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    return { ok: false, error: `AXIS: Open Chart failed: ${message}` };
+  }
+}
+
+/**
+ * Pure plan for openChart create-or-open at the configured location
+ * (`tmp` by default, `file` = legacy sibling beside the Pine file).
+ */
+export function planChartOpen(input: {
+  pinePath: string;
+  pineFileName: string;
+  chartExists: boolean;
+  historyBarsSetting?: number;
+  /** `axis.datafeed.exchange` for new charts (bybit when unset). */
+  exchange?: string;
+  /** Default `tmp`. */
+  location?: ChartSaveLocation;
+  /** Override for tests; defaults to os.tmpdir(). */
+  tmpDir?: string;
+}):
+  | { ok: true; chartPath: string; writeBytes: Uint8Array | null }
+  | { ok: false; error: string } {
+  try {
+    const location = input.location ?? 'tmp';
+    const chartPath = chartPathForPine(input.pinePath, location, input.tmpDir);
+    if (!chartPath) {
+      return { ok: false, error: OPEN_CHART_NO_PINE_MESSAGE };
+    }
+    if (input.chartExists) {
+      return { ok: true, chartPath, writeBytes: null };
+    }
+    const writeBytes = serializeSiblingChartDocument(input.pineFileName, {
+      historyBars: input.historyBarsSetting,
+      ...(input.exchange ? { exchange: input.exchange } : {}),
+      ...(location === 'tmp' ? { sourceFile: input.pinePath } : {}),
+    });
+    return { ok: true, chartPath, writeBytes };
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     return { ok: false, error: `AXIS: Open Chart failed: ${message}` };

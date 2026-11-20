@@ -50,6 +50,8 @@ export interface AxisChartDocV1 {
   source: string;
   /** Workspace-relative or absolute `.csv` OHLCV file (Pick Data). Empty = unused. */
   barsPath: string;
+  /** Absolute Pine path the chart was created from (tmp-located charts resolve scripts against it). Empty = unset. */
+  sourceFile?: string;
 }
 
 export type ParseChartOk = { ok: true; doc: AxisChartDocV1 };
@@ -77,6 +79,7 @@ export function defaultChartDocument(): AxisChartDocV1 {
     engine: 'server',
     source: '',
     barsPath: '',
+    sourceFile: '',
   };
 }
 
@@ -136,6 +139,7 @@ export function normalizeChartDocument(raw: Record<string, unknown>): AxisChartD
     engine: asString(raw.engine, base.engine),
     source: asString(raw.source, base.source),
     barsPath: asString(raw.barsPath, base.barsPath).trim(),
+    sourceFile: asString(raw.sourceFile, base.sourceFile ?? '').trim(),
   };
 }
 
@@ -224,6 +228,7 @@ export function serializeChartDocument(doc: AxisChartDocV1): string {
     engine: doc.engine,
     source: doc.source,
     barsPath: doc.barsPath,
+    sourceFile: doc.sourceFile ?? '',
   };
   return `${JSON.stringify(payload, null, 2)}\n`;
 }

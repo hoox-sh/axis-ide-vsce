@@ -73,7 +73,7 @@ import {
 } from '../editors/chart-document';
 import { applyChartDocumentQuiet } from '../editors/chart-editor';
 import { isCsvBarsPath, toStoredBarsPath } from '../host/csv-bars';
-import { PINE_LANGUAGE_ID, isPineFilePath, siblingAxisJsonPath } from '../host/open-chart';
+import { PINE_LANGUAGE_ID, isPineFilePath, chartPathForPine, chartSaveLocationFromConfig } from '../host/open-chart';
 import { listLastChartFulls } from '../run/chart-bus';
 import { scrubSecrets } from '../run/scrub';
 import { buildInspectTradePayload } from '../debug/selected-trade';
@@ -144,13 +144,19 @@ async function resolveChartPath(): Promise<
     };
   }
   if (chartOk) return { ok: true, chartPath: fsPath };
-  const sibling = siblingAxisJsonPath(fsPath);
-  if (!sibling) {
-    return { ok: false, error: 'AXIS: Open Chart / sibling *.axis.json is required first.' };
+  let location: 'tmp' | 'file' = 'tmp';
+  try {
+    location = chartSaveLocationFromConfig(workspace.getConfiguration('axis.chart').get('location'));
+  } catch {
+    location = 'tmp';
   }
-  // Ensure sibling exists via the same command path users use.
+  const chartPath = chartPathForPine(fsPath, location);
+  if (!chartPath) {
+    return { ok: false, error: 'AXIS: Open Chart / *.axis.json is required first.' };
+  }
+  // Ensure the chart exists via the same command path users use.
   await commands.executeCommand(LM_COMMAND.openChart);
-  return { ok: true, chartPath: sibling };
+  return { ok: true, chartPath };
 }
 
 async function applyStructuredPickData(input: Record<string, unknown>): Promise<unknown> {
