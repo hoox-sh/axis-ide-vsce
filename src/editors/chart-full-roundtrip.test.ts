@@ -729,7 +729,7 @@ describe('chart.delta merge + seq gap → requestReload', () => {
     const bare = shapeMarkersFromPlots([b(1)], [{ id: 'sig', values: [1], kind: 'shape' }]);
     expect(bare).toHaveLength(1);
     expect(bare[0]?.text).toBe('');
-    expect(bare[0]?.color).toBe('#d2a6ff');
+    expect(bare[0]?.color).toBe('#8b9cff');
     const div = normalizeDivergence({
       engines: ['server', 'pyodide'],
       count: 2,

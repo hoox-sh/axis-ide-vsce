@@ -17,11 +17,11 @@
   --axis-text:  var(--vscode-foreground, var(--axis-terminal-fg));
   --axis-dim:    var(--vscode-descriptionForeground, #9aa3b2);
   --axis-faint:  color-mix(in oklch, var(--vscode-descriptionForeground, #9aa3b2) 70%, transparent);
-  /* Terminal accent palette — measured from the reference terminal render
-     (ayu-dark ground): warm off-white, periwinkle, cyan, lime, amber.
-     Used selectively; VS Code theme variables win when present. */
+  /* Accent palette — body text sampled from the reference terminal render
+     (ayu-dark ground); accents stay the classic AXIS periwinkle with the
+     terminal's cyan/lime/amber as secondary accents. VS Code theme wins. */
   --axis-terminal-fg:   #bfbdb6;
-  --axis-periwinkle:    #d2a6ff;
+  --axis-periwinkle:    #8b9cff;
   --axis-cyan:          #39bae6;
   --axis-lime:          #aad94c;
   --axis-amber:         #ffb454;

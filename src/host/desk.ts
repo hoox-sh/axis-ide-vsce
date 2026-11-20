@@ -631,7 +631,7 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     --desk-control-h: 28px;
     --desk-label: 11px;
     --desk-label-tracking: 0.06em;
-    --desk-focus: var(--vscode-focusBorder, #d2a6ff);
+    --desk-focus: var(--vscode-focusBorder, #8b9cff);
     --desk-border: var(--vscode-widget-border, rgba(128, 128, 128, 0.45));
     --desk-dim: var(--vscode-descriptionForeground, #9aa3b2);
     --desk-btn-bg: var(--vscode-button-background, #0e639c);
@@ -860,7 +860,7 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     flex: 0 0 auto;
   }
   .pill[data-run="idle"] { color: var(--desk-dim); }
-  .pill[data-run="running"] { color: var(--vscode-textLink-foreground, #d2a6ff); }
+  .pill[data-run="running"] { color: var(--vscode-textLink-foreground, #8b9cff); }
   .pill[data-run="ok"] { color: var(--vscode-testing-iconPassed, #aad94c); }
   .pill[data-run="error"] { color: var(--vscode-errorForeground, #f07178); }
   .pill[data-run="stopped"] { color: var(--vscode-editorWarning-foreground, #ffb454); }

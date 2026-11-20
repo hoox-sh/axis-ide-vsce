@@ -50,7 +50,7 @@ import { applyPlotWindow, plotPoints, plotTimeAt } from './state';
 /** HOOX AXIS chart palette — up, down, accent. Matches the HOOX AXIS theme. */
 const AXIS_UP = '#aad94c';
 const AXIS_DOWN = '#f07178';
-const AXIS_ACCENT = '#d2a6ff';
+const AXIS_ACCENT = '#8b9cff';
 const AXIS_WARN = '#ffb454';
 
 const PLOT_COLORS = [

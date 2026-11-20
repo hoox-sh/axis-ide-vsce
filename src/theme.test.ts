@@ -60,7 +60,7 @@ describe('HOOX AXIS color themes', () => {
     ]) {
       expect(scopes).toContain(scope);
     }
-    expect(theme.semanticTokenColors?.series).toBe('#d2a6ff');
+    expect(theme.semanticTokenColors?.series).toBe('#8b9cff');
     expect(theme.semanticTokenColors?.['*.simple']).toBe('#c4b5fd');
   });
 

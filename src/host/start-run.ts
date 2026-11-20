@@ -283,10 +283,10 @@ export function renderStartHtml(view: StartView, nonce: string): string {
     --start-gap-lg: 16px;
     --start-radius: 10px;
     --start-radius-ctl: 6px;
-    --start-focus: var(--vscode-focusBorder, #d2a6ff);
+    --start-focus: var(--vscode-focusBorder, #8b9cff);
     --start-border: var(--vscode-widget-border, rgba(128, 128, 128, 0.4));
     --start-dim: var(--vscode-descriptionForeground, #9aa3b2);
-    --start-link: var(--vscode-textLink-foreground, #d2a6ff);
+    --start-link: var(--vscode-textLink-foreground, #8b9cff);
     --start-ok: var(--vscode-testing-iconPassed, #aad94c);
     --start-bad: var(--vscode-errorForeground, #f07178);
     --start-card-bg: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.08));

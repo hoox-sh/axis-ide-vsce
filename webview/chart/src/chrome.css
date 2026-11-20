@@ -34,7 +34,7 @@
     --axis-btn-secondary-hover-bg,
     var(--vscode-button-secondaryHoverBackground, var(--axis-bg-hover, rgba(128, 128, 128, 0.35)))
   );
-  border-color: color-mix(in oklch, var(--axis-accent, #d2a6ff) 50%, var(--axis-border, #1c2230));
+  border-color: color-mix(in oklch, var(--axis-accent, #8b9cff) 50%, var(--axis-border, #1c2230));
   color: var(--axis-text, var(--vscode-editor-foreground, #bfbdb6));
 }
 
@@ -44,7 +44,7 @@
 
 #chart-toolbar .chart-toolbar__btn:focus-visible {
   outline: none;
-  box-shadow: var(--axis-focus-ring, 0 0 0 3px color-mix(in oklch, var(--axis-accent, #d2a6ff) 18%, transparent));
+  box-shadow: var(--axis-focus-ring, 0 0 0 3px color-mix(in oklch, var(--axis-accent, #8b9cff) 18%, transparent));
 }
 
 #chart-toolbar .chart-toolbar__btn.is-active,
@@ -154,7 +154,7 @@
 
 #chart-layers .chart-layers__item input {
   margin: 0;
-  accent-color: var(--axis-accent, var(--vscode-focusBorder, #d2a6ff));
+  accent-color: var(--axis-accent, var(--vscode-focusBorder, #8b9cff));
 }
 
 #chart-data-window .chart-data-window__table {
