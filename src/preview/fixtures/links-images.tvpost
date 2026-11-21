@@ -1,0 +1,7 @@
+Valid [url=https://example.com/docs]docs[/url] link.
+
+Invalid [url=javascript:alert(1)]click[/url] here.
+
+[image]https://cdn.example.com/chart.png[/image]
+
+[image]notaurl[/image]

@@ -172,6 +172,7 @@ import {
   type StatusbarHost,
 } from './statusbar';
 import { registerAxisDesk } from './views/axis-desk';
+import { PreviewPanel } from './preview/preview-panel';
 import { type StartPanel, registerStartPanel } from './views/start-panel';
 import { probeHost, runStartChoice } from './host/start-apply';
 import {
@@ -209,6 +210,7 @@ export const COMMANDS = {
   profilerShow: 'axis.profiler.show',
   profilerToggle: 'axis.profiler.toggle',
   deskSelect: 'axis.desk.select',
+  previewPost: 'axis.previewPost',
 } as const;
 
 const PYNE_EXT_ID = 'hoox-sh.pyne';
@@ -235,6 +237,8 @@ let statusbar: AxisStatusbar | undefined;
 let desk: DeskSession | undefined;
 /** How-to-run panel. One instance for the session. */
 let startPanel: StartPanel | undefined;
+/** Post preview panel (axis.previewPost). One per window. */
+let previewPanel: PreviewPanel | undefined;
 /** Stale-refresh guard for desk snapshots (bumped on every refresh). */
 const deskGuard = makeGenerationGuard();
 let deskScriptName = '';
@@ -2164,6 +2168,7 @@ export function activate(context: ExtensionContext): void {
     commands.registerCommand(COMMANDS.profilerShow, () => void profilerShowCommand()),
     commands.registerCommand(COMMANDS.profilerToggle, () => void profilerToggleCommand()),
     commands.registerCommand(COMMANDS.deskSelect, (choice?: unknown) => deskSelectCommand(choice)),
+    commands.registerCommand(COMMANDS.previewPost, () => previewPanel?.reveal()),
   );
 
   // AXIS IDE statusbar item (HOOX logo) with a click popup.
@@ -2212,6 +2217,13 @@ export function activate(context: ExtensionContext): void {
   );
   const panel = startPanel;
   context.subscriptions.push({ dispose: () => panel.dispose() });
+  previewPanel = new PreviewPanel();
+  context.subscriptions.push({
+    dispose: () => {
+      previewPanel?.dispose();
+      previewPanel = undefined;
+    },
+  });
   // Auto-reveal until a card finishes or the user skips. Closing the panel
   // without either must not permanently hide first-run.
   if (
@@ -2314,4 +2326,10 @@ export function deactivate(): void {
     // The panel may already be gone.
   }
   startPanel = undefined;
+  try {
+    previewPanel?.dispose();
+  } catch {
+    // The panel may already be gone.
+  }
+  previewPanel = undefined;
 }

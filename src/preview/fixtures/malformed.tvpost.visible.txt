@@ -1,0 +1,4 @@
+[b]Unclosed bold
+[chart]not a tag[/chart]
+Orphan: [/i] here.
+missing target (invalid link)

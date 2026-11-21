@@ -91,6 +91,7 @@ const EXPECTED_COMMANDS = [
   'axis.engine.menu',
   'axis.start',
   'axis.desk.select',
+  'axis.previewPost',
 ] as const;
 const EXPECTED_SETTINGS = [
   'axis.telemetry.offline',

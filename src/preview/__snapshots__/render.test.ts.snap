@@ -1,0 +1,56 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`render snapshots renders basic.tvpost 1`] = `
+"<p><strong>Daily trend notes</strong></p>
+<p>Staying <em>patient</em> with <s>FOMO</s> entries.</p>
+<p><a href="https://example.com/strategy" rel="noopener noreferrer" target="_blank">Full write-up</a> - watching <span class="pv-symbol">$SPY</span> above <span class="pv-symbol">$AMEX:SPY</span>.</p>"
+`;
+
+exports[`render snapshots renders links-images.tvpost 1`] = `
+"<p>Valid <a href="https://example.com/docs" rel="noopener noreferrer" target="_blank">docs</a> link.</p>
+<p>Invalid click (invalid link) here.</p>
+<figure class="pv-image-placeholder"><figcaption>TradingView image — not loaded in preview</figcaption><span class="pv-image-url">https://cdn.example.com/chart.png</span></figure>
+<p>[image]notaurl[/image]</p>"
+`;
+
+exports[`render snapshots renders lists.tvpost 1`] = `
+"<p><strong>Plan</strong></p>
+<ul><li>Wait for the retest</li><li>Size down on confirmation<br>continuation line</li></ul>
+<ol><li>Entry on break</li><li>Stop below the wick</li></ol>"
+`;
+
+exports[`render snapshots renders malformed.tvpost 1`] = `
+"<p>[b]Unclosed bold</p>
+<p>[chart]not a tag[/chart]</p>
+<p>Orphan: [/i] here.</p>
+<p>missing target (invalid link)</p>"
+`;
+
+exports[`render snapshots renders quote-pine.tvpost 1`] = `
+"<blockquote><p><strong>Desk note</strong></p>
+<pre><code class="language-pine">//@version=6
+indicator(&quot;Demo&quot;)
+plot(close, color=color.teal)
+</code></pre></blockquote>
+<p>After the quote.</p>"
+`;
+
+exports[`render snapshots renders xss.tvpost 1`] = `
+"<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>
+<p>&lt;img src=x onerror=alert(1)&gt;</p>
+<p><strong>&lt;svg onload=alert(1)&gt;</strong></p>
+<p>click (invalid link)</p>
+<p>click (invalid link)</p>
+<p>click (invalid link)</p>
+<p>click (invalid link)</p>
+<p>click (invalid link)</p>
+<p>[image]javascript:alert(1)[/image]</p>
+<figure class="pv-image-placeholder"><figcaption>TradingView image — not loaded in preview</figcaption><span class="pv-image-url">https://evil.example/x.png&quot; onerror=&quot;alert(1)</span></figure>
+<blockquote><p>&lt;iframe src=&quot;https://evil.example&quot;&gt;&lt;/iframe&gt;</p></blockquote>
+<ul><li>&lt;script&gt;alert(1)&lt;/script&gt;</li></ul>
+<pre><code class="language-pine">&lt;/code&gt;&lt;/pre&gt;&lt;script&gt;alert(1)&lt;/script&gt;</code></pre>
+<p>[/b]</p>
+<p>[b]unclosed</p>
+<p>[b]<em>x[/b]</em></p>
+<p>Null:  before and  after<br>Bidi: ‮ after</p>"
+`;

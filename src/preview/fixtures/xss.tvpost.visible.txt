@@ -1,0 +1,19 @@
+<script>alert(1)</script>
+<img src=x onerror=alert(1)>
+<svg onload=alert(1)>
+click (invalid link)
+click (invalid link)
+click (invalid link)
+click (invalid link)
+click (invalid link)
+[image]javascript:alert(1)[/image]
+TradingView image — not loaded in preview
+https://evil.example/x.png" onerror="alert(1)
+<iframe src="https://evil.example"></iframe>
+<script>alert(1)</script>
+</code></pre><script>alert(1)</script>
+[/b]
+[b]unclosed
+[b]x[/b]
+Null: before and after
+Bidi: ‮ after

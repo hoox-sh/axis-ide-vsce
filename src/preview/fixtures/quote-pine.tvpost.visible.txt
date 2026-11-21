@@ -1,0 +1,5 @@
+Desk note
+//@version=6
+indicator("Demo")
+plot(close, color=color.teal)
+After the quote.

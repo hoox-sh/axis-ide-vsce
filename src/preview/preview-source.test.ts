@@ -1,0 +1,129 @@
+// Copyright (C) 2026 jango_blockchained
+//
+// This file is part of AXIS IDE (hoox-sh.axis-ide).
+//
+// AXIS IDE is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, version 3 of the License only.
+//
+// AXIS IDE is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with AXIS IDE.  If not, see <https://www.gnu.org/licenses/>.
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { describe, expect, test } from 'bun:test';
+import { baseName, createDebouncer, resolvePreviewSource } from './preview-source';
+
+describe('resolvePreviewSource', () => {
+  test('selection wins over everything', () => {
+    const out = resolvePreviewSource({ fileName: 'notes.tvpost', selection: '[b]hi[/b]', text: 'full' });
+    expect(out).toEqual({ kind: 'selection', badge: 'Selection', text: '[b]hi[/b]', fileName: 'notes.tvpost' });
+  });
+
+  test('whitespace-only selection falls through to the file', () => {
+    const out = resolvePreviewSource({ fileName: 'notes.tvpost', selection: '   \n ', text: 'full' });
+    expect(out).toEqual({ kind: 'file', badge: '.tvpost', text: 'full', fileName: 'notes.tvpost' });
+  });
+
+  test('.tvpost file previews whole document', () => {
+    const out = resolvePreviewSource({ fileName: 'C:\\posts\\draft.tvpost', text: 'doc' });
+    expect(out).toEqual({ kind: 'file', badge: '.tvpost', text: 'doc', fileName: 'draft.tvpost' });
+  });
+
+  test('.txt and .md files preview whole document with Whole file badge', () => {
+    expect(resolvePreviewSource({ fileName: 'a.txt', text: 't' })).toMatchObject({
+      kind: 'file',
+      badge: 'Whole file',
+    });
+    expect(resolvePreviewSource({ fileName: 'a.MD', text: 't' })).toMatchObject({
+      kind: 'file',
+      badge: 'Whole file',
+    });
+  });
+
+  test('.pine without selection is empty state', () => {
+    expect(resolvePreviewSource({ fileName: 'script.pine', text: 'code' })).toEqual({ kind: 'empty' });
+  });
+
+  test('no editor at all is empty state', () => {
+    expect(resolvePreviewSource({})).toEqual({ kind: 'empty' });
+  });
+
+  test('selection without a document keeps an empty file name', () => {
+    const out = resolvePreviewSource({ selection: 'x' });
+    expect(out).toEqual({ kind: 'selection', badge: 'Selection', text: 'x', fileName: '' });
+  });
+});
+
+describe('baseName', () => {
+  test('handles posix and windows paths', () => {
+    expect(baseName('/a/b/c.tvpost')).toBe('c.tvpost');
+    expect(baseName('C:\\a\\b\\c.tvpost')).toBe('c.tvpost');
+    expect(baseName('c.tvpost')).toBe('c.tvpost');
+  });
+});
+
+describe('createDebouncer', () => {
+  function fakeTimers() {
+    let now = 0;
+    const queue = new Map<number, () => void>();
+    let id = 0;
+    return {
+      timers: {
+        set(cb: () => void, _ms: number) {
+          const handle = ++id;
+          queue.set(handle, cb);
+          return handle;
+        },
+        clear(handle: unknown) {
+          queue.delete(handle as number);
+        },
+      },
+      flush() {
+        const pending = [...queue.values()];
+        queue.clear();
+        for (const cb of pending) cb();
+      },
+      pendingCount: () => queue.size,
+    };
+  }
+
+  test('trailing edge only: multiple calls coalesce', () => {
+    const { timers, flush, pendingCount } = fakeTimers();
+    let calls = 0;
+    const debounced = createDebouncer(() => { calls++; }, 250, timers);
+    debounced();
+    debounced();
+    debounced();
+    expect(calls).toBe(0);
+    expect(pendingCount()).toBe(1);
+    flush();
+    expect(calls).toBe(1);
+  });
+
+  test('cancel drops the pending call', () => {
+    const { timers, flush, pendingCount } = fakeTimers();
+    let calls = 0;
+    const debounced = createDebouncer(() => { calls++; }, 250, timers);
+    debounced();
+    debounced.cancel();
+    expect(pendingCount()).toBe(0);
+    flush();
+    expect(calls).toBe(0);
+  });
+
+  test('pending() reports scheduled state', () => {
+    const { timers, flush } = fakeTimers();
+    const debounced = createDebouncer(() => undefined, 250, timers);
+    expect(debounced.pending()).toBe(false);
+    debounced();
+    expect(debounced.pending()).toBe(true);
+    flush();
+    expect(debounced.pending()).toBe(false);
+  });
+});

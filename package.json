@@ -1,7 +1,7 @@
 {
   "name": "axis-ide",
   "displayName": "AXIS IDE",
-  "description": "AXIS charts for Pine Script and PYNE: run a script beside the editor, paint plots and strategy results, and step bars. Part of the HOOX stack. Depends on PYNE. Unofficial \u2014 not affiliated with TradingView, Inc.",
+  "description": "AXIS charts for Pine Script and PYNE: run a script beside the editor, paint plots and strategy results, and step bars. Part of the HOOX stack. Depends on PYNE. Unofficial — not affiliated with TradingView, Inc.",
   "version": "0.5.1",
   "packageManager": "bun@1.4.4",
   "publisher": "hoox-sh",
@@ -88,7 +88,8 @@
     "onCommand:axis.profiler.toggle",
     "onView:axis.desk",
     "onDebug:axis-bar",
-    "workspaceContains:**/*.axis.json"
+    "workspaceContains:**/*.axis.json",
+    "onCommand:axis.previewPost"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -269,6 +270,11 @@
         "command": "axis.profiler.toggle",
         "title": "Toggle Run Profiler",
         "category": "AXIS"
+      },
+      {
+        "command": "axis.previewPost",
+        "title": "AXIS: Preview Post",
+        "category": "AXIS"
       }
     ],
     "breakpoints": [
@@ -351,6 +357,11 @@
           "command": "axis.openChart",
           "when": "editorLangId == pinescript || resourceExtname == .pyne || resourceExtname == .pine || resourceExtname == .pinev5 || resourceExtname == .pinev6 || resourceExtname == .pinescript",
           "group": "axis@2"
+        },
+        {
+          "command": "axis.previewPost",
+          "when": "editorHasSelection || resourceExtname == .tvpost",
+          "group": "navigation@9"
         }
       ],
       "view/title": [
@@ -433,6 +444,10 @@
         },
         {
           "command": "axis.engine.menu"
+        },
+        {
+          "command": "axis.previewPost",
+          "when": "editorTextFocus"
         }
       ]
     },
@@ -445,7 +460,7 @@
           {
             "id": "axis.firstPlot.open",
             "title": "Open the fixture",
-            "description": "Opens `orb.pine` and the sibling chart (`barsPath` \u2192 `sample-bars.csv`). Sample candles are on by default; use **AXIS: Pick Data** for Sample or CSV, or open `examples/`.\n[Open fixture](command:axis.openWalkthroughFixture)",
+            "description": "Opens `orb.pine` and the sibling chart (`barsPath` → `sample-bars.csv`). Sample candles are on by default; use **AXIS: Pick Data** for Sample or CSV, or open `examples/`.\n[Open fixture](command:axis.openWalkthroughFixture)",
             "media": {
               "markdown": "media/walkthrough-first-plot.md"
             }
@@ -489,7 +504,7 @@
       {
         "name": "axis_run_script",
         "displayName": "AXIS Run Script",
-        "modelDescription": "Run the active Pine/PYNE buffer through AXIS IDE orchestration. Returns a scrubbed run summary (ids/status only \u2014 never secrets or full plot arrays).",
+        "modelDescription": "Run the active Pine/PYNE buffer through AXIS IDE orchestration. Returns a scrubbed run summary (ids/status only — never secrets or full plot arrays).",
         "toolReferenceName": "axis_run_script",
         "canBeReferencedInPrompt": true,
         "userDescription": "Run the active Pine script on the AXIS chart.",
@@ -636,7 +651,7 @@
       {
         "name": "axis_set_config",
         "displayName": "AXIS Set Config",
-        "modelDescription": "Update AXIS settings the product already exposes (engine mode/endpoint, mock bars, Coinbase or Bybit, statusbar, profiler). Never accepts API keys \u2014 use axis_secrets_prompt. Returns the applied patch.",
+        "modelDescription": "Update AXIS settings the product already exposes (engine mode/endpoint, mock bars, Coinbase or Bybit, statusbar, profiler). Never accepts API keys — use axis_secrets_prompt. Returns the applied patch.",
         "toolReferenceName": "axis_set_config",
         "canBeReferencedInPrompt": true,
         "tags": [
@@ -702,7 +717,7 @@
       {
         "name": "axis_get_status",
         "displayName": "AXIS Get Status",
-        "modelDescription": "Scrubbed snapshot: settings, secrets presence (set/missing only), engine status, and last-run summary (counts only \u2014 no plot arrays or key material).",
+        "modelDescription": "Scrubbed snapshot: settings, secrets presence (set/missing only), engine status, and last-run summary (counts only — no plot arrays or key material).",
         "toolReferenceName": "axis_get_status",
         "canBeReferencedInPrompt": true,
         "tags": [
@@ -791,7 +806,7 @@
       {
         "name": "axis_secrets_prompt",
         "displayName": "AXIS Secrets Prompt",
-        "modelDescription": "Secret flows only: status (presence), promptPro, promptWorker, or clear. Never accepts or returns key values \u2014 prompts use SecretStorage UI.",
+        "modelDescription": "Secret flows only: status (presence), promptPro, promptWorker, or clear. Never accepts or returns key values — prompts use SecretStorage UI.",
         "toolReferenceName": "axis_secrets_prompt",
         "canBeReferencedInPrompt": true,
         "tags": [
@@ -890,7 +905,7 @@
               "pyodide"
             ],
             "default": "server",
-            "markdownDescription": "Engine selection. `server` (default) posts to `#axis.engine.endpoint#` \u2014 the hosted `pynescript.online` endpoint, keyless. `local` starts the managed `pyne-backend` on loopback. `pyodide` forces the Wasm calculator. `auto` prefers local when provisioned, else `server`."
+            "markdownDescription": "Engine selection. `server` (default) posts to `#axis.engine.endpoint#` — the hosted `pynescript.online` endpoint, keyless. `local` starts the managed `pyne-backend` on loopback. `pyodide` forces the Wasm calculator. `auto` prefers local when provisioned, else `server`."
           },
           "axis.engine.endpoint": {
             "type": "string",
@@ -918,7 +933,7 @@
           "axis.engine.local.python": {
             "type": "string",
             "default": "python3",
-            "markdownDescription": "Python 3.10\u20133.13 executable used by **AXIS: Install Local Engine** to create the extension-owned venv under `globalStorage/pyne-engine`. Ignored once `axis.engine.local.command` points at an installed backend."
+            "markdownDescription": "Python 3.10–3.13 executable used by **AXIS: Install Local Engine** to create the extension-owned venv under `globalStorage/pyne-engine`. Ignored once `axis.engine.local.command` points at an installed backend."
           },
           "axis.engine.local.package": {
             "type": "string",
@@ -928,13 +943,13 @@
           "axis.engine.local.allowDownload": {
             "type": "boolean",
             "default": true,
-            "markdownDescription": "When the default `python3` is missing or outside 3.10\u20133.13, **AXIS: Install Local Engine** downloads a pinned standalone CPython 3.12 build (~50 MB, SHA-256 verified) from python-build-standalone into `globalStorage/pyne-runtime`. Disable for air-gapped machines and set `#axis.engine.local.python#` instead."
+            "markdownDescription": "When the default `python3` is missing or outside 3.10–3.13, **AXIS: Install Local Engine** downloads a pinned standalone CPython 3.12 build (~50 MB, SHA-256 verified) from python-build-standalone into `globalStorage/pyne-runtime`. Disable for air-gapped machines and set `#axis.engine.local.python#` instead."
           },
           "axis.engine.allowRemoteEndpoint": {
             "type": "boolean",
             "default": false,
             "scope": "application",
-            "markdownDescription": "When false (default), non-official remote endpoints are rejected so a Pro Bearer key is not sent off-machine. The official `pynescript.online` host is always allowed. **Application (user) scope only** \u2014 workspace settings cannot enable remote endpoints. Opt in only for trusted remote Pro hosts."
+            "markdownDescription": "When false (default), non-official remote endpoints are rejected so a Pro Bearer key is not sent off-machine. The official `pynescript.online` host is always allowed. **Application (user) scope only** — workspace settings cannot enable remote endpoints. Opt in only for trusted remote Pro hosts."
           },
           "axis.engine.allowPyodide": {
             "type": "boolean",
@@ -982,7 +997,7 @@
               "Coinbase Exchange public candles. Chart symbols stay pair-form: BTC/USD maps to BTC-USD. 4h is not offered.",
               "Bybit v5 public spot klines. Chart symbols stay pair-form: BTC/USDT maps to BTCUSDT. Default when Sample candles are off and no venue is saved."
             ],
-            "markdownDescription": "Venue for live bars, used when `axis.chart.useMockBars` is `false` and the chart file sets no `barsPath` CSV. `bybit` (default): Bybit v5 public spot klines (`BTC/USDT` \u2192 `BTCUSDT`). `coinbase`: Coinbase Exchange public candles (`BTC/USD` \u2192 `BTC-USD`); 4h is not offered. Pair-form symbols. The sidebar flowchart sets this."
+            "markdownDescription": "Venue for live bars, used when `axis.chart.useMockBars` is `false` and the chart file sets no `barsPath` CSV. `bybit` (default): Bybit v5 public spot klines (`BTC/USDT` → `BTCUSDT`). `coinbase`: Coinbase Exchange public candles (`BTC/USD` → `BTC-USD`); 4h is not offered. Pair-form symbols. The sidebar flowchart sets this."
           },
           "axis.statusbar.enabled": {
             "type": "boolean",

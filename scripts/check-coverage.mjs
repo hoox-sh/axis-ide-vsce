@@ -40,6 +40,7 @@ export const INCLUDE = [
   'src/secrets/',
   'src/editors/',
   'src/run/',
+  'src/preview/',
 ];
 
 /** Unanchored substrings so relative SF paths like `out/x` still match. */
@@ -56,6 +57,8 @@ export const EXCLUDE = [
   'lightweight-charts',
   // VS Code API shims — covered by electron; pure helpers live beside them.
   'editors/chart-editor.ts',
+  // VS Code API shim (webview panel) — pure helpers are covered instead.
+  'preview/preview-panel.ts',
 ];
 
 export function normalize(file) {

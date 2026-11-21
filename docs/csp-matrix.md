@@ -17,19 +17,23 @@ boots from that read-only copy; the jsDelivr fallback
 only after a `1+1` smoke **and** a pynescript Runtime smoke (trusted wheel via
 micropip).
 
-## Enforced (chart primary + AXIS desk + start screen) — default
+## Enforced (chart primary + AXIS desk + start screen + post preview) — default
 
-| Directive | Chart (`axis.chart`) | Desk (`axis.desk`) | Start (`axis.start`) |
-| --- | --- | --- | --- |
-| `default-src` | `'none'` | `'none'` | `'none'` |
-| `base-uri` | `'none'` | `'none'` | `'none'` |
-| `form-action` | `'none'` | `'none'` | `'none'` |
-| `script-src` | `${webview.cspSource}` | `'none'` | `'nonce-<random>'` |
-| `style-src` | `${webview.cspSource} 'unsafe-inline'` | `'nonce-<random>'` | `'nonce-<random>'` |
-| `img-src` | `${webview.cspSource} data: blob:` | `'none'` | `'none'` |
-| `connect-src` | `'none'` | `'none'` | `'none'` |
-| `worker-src` | _(omitted)_ | _(omitted)_ | _(omitted)_ |
-| Inline `<script>` | **Forbidden** (src= only) | **Forbidden** (no script at all) | **One** nonce script |
+| Directive | Chart (`axis.chart`) | Desk (`axis.desk`) | Start (`axis.start`) | Preview (`axis.previewPost`) |
+| --- | --- | --- | --- | --- |
+| `default-src` | `'none'` | `'none'` | `'none'` | `'none'` |
+| `base-uri` | `'none'` | `'none'` | `'none'` | `'none'` |
+| `form-action` | `'none'` | `'none'` | `'none'` | `'none'` |
+| `script-src` | `${webview.cspSource}` | `'none'` | `'nonce-<random>'` | `'none'` |
+| `style-src` | `${webview.cspSource} 'unsafe-inline'` | `'nonce-<random>'` | `'nonce-<random>'` | `'nonce-<random>'` |
+| `img-src` | `${webview.cspSource} data: blob:` | `'none'` | `'none'` | `'none'` |
+| `connect-src` | `'none'` | `'none'` | `'none'` | `'none'` |
+| `font-src` | _(omitted)_ | _(omitted)_ | _(omitted)_ | `'none'` |
+| `media-src` | _(omitted)_ | _(omitted)_ | _(omitted)_ | `'none'` |
+| `object-src` | _(omitted)_ | _(omitted)_ | _(omitted)_ | `'none'` |
+| `frame-src` | _(omitted)_ | _(omitted)_ | _(omitted)_ | `'none'` |
+| `worker-src` | _(omitted)_ | _(omitted)_ | _(omitted)_ | `'none'` |
+| Inline `<script>` | **Forbidden** (src= only) | **Forbidden** (no script at all) | **One** nonce script | **Forbidden** (no script at all) |
 
 The desk's buttons are `command:` links from a fixed allowlist in `DESK_ACTIONS`. Snapshot text (symbol, script name, engine) is escaped and never becomes a command id. `enableScripts` is false. `enableCommandUris` is that allowlist, not `true`.
 
@@ -38,6 +42,8 @@ The start screen's script only posts `{ type: 'choose', id }` or `{ type: 'back'
 The chart keeps `style-src 'unsafe-inline'` because the chart runtime sets element styles. Its stylesheet still loads via `asWebviewUri` from `dist/webview/chart/` under `localResourceRoots`. Lightweight Charts is bundled into the chart `main.js` (no CDN).
 
 The desk and the start screen inline one `<style nonce>` block and do not use `'unsafe-inline'`. They load no extension files. The start screen is the only webview whose `script-src` is a nonce instead of `${webview.cspSource}`. Neither view sets `retainContextWhenHidden`. The extension repaints the document from host state when the view is shown again.
+
+The post preview (`axis.previewPost`, `src/preview/preview-html.ts`) has no script at all — not even a nonce — and no images, fonts, media, objects or frames. It declares `font-src`, `media-src`, `object-src` and `frame-src` as `'none'` in addition to the shared directives. Its single `<style nonce>` carries the preview theme; the body is escaped at render time by `src/preview/render.ts` and the panel sets `enableScripts: false`, `enableCommandUris: false`, `localResourceRoots: []`, `retainContextWhenHidden: false`. The preview never fetches anything; `[image]` renders a placeholder figure with the (escaped) URL as text.
 
 ## vs AXIS PWA (`public/_headers`)
 

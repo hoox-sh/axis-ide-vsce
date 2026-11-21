@@ -1,0 +1,10 @@
+[quote]
+[b]Desk note[/b]
+
+[pine]//@version=6
+indicator("Demo")
+plot(close, color=color.teal)
+[/pine]
+[/quote]
+
+After the quote.
