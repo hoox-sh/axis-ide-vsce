@@ -64,7 +64,8 @@ describe('run envelope extras', () => {
     expect(r.overlay).toBe(true);
     expect(r.strategy?.trades).toHaveLength(1);
     expect(r.strategy?.trades[0]?.kind).toBe('entry');
-    expect(r.strategy?.trades[0]?.price).toBe(1.5);
+    // Market fills land on the open of the fill bar (ohlc[0]).
+    expect(r.strategy?.trades[0]?.price).toBe(1);
     expect(r.strategy?.equity).toEqual([100, 110]);
     expect(r.strategy?.stats.entries).toBe(1);
     expect(r.strategy?.stats.netProfit).toBe(10);
@@ -197,11 +198,98 @@ describe('run envelope extras', () => {
       plots: [{ foo: 1 }],
       series: { __equity: ['nope', { foo: 1 }] },
       window: {},
-      events: [{ kind: 'entry', id: '  ', ohlc: [1, 2, 3, 'x'] }],
+      events: [{ kind: 'entry', id: '  ', ohlc: ['x', 2, 3, 'x'] }],
     });
     expect(r.window).toBeUndefined();
     expect(r.strategy?.trades[0]?.id).toBe('t0');
     expect(r.strategy?.trades[0]?.price).toBeUndefined();
     expect(r.strategy?.equity).toBeUndefined();
+  });
+
+});
+
+describe('recorded engine payload (pynescript.online, 2026-11-21)', () => {
+  // Trimmed but faithful copy of the POST /run response for a two-sided
+  // round-trip strategy (entry L -> close, entry S -> close_all). The engine
+  // emits order placements AND fills; close fills arrive as `close` events
+  // followed by an `order` echo with comment "fill*".
+  const recorded = {
+    status: 'success',
+    script_id: 'abc123',
+    run_id: 'run1',
+    meta: { script_type: 'strategy', script_name: 'AXIS roundtrip probe' },
+    series: { plot_0: [1, 2, 3] },
+    events: [
+      { kind: 'order', id: 'L', direction: 'long', qty: 2, bar_index: 1, bar_time: 1700000000000, order_type: 'market', limit: null, stop: null, ohlc: [99.54793244193958, 100.58366526201246, 98.99577133124595, 100.54986533781536], comment: null },
+      { kind: 'entry', id: 'L', direction: 'long', qty: 2, bar_index: 2, bar_time: 1700000900000, ohlc: [100.54986533781536, 101.57784735533667, 100.3366493682628, 101.39647368389873], comment: null },
+      { kind: 'order', id: 'L', direction: 'long', qty: 2, bar_index: 2, bar_time: 1700000900000, order_type: 'market', limit: null, stop: null, ohlc: [100.54986533781536, 101.57784735533667, 100.3366493682628, 101.39647368389873], comment: 'fill' },
+      { kind: 'close', id: 'L', direction: 'long', qty: 2, bar_index: 10, bar_time: 1700009000000, ohlc: [102.48746967242461, 103.66788786260223, 102.19476935350401, 103.30180538466801], comment: 'take profit' },
+      { kind: 'close', id: 'L', direction: 'long', qty: 2, bar_index: 11, bar_time: 1700009900000, ohlc: [103.30180538466801, 104.74737234704041, 102.31537886916645, 103.8480576743777], comment: 'take profit' },
+      { kind: 'order', id: 'L:close', direction: 'short', qty: 2, bar_index: 11, bar_time: 1700009900000, order_type: 'market', limit: null, stop: null, ohlc: [103.30180538466801, 104.74737234704041, 102.31537886916645, 103.8480576743777], comment: 'fill:take profit' },
+      { kind: 'order', id: 'S', direction: 'short', qty: 1, bar_index: 20, bar_time: 1700018000000, order_type: 'market', limit: null, stop: null, ohlc: [106.38133879790989, 106.9257492661158, 104.89782515620358, 105.76899633540111], comment: null },
+      { kind: 'entry', id: 'S', direction: 'short', qty: 1, bar_index: 21, bar_time: 1700018900000, ohlc: [105.76899633540111, 106.92277337683097, 105.09815320922546, 106.19860143875339], comment: null },
+      { kind: 'order', id: 'S', direction: 'short', qty: 1, bar_index: 21, bar_time: 1700018900000, order_type: 'market', limit: null, stop: null, ohlc: [105.76899633540111, 106.92277337683097, 105.09815320922546, 106.19860143875339], comment: 'fill' },
+      { kind: 'close', id: null, direction: 'short', qty: 1, bar_index: 40, bar_time: 1700036000000, ohlc: [99.07952860273214, 99.18505267005801, 98.06951360754519, 98.62900988049644], comment: 'flat' },
+      { kind: 'close_all', id: null, direction: null, qty: null, bar_index: 40, bar_time: 1700036000000, ohlc: [99.07952860273214, 99.18505267005801, 98.06951360754519, 98.62900988049644], comment: 'flat' },
+      { kind: 'close', id: 'close', direction: 'short', qty: 1, bar_index: 41, bar_time: 1700036900000, ohlc: [98.62900988049644, 99.92736469950083, 98.45904393387565, 99.15861198144317], comment: 'flat' },
+      { kind: 'order', id: 'close:close', direction: 'long', qty: 1, bar_index: 41, bar_time: 1700036900000, order_type: 'market', limit: null, stop: null, ohlc: [98.62900988049644, 99.92736469950083, 98.45904393387565, 99.15861198144317], comment: 'fill:flat' },
+    ],
+  } as unknown as Record<string, unknown>;
+
+  test('extractStrategy keeps fills only and reads fill prices from the open', () => {
+    const s = extractStrategy(recorded);
+    expect(s).toBeDefined();
+    expect(s?.stats.trades).toBe(4);
+    expect(s?.stats.entries).toBe(2);
+    expect(s?.stats.exits).toBe(2);
+    expect(s?.trades.map((t) => t.kind)).toEqual(['entry', 'close', 'entry', 'close']);
+    expect(s?.trades.map((t) => t.price)).toEqual([
+      100.54986533781536, // entry L @ bar 2 open
+      103.30180538466801, // close L fill @ bar 11 open
+      105.76899633540111, // entry S @ bar 21 open
+      98.62900988049644, // close fill @ bar 41 open
+    ]);
+    // ms bar_time normalized to seconds
+    expect(s?.trades[0]?.time).toBe(1700000000 + 900);
+  });
+
+  test('mapEngineResponse reads script_type/script_name from meta', () => {
+    const mapped = mapEngineResponse(recorded);
+    expect(mapped.scriptType).toBe('strategy');
+    expect(mapped.scriptName).toBe('AXIS roundtrip probe');
+    expect(mapped.strategy?.stats.trades).toBe(4);
+  });
+
+  test('full pipeline pairing produces the two round trips', async () => {
+    const { buildStrategyReport } = await import('../../webview/chart/src/strategy-metrics');
+    const mapped = mapEngineResponse(recorded);
+    const report = buildStrategyReport({
+      trades: mapped.strategy?.trades ?? [],
+      equity: mapped.strategy?.equity,
+      stats: mapped.strategy?.stats,
+    });
+    expect(report.ambiguous).toBe(false);
+    expect(report.closedTrades).toBe(2);
+    expect(report.winRate).toBe(1);
+    expect(report.profitFactor).toBe(Number.POSITIVE_INFINITY);
+    expect(report.grossLoss).toBe(0);
+    expect(report.grossProfit).toBeCloseTo(12.64386654860997, 10);
+    expect(report.netProfit).toBeCloseTo(12.64386654860997, 10);
+    expect(report.netProfitSource).toBe('trades');
+    expect(report.averageTrade).toBeCloseTo(6.321933274304985, 10);
+    expect(report.maxDrawdown).toBe(0);
+    expect(report.maxDrawdownSource).toBe('realized');
+  });
+
+  test('legacy payload without fill echoes keeps every exit-family event', () => {
+    const legacy = {
+      events: [
+        { kind: 'entry', id: 'L', direction: 'long', qty: 1, price: 100, bar_time: 10, ohlc: [100, 101, 99, 100] },
+        { kind: 'close', id: 'L', direction: 'long', qty: 1, bar_time: 20, ohlc: [110, 111, 109, 110] },
+      ],
+    };
+    const s = extractStrategy(legacy as unknown as Record<string, unknown>);
+    expect(s?.trades).toHaveLength(2);
+    expect(s?.stats.exits).toBe(1);
   });
 });

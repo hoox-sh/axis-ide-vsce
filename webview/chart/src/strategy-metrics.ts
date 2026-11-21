@@ -29,8 +29,10 @@
  *
  * Net profit is stats.netProfit, else a same-unit sum of closes, else
  * last equity minus first. Max drawdown is the equity peak-to-trough
- * drop, not a percent. Missing inputs stay null — no fee, point value,
- * or quantity is invented.
+ * drop, not a percent; when the engine emits no equity series it is the
+ * peak-to-trough drop of cumulative realized round-trip P&L (open-trade
+ * excursions are not visible). Missing inputs stay null — no fee, point
+ * value, or quantity is invented.
  */
 
 /** Trade fields the report can see. Matches `StrategyTradeView`. */
@@ -76,8 +78,15 @@ export interface StrategyReport {
   /** Gross profit / |gross loss|. Infinity when wins exist and losses do not. */
   profitFactor: number | null;
   averageTrade: number | null;
-  /** Absolute peak-to-trough drop on equity. Not a percent. */
+  /**
+   * Absolute peak-to-trough drop, not a percent. From the equity curve when
+   * the engine emits one; otherwise from cumulative realized round-trip P&L
+   * (open-trade excursions are not visible to this fallback — see
+   * `maxDrawdownSource`).
+   */
   maxDrawdown: number | null;
+  /** Where maxDrawdown came from. Null when unavailable. */
+  maxDrawdownSource: 'equity' | 'realized' | null;
   grossProfit: number | null;
   /** Sum of losing closes, ≤ 0. Not an absolute value. */
   grossLoss: number | null;
@@ -308,6 +317,31 @@ function maxDrawdownOf(points: number[] | null): number | null {
   return maxDrop;
 }
 
+/**
+ * Drawdown of the cumulative realized round-trip P&L curve (baseline 0).
+ * Used only when the engine emits no equity series. Honors the same unit
+ * consistency rule as the other trip aggregates: mixed units → null.
+ * Excludes open-trade excursions — the engine exposes no equity path.
+ */
+function realizedDrawdownOf(trips: readonly RoundTrip[]): number | null {
+  let sum = 0;
+  let peak = 0;
+  let maxDrop = 0;
+  const units = new Set<TradeResultUnit>();
+  let priced = 0;
+  for (const trip of trips) {
+    if (trip.result === null || trip.resultUnit === null) continue;
+    units.add(trip.resultUnit);
+    priced += 1;
+    sum += trip.result;
+    if (sum > peak) peak = sum;
+    const drop = peak - sum;
+    if (drop > maxDrop) maxDrop = drop;
+  }
+  if (priced === 0 || units.size > 1) return null;
+  return maxDrop;
+}
+
 function summarize(trips: readonly RoundTrip[]): {
   winRate: number;
   profitFactor: number | null;
@@ -380,6 +414,13 @@ export function buildStrategyReport(input: {
 }): StrategyReport {
   const paired = pairRoundTrips(input.trades ?? []);
   const spark = finiteEquity(input.equity);
+  const trips = paired.ambiguous ? null : paired.trips;
+  // Equity curve wins; otherwise fall back to realized round-trip P&L.
+  const equityDrawdown = maxDrawdownOf(spark);
+  const realizedDrawdown = equityDrawdown === null && trips ? realizedDrawdownOf(trips) : null;
+  const maxDrawdown = equityDrawdown ?? realizedDrawdown;
+  const maxDrawdownSource: StrategyReport['maxDrawdownSource'] =
+    equityDrawdown !== null ? 'equity' : realizedDrawdown !== null ? 'realized' : null;
   const summary = paired.ambiguous ? null : summarize(paired.trips);
   const reported = input.stats?.netProfit;
   let netProfit: number | null = null;
@@ -407,7 +448,8 @@ export function buildStrategyReport(input: {
     winRate: summary?.winRate ?? null,
     profitFactor: summary?.profitFactor ?? null,
     averageTrade: summary?.averageTrade ?? null,
-    maxDrawdown: maxDrawdownOf(spark),
+    maxDrawdown,
+    maxDrawdownSource,
     grossProfit: summary?.grossProfit ?? null,
     grossLoss: summary?.grossLoss ?? null,
     resultUnit: summary?.resultUnit ?? null,

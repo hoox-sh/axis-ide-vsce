@@ -67,7 +67,9 @@ describe('strategy report metrics', () => {
     expect(report.averageTrade).toBe(10);
     expect(report.grossProfit).toBe(10);
     expect(report.grossLoss).toBe(0);
-    expect(report.maxDrawdown).toBeNull();
+    // No equity curve: realized-PnL drawdown of a single winning trip is 0.
+    expect(report.maxDrawdown).toBe(0);
+    expect(report.maxDrawdownSource).toBe('realized');
     expect(report.spark).toBeNull();
   });
 
@@ -479,5 +481,63 @@ describe('strategy report metrics', () => {
       }),
     ]);
     expect(csv).toBe(`${STRATEGY_CSV_HEADER}\n"a,b",entry,long,1,0.3,5,"say ""hi"""`);
+  });
+});
+
+describe('realized drawdown fallback (no equity series)', () => {
+  test('peak-to-trough of cumulative realized P&L', () => {
+    const report = buildStrategyReport({
+      trades: [
+        leg('A', 'entry', { direction: 'long', price: 10, qty: 1 }),
+        leg('A', 'exit', { direction: 'long', price: 20, qty: 1 }), // +10
+        leg('B', 'entry', { direction: 'long', price: 30, qty: 1 }),
+        leg('B', 'exit', { direction: 'long', price: 22, qty: 1 }), // -8
+        leg('C', 'entry', { direction: 'long', price: 22, qty: 1 }),
+        leg('C', 'exit', { direction: 'long', price: 21, qty: 1 }), // -1
+      ],
+    });
+    // cumsum: 10 -> 2 -> 1; peak 10; max drop = 10 - 1 = 9
+    expect(report.maxDrawdown).toBe(9);
+    expect(report.maxDrawdownSource).toBe('realized');
+  });
+
+  test('equity curve wins over the realized fallback', () => {
+    const report = buildStrategyReport({
+      trades: [
+        leg('A', 'entry', { direction: 'long', price: 10, qty: 1 }),
+        leg('A', 'exit', { direction: 'long', price: 20, qty: 1 }),
+      ],
+      equity: [100, 80, 120],
+    });
+    expect(report.maxDrawdown).toBe(20);
+    expect(report.maxDrawdownSource).toBe('equity');
+  });
+
+  test('mixed units yield no realized drawdown', () => {
+    const report = buildStrategyReport({
+      trades: [
+        leg('A', 'entry', { direction: 'long', price: 10, qty: 1 }),
+        leg('A', 'exit', { direction: 'long', price: 20, qty: 1 }), // 10 money
+        leg('B', 'entry', { direction: 'long', price: 5 }),
+        leg('B', 'exit', { direction: 'long', price: 9 }), // 4 points
+      ],
+    });
+    expect(report.maxDrawdown).toBeNull();
+    expect(report.maxDrawdownSource).toBeNull();
+  });
+
+  test('no priced trips yields null, all-winner curve yields zero', () => {
+    const none = buildStrategyReport({ trades: [leg('A', 'entry', { direction: 'long' })] });
+    expect(none.maxDrawdown).toBeNull();
+    expect(none.maxDrawdownSource).toBeNull();
+
+    const winners = buildStrategyReport({
+      trades: [
+        leg('A', 'entry', { direction: 'long', price: 10, qty: 1 }),
+        leg('A', 'exit', { direction: 'long', price: 12, qty: 1 }),
+      ],
+    });
+    expect(winners.maxDrawdown).toBe(0);
+    expect(winners.maxDrawdownSource).toBe('realized');
   });
 });

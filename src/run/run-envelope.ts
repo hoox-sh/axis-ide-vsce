@@ -87,13 +87,79 @@ function numericColumn(raw: unknown): (number | null)[] | undefined {
   return values;
 }
 
-const TRADE_KINDS = new Set(['entry', 'exit', 'close', 'close_all', 'order']);
+const TRADE_KINDS = new Set(['entry', 'exit', 'close', 'close_all']);
+
+/**
+ * Fill detection. The PYNE compile engine emits BOTH a placement event when a
+ * market/limit order is placed and a separate fill event once it executes:
+ *
+ * - entries: placement is `order`, fill is `entry` — pairing already saw only `entry`.
+ * - closes/exits: placement is `close`/`exit` at the signal bar; the fill is
+ *   ANOTHER `close` at the execution bar, immediately followed by an `order`
+ *   "fill" echo (`_apply_fill` in strategy_broker.py). `close_all` is a bare
+ *   marker for the placement-side closes.
+ *
+ * Treating placements as trades double-counts every exit and pushes the
+ * pairing into "ambiguous", which blanks every metric card. So exit-family
+ * events are kept only when they are confirmed fills (placement is dropped).
+ * When the payload carries no fill echoes at all (other engine builds), the
+ * legacy behavior is kept: every exit-family event counts as a fill.
+ */
+const FILL_ECHO = /^fill\b/i;
+
+function eventKind(event: Record<string, unknown>): string {
+  return String(event.kind ?? event.type ?? '')
+    .trim()
+    .toLowerCase();
+}
+
+function isFillEcho(event: Record<string, unknown>): boolean {
+  if (eventKind(event) !== 'order') return false;
+  const comment = typeof event.comment === 'string' ? event.comment.trim() : '';
+  return FILL_ECHO.test(comment);
+}
+
+/** Indices (into the pre-filtered event list) that are fills, not placements. */
+function markFillIndices(events: Record<string, unknown>[]): Set<number> {
+  const fills = new Set<number>();
+  const hasEcho = events.some(isFillEcho);
+  for (let i = 0; i < events.length; i++) {
+    const event = events[i];
+    if (!event) continue;
+    const kind = eventKind(event);
+    if (kind === 'entry') {
+      fills.add(i);
+      continue;
+    }
+    if (kind !== 'exit' && kind !== 'close' && kind !== 'close_all') continue;
+    if (!hasEcho) {
+      // Legacy payload without placement/fill duplication: every event is a fill.
+      fills.add(i);
+      continue;
+    }
+    if (kind === 'close_all') continue; // marker only; the fills arrive as `close`
+    // Fill iff, scanning past cancel noise, the next event is a fill echo.
+    for (let j = i + 1; j < events.length; j++) {
+      const next = events[j];
+      if (!next) continue;
+      const nk = eventKind(next);
+      if (nk === 'cancel' || nk === 'cancel_all') continue;
+      if (isFillEcho(next)) fills.add(i);
+      break;
+    }
+  }
+  return fills;
+}
 
 function priceFromEvent(entry: Record<string, unknown>): number | undefined {
   const direct = num(entry.price) ?? num(entry.limit) ?? num(entry.stop);
   if (direct !== null) return direct;
   const ohlc = entry.ohlc;
   if (Array.isArray(ohlc) && ohlc.length >= 4) {
+    // Market fills execute at the open of the fill bar (engine fills pending
+    // orders at next-bar open), so prefer the open over the close.
+    const open = num(ohlc[0]);
+    if (open !== null) return open;
     const close = num(ohlc[3]);
     if (close !== null) return close;
   }
@@ -106,16 +172,39 @@ function timeFromEvent(entry: Record<string, unknown>): number | undefined {
   return raw > 1e11 ? Math.round(raw / 1000) : raw;
 }
 
-/** Pair strategy.* events into a trades table (never throws). */
+/** Top-level (snake_case or camelCase) or `meta.*` string (engine puts script_type/script_name under meta). */
+function rawMetaString(raw: Record<string, unknown>, snakeKey: string, camelKey: string): string | undefined {
+  for (const key of [snakeKey, camelKey]) {
+    const direct = raw[key];
+    if (typeof direct === 'string' && direct.trim()) return direct.trim();
+  }
+  const meta = isPlainObject(raw.meta) ? raw.meta : undefined;
+  for (const key of [snakeKey, camelKey]) {
+    const nested = meta?.[key];
+    if (typeof nested === 'string' && nested.trim()) return nested.trim();
+  }
+  return undefined;
+}
+
+/** Pair strategy.* events into a trades table of FILLS (never throws). */
 export function extractStrategy(raw: Record<string, unknown>): StrategyReport | undefined {
   try {
-    const events = Array.isArray(raw.events) ? raw.events : [];
+    const events: Record<string, unknown>[] = [];
+    if (Array.isArray(raw.events)) {
+      for (const item of raw.events) {
+        if (isPlainObject(item)) events.push(item);
+      }
+    }
+    const fillIndices = markFillIndices(events);
     const trades: StrategyTrade[] = [];
     for (let i = 0; i < events.length; i++) {
+      if (!fillIndices.has(i)) continue;
       const entry = events[i];
-      if (!isPlainObject(entry)) continue;
+      if (!entry) continue;
       const kind = String(entry.kind ?? entry.type ?? '').trim().toLowerCase();
       if (!TRADE_KINDS.has(kind)) continue;
+      const qtyRaw = num(entry.qty);
+      if (qtyRaw !== null && qtyRaw <= 0) continue; // no-op event, never a fill
       const id =
         typeof entry.id === 'string' && entry.id.trim()
           ? entry.id.trim()
@@ -142,7 +231,7 @@ export function extractStrategy(raw: Record<string, unknown>): StrategyReport | 
       numericColumn(series.equity) ??
       numericColumn(series.__netprofit);
 
-    const scriptType = String(raw.script_type ?? raw.scriptType ?? '').toLowerCase();
+    const scriptType = (rawMetaString(raw, 'script_type', 'scriptType') ?? '').toLowerCase();
     if (trades.length === 0 && !equity && scriptType !== 'strategy') {
       return undefined;
     }
@@ -228,9 +317,9 @@ export function attachRunEnvelope<T extends RunEnvelopeFields>(
     if (window) result.window = window;
     const errorKind = typeof raw.error_kind === 'string' ? raw.error_kind.trim() : '';
     if (errorKind) result.errorKind = errorKind;
-    const scriptType = typeof raw.script_type === 'string' ? raw.script_type.trim() : '';
+    const scriptType = rawMetaString(raw, 'script_type', 'scriptType');
     if (scriptType) result.scriptType = scriptType;
-    const scriptName = typeof raw.script_name === 'string' ? raw.script_name.trim() : '';
+    const scriptName = rawMetaString(raw, 'script_name', 'scriptName');
     if (scriptName) result.scriptName = scriptName;
     if (typeof raw.overlay === 'boolean') result.overlay = raw.overlay;
     const strategy = extractStrategy(raw);

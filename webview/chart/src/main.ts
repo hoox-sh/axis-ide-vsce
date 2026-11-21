@@ -797,7 +797,12 @@ function metricCards(report: StrategyReport): Array<{ label: string; value: stri
       label: 'Max drawdown',
       value: report.maxDrawdown === null ? '—' : formatPlain(report.maxDrawdown),
       tone: toneClass(report.maxDrawdown, 'drawdown'),
-      title: report.maxDrawdown === null ? 'Needs an equity curve' : 'Peak to trough on equity',
+      title:
+        report.maxDrawdown === null
+          ? 'Needs an equity curve or priced round trips'
+          : report.maxDrawdownSource === 'realized'
+            ? 'Peak to trough of realized round-trip P&L (engine emits no equity curve)'
+            : 'Peak to trough on equity',
     },
     {
       label: 'Gross profit',
