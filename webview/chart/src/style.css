@@ -380,6 +380,42 @@ body {
   vector-effect: non-scaling-stroke;
 }
 
+.chart-shell[data-axis-tool]:not([data-axis-tool='']) .chart-host {
+  cursor: crosshair;
+}
+
+.chart-text-input {
+  position: absolute;
+  z-index: 6;
+  min-width: 140px;
+  padding: 3px 8px;
+  font-family: var(--vscode-font-family, system-ui, sans-serif);
+  font-size: 12px;
+  color: var(--axis-text, var(--vscode-input-foreground, #e8eaee));
+  background: var(--vscode-input-background, var(--axis-bg-elev, #10131b));
+  border: 1px solid var(--axis-accent, var(--vscode-focusBorder, #8b9cff));
+  border-radius: 4px;
+  outline: none;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+}
+
+.drawing-overlay__text {
+  fill: var(--vscode-charts-orange, #ce9178);
+  font-size: 11px;
+  font-family: var(--vscode-font-family, system-ui, sans-serif);
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.6);
+  stroke-width: 2.5px;
+  dominant-baseline: auto;
+}
+
+.drawing-overlay__user-ellipse {
+  fill: rgba(206, 145, 120, 0.14);
+  stroke: var(--vscode-charts-orange, #ce9178);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
 .drawing-overlay__draft {
   fill: var(--vscode-charts-orange, #ce9178);
   stroke: none;

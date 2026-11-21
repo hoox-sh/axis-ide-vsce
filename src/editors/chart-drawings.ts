@@ -26,16 +26,22 @@ import type { AxisChartDocV1 } from './chart-document';
 
 export const DRAWING_TOOL_TRENDLINE = 'trendline' as const;
 export const DRAWING_TOOL_RAY = 'ray' as const;
+export const DRAWING_TOOL_ARROW = 'arrow' as const;
 export const DRAWING_TOOL_RECT = 'rect' as const;
+export const DRAWING_TOOL_ELLIPSE = 'ellipse' as const;
 export const DRAWING_TOOL_HLINE = 'hline' as const;
 export const DRAWING_TOOL_VLINE = 'vline' as const;
+export const DRAWING_TOOL_TEXT = 'text' as const;
 
 export const DRAWING_TOOLS = [
   DRAWING_TOOL_TRENDLINE,
   DRAWING_TOOL_RAY,
+  DRAWING_TOOL_ARROW,
   DRAWING_TOOL_RECT,
+  DRAWING_TOOL_ELLIPSE,
   DRAWING_TOOL_HLINE,
   DRAWING_TOOL_VLINE,
+  DRAWING_TOOL_TEXT,
 ] as const;
 
 export type DrawingToolId = (typeof DRAWING_TOOLS)[number];
@@ -44,9 +50,12 @@ export type DrawingToolId = (typeof DRAWING_TOOLS)[number];
 const TOOL_ARITY: Record<DrawingToolId, number> = {
   trendline: 2,
   ray: 2,
+  arrow: 2,
   rect: 2,
+  ellipse: 2,
   hline: 1,
   vline: 1,
+  text: 1,
 };
 
 export function isDrawingTool(value: string): value is DrawingToolId {
@@ -62,8 +71,10 @@ export interface ChartDrawingPoint {
 export interface CommittedDrawing {
   id: string;
   tool: DrawingToolId;
-  /** One point for hline/vline, two for trendline/ray/rect. */
+  /** One point for hline/vline/text, two for trendline/ray/arrow/rect/ellipse. */
   points: ChartDrawingPoint[];
+  /** Text drawings only: the label to paint. */
+  text?: string;
 }
 
 /** @deprecated Kept for source compatibility; use {@link CommittedDrawing}. */
@@ -109,7 +120,13 @@ export function normalizeCommittedDrawing(raw: unknown): CommittedDrawing | null
       if (!p) return null;
       points.push(p);
     }
-    return { id, tool, points };
+    const drawing: CommittedDrawing = { id, tool, points };
+    if (tool === DRAWING_TOOL_TEXT) {
+      const text = typeof raw.text === 'string' ? raw.text.trim() : '';
+      if (!text) return null;
+      drawing.text = text.slice(0, 512);
+    }
+    return drawing;
   } catch {
     return null;
   }
@@ -161,6 +178,7 @@ export function appendDrawingToDoc(
     id: drawing.id,
     tool: drawing.tool,
     points: drawing.points.map((p) => ({ time: p.time, price: p.price })),
+    ...(drawing.text ? { text: drawing.text } : {}),
   });
   return { ...doc, drawings: next };
 }

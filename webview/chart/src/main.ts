@@ -28,6 +28,8 @@ import {
   createDrawingOverlay,
   createDrawingPlacer,
   createLwcCoordAdapter,
+  nextDrawingId,
+  type ChartPoint,
   type DrawingOverlay,
 } from './drawings';
 import { createChartPainter, type ChartCrosshairSample, type ChartPainter } from './paint';
@@ -74,6 +76,9 @@ let apiRef: VsCodeApi | null = null;
 let rangeUnsub: (() => void) | null = null;
 let crosshairUnsub: (() => void) | null = null;
 const placer = createDrawingPlacer();
+/** Text tool: point chosen on the chart, waiting for the inline label editor. */
+let pendingTextPoint: ChartPoint | null = null;
+let textInputEl: HTMLInputElement | null = null;
 const hiddenPlots = new Set<string>();
 const OPEN_SOURCE_TOOL = 'open-source';
 /** Hide overlays when static lookahead grep fired. Not a live-safe proof. */
@@ -165,12 +170,80 @@ function postCommit(api: VsCodeApi, drawing: UserDrawing): void {
         id: drawing.id,
         tool: drawing.tool,
         points: drawing.points.map((p) => ({ time: p.time, price: p.price })),
+        ...(drawing.text !== undefined ? { text: drawing.text } : {}),
       },
       ts: Date.now(),
     });
   } catch {
     // host may be gone
   }
+}
+
+/** Commit the pending inline text edit (empty text cancels). */
+function commitTextInput(): void {
+  const input = textInputEl;
+  const point = pendingTextPoint;
+  textInputEl = null;
+  pendingTextPoint = null;
+  const stage = document.getElementById('chart-stage');
+  if (input) {
+    input.removeEventListener('keydown', onTextInputKeydown);
+    input.remove();
+  }
+  if (stage) stage.classList.remove('is-editing-text');
+  const text = input?.value.trim() ?? '';
+  if (!point || !text) return;
+  const drawing: UserDrawing = { id: nextDrawingId(), tool: 'text', points: [point], text };
+  state = { ...state, drawings: [...state.drawings.filter((d) => d.id !== drawing.id), drawing] };
+  if (apiRef) postCommit(apiRef, drawing);
+  redrawOverlay();
+}
+
+function cancelTextInput(): void {
+  if (textInputEl) {
+    textInputEl.removeEventListener('keydown', onTextInputKeydown);
+    textInputEl.remove();
+    textInputEl = null;
+  }
+  pendingTextPoint = null;
+  const stage = document.getElementById('chart-stage');
+  stage?.classList.remove('is-editing-text');
+}
+
+function onTextInputKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    commitTextInput();
+  } else if (event.key === 'Escape') {
+    event.stopPropagation();
+    cancelTextInput();
+  }
+}
+
+function openTextInput(anchorClient: { x: number; y: number }, point: ChartPoint): void {
+  cancelTextInput();
+  const stage = document.getElementById('chart-stage');
+  if (!stage) return;
+  const rect = stage.getBoundingClientRect();
+  pendingTextPoint = point;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.id = 'chart-text-input';
+  input.className = 'chart-text-input';
+  input.maxLength = 256;
+  input.placeholder = 'Label…';
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  input.style.left = `${Math.max(4, anchorClient.x - rect.left - 8)}px`;
+  input.style.top = `${Math.max(4, anchorClient.y - rect.top - 12)}px`;
+  input.addEventListener('keydown', onTextInputKeydown);
+  input.addEventListener('blur', () => commitTextInput());
+  input.addEventListener('mousedown', (event) => event.stopPropagation());
+  input.addEventListener('click', (event) => event.stopPropagation());
+  stage.appendChild(input);
+  stage.classList.add('is-editing-text');
+  textInputEl = input;
+  window.setTimeout(() => input.focus(), 0);
 }
 
 function redrawOverlay(): void {
@@ -1494,6 +1567,8 @@ function syncDebugButtons(): void {
 
 function onStageClick(event: MouseEvent): void {
   if (disposed || !apiRef) return;
+  // The inline text editor owns the pointer while open; blur commits it.
+  if (textInputEl) return;
   if (placer.tool === null) {
     const t = event.target;
     if (
@@ -1541,6 +1616,11 @@ function onStageClick(event: MouseEvent): void {
   );
   const point = coords.toChartPoint(x, y);
   if (!point) return;
+
+  if (placer.tool === 'text') {
+    openTextInput({ x: event.clientX, y: event.clientY }, point);
+    return;
+  }
 
   const committed = placer.onClick(point);
   if (committed) {
@@ -1594,6 +1674,10 @@ function main(): void {
   toolbar?.addEventListener('click', onToolbarClick);
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || disposed) return;
+    if (textInputEl) {
+      cancelTextInput();
+      return;
+    }
     if (placer.tool) {
       placer.setTool(null);
       syncToolButton();

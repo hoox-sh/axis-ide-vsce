@@ -26,12 +26,15 @@ import type { EngineDrawing, UserDrawing } from './state';
 
 export const TOOL_TRENDLINE = 'trendline' as const;
 export const TOOL_RAY = 'ray' as const;
+export const TOOL_ARROW = 'arrow' as const;
 export const TOOL_RECT = 'rect' as const;
+export const TOOL_ELLIPSE = 'ellipse' as const;
 export const TOOL_HLINE = 'hline' as const;
 export const TOOL_VLINE = 'vline' as const;
+export const TOOL_TEXT = 'text' as const;
 export type DrawingTool = UserDrawing['tool'];
-export const DRAWING_TOOLS: readonly DrawingTool[] = ['trendline', 'ray', 'rect', 'hline', 'vline'];
-const TWO_CLICK: ReadonlySet<string> = new Set([TOOL_TRENDLINE, TOOL_RAY, TOOL_RECT]);
+export const DRAWING_TOOLS: readonly DrawingTool[] = ['trendline', 'ray', 'arrow', 'rect', 'ellipse', 'hline', 'vline', 'text'];
+const TWO_CLICK: ReadonlySet<string> = new Set([TOOL_TRENDLINE, TOOL_RAY, TOOL_ARROW, TOOL_RECT, TOOL_ELLIPSE]);
 
 export interface ChartPoint {
   time: number;
@@ -236,6 +239,69 @@ function paintEngineDrawing(
 ): void {
   const type = d.type;
   if (type === 'table') return;
+  if (type === 'arrow') {
+    const p1 = { time: d.t1, price: d.p1 };
+    const p2 = { time: d.t2, price: d.p2 };
+    if (p1.time === undefined || p1.price === undefined || p2.time === undefined || p2.price === undefined) {
+      // fall through to points-based handling below
+    } else {
+      const a = coords.toPixel({ time: chartTime(p1.time) ?? p1.time, price: p1.price });
+      const b = coords.toPixel({ time: chartTime(p2.time) ?? p2.time, price: p2.price });
+      if (a && b) {
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len = Math.hypot(dx, dy);
+        if (len >= 1e-3) {
+          appendLine(svg, a.x, a.y, b.x, b.y, 'drawing-overlay__engine', d.color, d.width, dashArray(d.style));
+          const ux = dx / len;
+          const uy = dy / len;
+          const head = Math.min(14, Math.max(8, len * 0.25));
+          const spread = Math.PI / 7;
+          for (const sign of [1, -1]) {
+            const ang = Math.atan2(uy, ux) + Math.PI + sign * spread;
+            appendLine(svg, b.x, b.y, b.x + Math.cos(ang) * head, b.y + Math.sin(ang) * head, 'drawing-overlay__engine', d.color, d.width, dashArray(d.style));
+          }
+          return;
+        }
+      }
+      return;
+    }
+  }
+  if (type === 'ellipse' || type === 'circle') {
+    if (d.t1 !== undefined && d.p1 !== undefined && d.t2 !== undefined && d.p2 !== undefined) {
+      const a = coords.toPixel({ time: chartTime(d.t1) ?? d.t1, price: d.p1 });
+      const b = coords.toPixel({ time: chartTime(d.t2) ?? d.t2, price: d.p2 });
+      if (!a || !b) return;
+      const el = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
+      el.setAttribute('cx', String((a.x + b.x) / 2));
+      el.setAttribute('cy', String((a.y + b.y) / 2));
+      el.setAttribute('rx', String(Math.abs(b.x - a.x) / 2));
+      el.setAttribute('ry', String(Math.abs(b.y - a.y) / 2));
+      el.setAttribute('class', 'drawing-overlay__user-ellipse');
+      const stroke = readableStroke(d.color, '#6ee7f5');
+      if (stroke) el.setAttribute('stroke', stroke);
+      if (d.width) el.setAttribute('stroke-width', String(Math.min(4, Math.max(1, d.width))));
+      if (d.bgcolor) {
+        const fill = translucent(d.bgcolor, 0.18);
+        if (fill) el.setAttribute('fill', fill);
+      }
+      svg.appendChild(el);
+      return;
+    }
+    return;
+  }
+  if (type === 'hline' && d.p1 !== undefined) {
+    const y = coords.priceToY?.(d.p1) ?? coords.toPixel({ time: 0, price: d.p1 })?.y ?? null;
+    if (y === null || y === undefined) return;
+    appendLine(svg, 0, y, 10000, y, 'drawing-overlay__engine', d.color, d.width, dashArray(d.style));
+    return;
+  }
+  if (type === 'vline' && d.t1 !== undefined) {
+    const x = coords.timeToX?.(chartTime(d.t1) ?? d.t1) ?? null;
+    if (x === null) return;
+    appendLine(svg, x, 0, x, 10000, 'drawing-overlay__engine', d.color, d.width, dashArray(d.style));
+    return;
+  }
   if (type === 'line' || type === 'polyline') {
     const pts =
       d.points && d.points.length >= 2
@@ -378,6 +444,23 @@ function xForTime(coords: CoordAdapter, time: number, priceHint = 0): number | n
 /** Paint one committed user drawing. Never throws — bad input is skipped. */
 function paintUserDrawing(svg: SVGSVGElement, d: UserDrawing, coords: CoordAdapter): void {
   const { w, h } = svgSize(svg);
+  if (d.tool === 'text') {
+    const p = d.points[0];
+    if (!p) return;
+    const pt = coords.toPixel(p);
+    if (!pt) return;
+    const text = (d.text ?? '').trim();
+    if (!text) return;
+    const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    t.setAttribute('x', String(pt.x + 2));
+    t.setAttribute('y', String(pt.y - 4));
+    t.setAttribute('class', 'drawing-overlay__text');
+    t.textContent = text;
+    svg.appendChild(t);
+    appendHandle(svg, pt.x, pt.y);
+    return;
+  }
+
   if (d.tool === 'hline' || d.tool === 'vline') {
     const p = d.points[0];
     if (!p) return;
@@ -406,7 +489,7 @@ function paintUserDrawing(svg: SVGSVGElement, d: UserDrawing, coords: CoordAdapt
     appendHandle(svg, b.x, b.y);
     return;
   }
-  if (d.tool === 'ray') {
+  if (d.tool === 'ray' || d.tool === 'arrow') {
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const len = Math.hypot(dx, dy);
@@ -414,10 +497,45 @@ function paintUserDrawing(svg: SVGSVGElement, d: UserDrawing, coords: CoordAdapt
       appendHandle(svg, a.x, a.y);
       return;
     }
-    const reach = Math.max(w, h) * 2;
-    const ex = a.x + (dx / len) * reach;
-    const ey = a.y + (dy / len) * reach;
-    appendLine(svg, a.x, a.y, ex, ey, 'drawing-overlay__line');
+    const ux = dx / len;
+    const uy = dy / len;
+    if (d.tool === 'ray') {
+      const reach = Math.max(w, h) * 2;
+      appendLine(svg, a.x, a.y, a.x + ux * reach, a.y + uy * reach, 'drawing-overlay__line');
+    } else {
+      appendLine(svg, a.x, a.y, b.x, b.y, 'drawing-overlay__line');
+      // Arrowhead at the end point (two short strokes, ±150° from direction).
+      const head = Math.min(14, Math.max(8, len * 0.25));
+      const spread = Math.PI / 7;
+      for (const sign of [1, -1]) {
+        const ang = Math.atan2(uy, ux) + Math.PI + sign * spread;
+        appendLine(
+          svg,
+          b.x,
+          b.y,
+          b.x + Math.cos(ang) * head,
+          b.y + Math.sin(ang) * head,
+          'drawing-overlay__line',
+        );
+      }
+    }
+    appendHandle(svg, a.x, a.y);
+    appendHandle(svg, b.x, b.y);
+    return;
+  }
+  if (d.tool === 'ellipse') {
+    const cx = (a.x + b.x) / 2;
+    const cy = (a.y + b.y) / 2;
+    const rx = Math.abs(b.x - a.x) / 2;
+    const ry = Math.abs(b.y - a.y) / 2;
+    if (rx < 1 || ry < 1) return;
+    const el = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
+    el.setAttribute('cx', String(cx));
+    el.setAttribute('cy', String(cy));
+    el.setAttribute('rx', String(rx));
+    el.setAttribute('ry', String(ry));
+    el.setAttribute('class', 'drawing-overlay__user-ellipse');
+    svg.appendChild(el);
     appendHandle(svg, a.x, a.y);
     appendHandle(svg, b.x, b.y);
     return;
@@ -522,7 +640,7 @@ export function createDrawingPlacer(): DrawingPlacer {
       draft = null;
     },
     onClick(point: ChartPoint): UserDrawing | null {
-      if (!tool) return null;
+      if (!tool || tool === TOOL_TEXT) return null; // text tool commits via the inline editor
       if (TWO_CLICK.has(tool)) {
         if (!draft) {
           draft = point;

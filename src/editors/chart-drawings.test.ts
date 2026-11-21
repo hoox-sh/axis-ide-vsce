@@ -61,13 +61,19 @@ describe('chart drawings normalize', () => {
     expect(ok).toEqual(sampleTrendline);
 
     // two-point tools
-    for (const tool of ['ray', 'rect'] as const) {
+    for (const tool of ['ray', 'rect', 'arrow', 'ellipse'] as const) {
       expect(normalizeCommittedDrawing({ ...sampleTrendline, tool })?.tool).toBe(tool);
     }
     // one-point tools
     const onePoint = { ...sampleTrendline, points: [{ time: 1, price: 1 }] };
     expect(normalizeCommittedDrawing({ ...onePoint, tool: 'hline' })?.points).toHaveLength(1);
     expect(normalizeCommittedDrawing({ ...onePoint, tool: 'vline' })?.points).toHaveLength(1);
+    // text requires non-empty text
+    const textNoText = normalizeCommittedDrawing({ ...onePoint, tool: 'text' });
+    expect(textNoText).toBeNull();
+    const withText = normalizeCommittedDrawing({ ...onePoint, tool: 'text', text: 'Breakout' });
+    expect(withText?.text).toBe('Breakout');
+    expect(normalizeCommittedDrawing({ ...onePoint, tool: 'text', text: '   ' })).toBeNull();
     // arity mismatches are rejected per tool
     expect(normalizeCommittedDrawing({ ...onePoint, tool: 'trendline' })).toBeNull();
     expect(normalizeCommittedDrawing({ ...sampleTrendline, tool: 'hline' })?.points).toHaveLength(1);
@@ -283,6 +289,10 @@ describe('drawing.commit → doc.drawings round-trip', () => {
         { id: 'h', tool: 'hline', points: [{ time: 1, price: 1 }] },
         { id: 'v', tool: 'vline', points: [{ time: 2, price: 2 }] },
         { id: 'q', tool: 'rect', points: [{ time: 1, price: 1 }, { time: 2, price: 2 }] },
+        { id: 'a', tool: 'arrow', points: [{ time: 1, price: 1 }, { time: 2, price: 2 }] },
+        { id: 'e', tool: 'ellipse', points: [{ time: 1, price: 1 }, { time: 2, price: 2 }] },
+        { id: 't', tool: 'text', points: [{ time: 3, price: 3 }], text: 'hi' },
+        { id: 't2', tool: 'text', points: [{ time: 4, price: 4 }] },
         { id: 'bad', tool: 'ray', points: [{ time: 1, price: 1 }] },
       ]),
     ).toEqual([
@@ -290,6 +300,9 @@ describe('drawing.commit → doc.drawings round-trip', () => {
       { id: 'h', tool: 'hline', points: [{ time: 1, price: 1 }] },
       { id: 'v', tool: 'vline', points: [{ time: 2, price: 2 }] },
       { id: 'q', tool: 'rect', points: [{ time: 1, price: 1 }, { time: 2, price: 2 }] },
+      { id: 'a', tool: 'arrow', points: [{ time: 1, price: 1 }, { time: 2, price: 2 }] },
+      { id: 'e', tool: 'ellipse', points: [{ time: 1, price: 1 }, { time: 2, price: 2 }] },
+      { id: 't', tool: 'text', points: [{ time: 3, price: 3 }], text: 'hi' },
     ]);
   });
 

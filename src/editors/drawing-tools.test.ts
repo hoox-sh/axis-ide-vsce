@@ -36,7 +36,7 @@ describe('drawing placer', () => {
   });
 
   test('two-click tools commit on the second click and keep the tool active', () => {
-    for (const tool of ['trendline', 'ray', 'rect'] as const) {
+    for (const tool of ['trendline', 'ray', 'rect', 'arrow', 'ellipse'] as const) {
       const placer = createDrawingPlacer();
       placer.setTool(tool);
       expect(placer.onClick(P1)).toBeNull();
@@ -68,6 +68,13 @@ describe('drawing placer', () => {
     placer.setTool('rect');
     expect(placer.getDraft()).toBeNull();
     expect(placer.tool).toBe('rect');
+  });
+
+  test('text tool never commits via the placer (inline editor commits it)', () => {
+    const placer = createDrawingPlacer();
+    placer.setTool('text');
+    expect(placer.onClick(P1)).toBeNull();
+    expect(placer.onClick(P2)).toBeNull();
   });
 
   test('no active tool swallows clicks', () => {

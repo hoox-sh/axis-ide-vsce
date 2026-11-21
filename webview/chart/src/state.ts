@@ -33,15 +33,18 @@ export interface ChartBar {
   volume?: number;
 }
 
-export type UserDrawingTool = 'trendline' | 'ray' | 'rect' | 'hline' | 'vline';
-export const USER_DRAWING_TOOLS: readonly UserDrawingTool[] = ['trendline', 'ray', 'rect', 'hline', 'vline'];
-/** Points per tool (hline/vline commit a single anchor point). */
+export type UserDrawingTool = 'trendline' | 'ray' | 'arrow' | 'rect' | 'ellipse' | 'hline' | 'vline' | 'text';
+export const USER_DRAWING_TOOLS: readonly UserDrawingTool[] = ['trendline', 'ray', 'arrow', 'rect', 'ellipse', 'hline', 'vline', 'text'];
+/** Points per tool (hline/vline/text commit a single anchor point). */
 export const USER_DRAWING_ARITY: Record<UserDrawingTool, number> = {
   trendline: 2,
   ray: 2,
+  arrow: 2,
   rect: 2,
+  ellipse: 2,
   hline: 1,
   vline: 1,
+  text: 1,
 };
 
 /** User-committed drawing (mirrors host CommittedDrawing). */
@@ -49,6 +52,8 @@ export interface UserDrawing {
   id: string;
   tool: UserDrawingTool;
   points: Array<{ time: number; price: number }>;
+  /** Text drawings only: the label to paint. */
+  text?: string;
 }
 
 export interface ChartPlugins {
@@ -870,7 +875,13 @@ export function normalizeUserDrawings(raw: unknown): UserDrawing[] {
         points.push(p);
       }
       if (points.length !== arity) continue;
-      out.push({ id, tool: t, points });
+      const drawing: UserDrawing = { id, tool: t, points };
+      if (t === 'text') {
+        const text = typeof entry.text === 'string' ? entry.text.trim() : '';
+        if (!text) continue;
+        drawing.text = text.slice(0, 512);
+      }
+      out.push(drawing);
     }
     return out;
   } catch {
