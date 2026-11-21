@@ -23,7 +23,23 @@
 
 export const PROTOCOL_VERSION = 1 as const;
 
-const HOST_TYPES = new Set([
+/**
+ * Host→view types intentionally NOT decoded by the chart webview.
+ * The `studio.*` and `results.*` namespaces belong to surfaces that do not
+ * exist in the lightweight core (studio webviews, results view); they stay in
+ * the host codec and in the frozen golden list `SECTION_6_MESSAGE_TYPES` for
+ * protocol compatibility, but the chart shell must not accept them.
+ * Parity with `HOST_TO_VIEW_TYPES` (host) minus this omission set is enforced
+ * by `src/protocol/wire-parity.test.ts`.
+ */
+export const HOST_TYPES_OMIT = [
+  'studio.init',
+  'studio.set',
+  'studio.notice',
+  'results.set',
+] as const;
+
+export const HOST_TYPES: ReadonlySet<string> = new Set([
   'chart.init',
   'chart.full',
   'chart.delta',
@@ -31,7 +47,6 @@ const HOST_TYPES = new Set([
   'chart.drawing.apply',
   'host.run.status',
   'host.error',
-  'results.set',
   'chart.debugCursor',
 ]);
 

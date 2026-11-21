@@ -17,7 +17,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { axisIconLabel } from '../host/icons';
+import { escapeHtmlAttr } from '../host/html';
 import { PYODIDE_CDN_INDEX, PYODIDE_CDN_ORIGIN } from '../host/pyodide-profile';
+
+export { escapeHtmlAttr };
 
 /** Inputs for the chart webview HTML shell (URIs already passed through asWebviewUri). */
 export interface ChartHtmlOptions {
@@ -37,15 +40,6 @@ export interface ChartHtmlOptions {
    * `vendor/pyodide/<version>/` webview URI; defaults to the jsDelivr index.
    */
   pyodideIndex?: string;
-}
-
-/** Escape a value for use inside a double-quoted HTML attribute. */
-export function escapeHtmlAttr(value: string): string {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
 }
 
 /**

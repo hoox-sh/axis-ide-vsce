@@ -40,6 +40,7 @@ import {
 import { loadOhlcvCsvFile, resolveBarsFilePath } from './csv-bars';
 import { generateMockBars, type OhlcvBar } from './mock-bars';
 import { selectNativeVenue } from './venue-exchange';
+import { errorMessage } from '../shared/guards';
 
 export type BarsSource = 'csv' | 'mock' | 'coinbase' | 'bybit';
 
@@ -169,7 +170,7 @@ export async function resolveHistoryBars(
     }
     return { ok: true, source: choice.id, bars: venue.bars, useMockBars: false };
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
+    const message = errorMessage(e);
     return { ok: false, error: `AXIS history: resolve failed: ${message}` };
   }
 }

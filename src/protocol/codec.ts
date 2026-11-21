@@ -36,13 +36,10 @@ import {
   type ViewToHostType,
   type WebviewView,
 } from './types';
+import { errorMessage, isPlainObject } from '../shared/guards';
 
 function err(code: ProtocolErrorCode, message: string): ProtocolError {
   return { code, message };
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function isFiniteNumber(value: unknown): value is number {
@@ -599,7 +596,7 @@ export function decode(raw: unknown): DecodeResult {
   try {
     return decodeInner(raw);
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
+    const message = errorMessage(e);
     return {
       ok: false,
       error: err(PROTOCOL_ERROR_CODES.BAD_ENVELOPE, `envelope access failed: ${message}`),

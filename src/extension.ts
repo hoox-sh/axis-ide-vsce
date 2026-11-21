@@ -103,8 +103,9 @@ import {
 } from './secrets';
 import { chooseEngine, type EngineMode } from './host/engine-choice';
 import { engineStatusView } from './host/engine-status';
+import { makeGenerationGuard } from './host/generation-guard';
 import { AXIS_ICON_MEDIA } from './host/icons';
-import { logInfo, setLogSink } from './host/logger';
+import { logInfo, logWarn, setLogSink } from './host/logger';
 import {
   ALLOW_PYODIDE_DEFAULT,
   isPyodideAllowed,
@@ -182,6 +183,7 @@ import {
 } from './host/start-run';
 import { registerAxisLanguageModelTools } from './lm/register';
 import type { AxisSettingsSnapshot } from './host/lm-tools';
+import { errorMessage } from './shared/guards';
 
 export const COMMANDS = {
   openChart: 'axis.openChart',
@@ -224,7 +226,7 @@ let barDebug: AxisBarDebugHandle | undefined;
 /** Aborts the previous command-level run when a new one starts. */
 let commandAbort: AbortController | undefined;
 /** Bumped on start/stop so a late `finally` cannot clear a newer run. */
-let runGeneration = 0;
+const runGuard = makeGenerationGuard();
 /** Set in deactivate so any late work skips after shutdown. */
 let deactivated = false;
 /** HOOX statusbar item (created on demand, disposed on deactivate). */
@@ -233,10 +235,16 @@ let statusbar: AxisStatusbar | undefined;
 let desk: DeskSession | undefined;
 /** How-to-run panel. One instance for the session. */
 let startPanel: StartPanel | undefined;
-let deskRefresh = 0;
+/** Stale-refresh guard for desk snapshots (bumped on every refresh). */
+const deskGuard = makeGenerationGuard();
 let deskScriptName = '';
 /** Shared inline run profiler (one instance for run, paint, step, statusbar). */
 let profiler: Profiler | undefined;
+
+/** Append a line to the run output channel, scrubbing secrets first. No-op when the channel is not ready. */
+function appendRunLine(line: string): void {
+  runOutput?.appendLine(scrubSecrets(line));
+}
 
 function setRunRunning(running: boolean): void {
   try {
@@ -248,7 +256,7 @@ function setRunRunning(running: boolean): void {
 
 /** Chart toolbar chip plus the desk / status-bar run state. Stale epochs are dropped. */
 function publishRunChrome(state: RunChromeState, epoch: number): void {
-  if (deactivated || epoch !== runGeneration) return;
+  if (deactivated || !runGuard.isCurrent(epoch)) return;
   try {
     desk?.setRun(state);
   } catch {
@@ -569,8 +577,8 @@ async function refreshDesk(): Promise<void> {
   await refreshDeskSnapshot({
     getSession: () => desk,
     deactivated: () => deactivated,
-    bump: () => ++deskRefresh,
-    current: () => deskRefresh,
+    bump: () => deskGuard.bump(),
+    current: () => deskGuard.current(),
     scriptName: currentScriptName,
     load: (scriptName) => loadDeskChart(scriptName, facts),
     engineLabel: () => deskWiringLabel(facts),
@@ -614,15 +622,15 @@ function ensureLocalEngine(): LocalEngine {
       });
       child.stdout?.on('data', (chunk) => {
         const line = String(chunk).trimEnd();
-        if (line) runOutput?.appendLine(scrubSecrets(line));
+        if (line) appendRunLine(line);
       });
       child.stderr?.on('data', (chunk) => {
         const line = String(chunk).trimEnd();
-        if (line) runOutput?.appendLine(scrubSecrets(line));
+        if (line) appendRunLine(line);
       });
       return child;
     },
-    log: (line) => runOutput?.appendLine(scrubSecrets(line)),
+    log: (line) => appendRunLine(line),
     onStateChange: () => refreshEngineStatusBar(),
   });
   localEngineKey = key;
@@ -741,12 +749,12 @@ function runProvisionCommand(
     child.stdout?.on('data', (chunk) => {
       const text = String(chunk);
       stdout += text;
-      runOutput?.appendLine(scrubSecrets(text.trimEnd()));
+      appendRunLine(text.trimEnd());
     });
     child.stderr?.on('data', (chunk) => {
       const text = String(chunk);
       stderr += text;
-      runOutput?.appendLine(scrubSecrets(text.trimEnd()));
+      appendRunLine(text.trimEnd());
     });
     child.once('error', (err) => resolve({ code: -1, stderr: err.message }));
     child.once('close', (code) => resolve({ code: code ?? -1, stdout, stderr }));
@@ -827,7 +835,7 @@ async function engineSetupCommand(
         exists: async (path) => existsSync(path),
         joinPath,
         platform: process.platform,
-        log: (line) => runOutput?.appendLine(scrubSecrets(line)),
+        log: (line) => appendRunLine(line),
         onStep: (step, state, detail) =>
           report?.(step, state, detail === undefined ? undefined : scrubSecrets(detail)),
       });
@@ -857,7 +865,7 @@ async function engineSetupCommand(
       extract: extractTarGz,
       exists: (path) => existsSync(path),
       joinPath,
-      log: (line) => runOutput?.appendLine(scrubSecrets(line)),
+      log: (line) => appendRunLine(line),
     });
     if (!runtime.ok) {
       report?.('runtime', 'bad', runtime.error);
@@ -942,7 +950,7 @@ function beginCommandAbort(): AbortSignal {
 }
 
 function stopRunCommand(): string {
-  runGeneration += 1;
+  const stoppedEpoch = runGuard.bump();
   const stopped = abortInflightRun(commandAbort);
   try {
     orchestrator?.abortAll();
@@ -952,7 +960,7 @@ function stopRunCommand(): string {
   setRunRunning(false);
   if (stopped === 'stopped') {
     runOutput?.appendLine('AXIS: Run stopped.');
-    publishRunChrome('stopped', runGeneration);
+    publishRunChrome('stopped', stoppedEpoch);
   }
   return stopped;
 }
@@ -1084,7 +1092,7 @@ async function runScriptCore(opts: {
     const endpoint = endpointCheck.ok ? endpointCheck.endpoint : DEFAULT_ENGINE_ENDPOINT;
 
     const signal = beginCommandAbort();
-    myGen = ++runGeneration;
+    myGen = runGuard.bump();
     markedRunning = true;
     setRunRunning(true);
     publishRunChrome('running', myGen);
@@ -1262,14 +1270,14 @@ async function runScriptCore(opts: {
       error: err,
     };
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
+    const message = errorMessage(e);
     const err = scrubSecrets(`AXIS: Run Script failed: ${message}`);
     runOutput?.appendLine(err);
     if (showErrors) void window.showErrorMessage(err);
     if (markedRunning) publishRunChrome('error', myGen);
     return { ok: false, mode, focus, error: err };
   } finally {
-    if (markedRunning && (deactivated || runGeneration === myGen)) {
+    if (markedRunning && (deactivated || runGuard.isCurrent(myGen))) {
       setRunRunning(false);
     }
   }
@@ -1389,7 +1397,7 @@ async function compareEnginesCore(opts: {
     const endpoint = endpointCheck.endpoint;
 
     const signal = beginCommandAbort();
-    myGen = ++runGeneration;
+    myGen = runGuard.bump();
     markedRunning = true;
     setRunRunning(true);
     publishRunChrome('running', myGen);
@@ -1579,14 +1587,14 @@ async function compareEnginesCore(opts: {
     publishRunChrome('ok', myGen);
     return summary;
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
+    const message = errorMessage(e);
     const err = scrubSecrets(`AXIS: Compare Engines failed: ${message}`);
     runOutput?.appendLine(err);
     if (showErrors) void window.showErrorMessage(err);
     if (markedRunning) publishRunChrome('error', myGen);
     return { ok: false, error: err };
   } finally {
-    if (markedRunning && (deactivated || runGeneration === myGen)) {
+    if (markedRunning && (deactivated || runGuard.isCurrent(myGen))) {
       setRunRunning(false);
     }
   }
@@ -1614,7 +1622,7 @@ function pyneLanguageInstalled(): boolean {
 function warnIfPyneBelowRecommended(): void {
   if (deactivated) return;
   if (pyneLanguageInstalled()) return;
-  console.warn(`[axis-ide] Required dependency ${PYNE_EXT_ID} is not installed.`);
+  logWarn(`Required dependency ${PYNE_EXT_ID} is not installed.`);
   void window
     .showErrorMessage(
       'AXIS needs PYNE Language Support (hoox-sh.pyne) for hover, diagnostics, and .pine/.pyne. Install PYNE, then reload.',
@@ -1798,7 +1806,7 @@ async function openChartCommand(): Promise<string | undefined> {
     void refreshDesk();
     return chartPath ? Uri.file(chartPath).toString() : undefined;
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
+    const message = errorMessage(e);
     const err = `AXIS: Open Chart failed: ${message}`;
     void window.showErrorMessage(err);
     return err;
@@ -1951,7 +1959,7 @@ async function pickDataCommand(): Promise<string | undefined> {
     void refreshDesk();
     return summary;
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
+    const message = errorMessage(e);
     const err = `AXIS: Pick Data failed: ${message}`;
     void window.showErrorMessage(err);
     return err;
@@ -2071,7 +2079,7 @@ export function activate(context: ExtensionContext): void {
   setLogSink((level, message) => {
     const line = `[${level}] ${message}`;
     try {
-      runOutput?.appendLine(scrubSecrets(line));
+      appendRunLine(line);
     } catch {}
     if (level === 'error') console.error(`[axis] ${scrubSecrets(message)}`);
     else if (level === 'warn') console.warn(`[axis] ${scrubSecrets(message)}`);
@@ -2265,7 +2273,7 @@ export function activate(context: ExtensionContext): void {
 
 export function deactivate(): void {
   deactivated = true;
-  runGeneration += 1;
+  runGuard.bump();
   try {
     commandAbort?.abort();
   } catch {}

@@ -31,11 +31,26 @@
  * `1m`, `5m`, `15m`, `1h`, `4h`, `1d`.
  * Each list row is `[startTime ms, open, high, low, close, volume, turnover]`,
  * newest first. One request, `limit` at most 1000.
+ *
+ * The request pipeline lives in `./bars/vendor-bars`; this module is the
+ * Bybit venue config plus the Bybit-specific row parser.
  */
 
-import { combineAbortSignals } from '../run/engine-http';
-import { MOCK_BARS_CAP, type OhlcvBar } from './mock-bars';
+import type { OhlcvBar } from './mock-bars';
 import { pairFormSymbol } from './series-key';
+import { isPlainObject } from '../shared/guards';
+import {
+  type CandleFetchLike,
+  type IntervalMapResult,
+  type SpotKlineRequest,
+  type SpotKlineResult,
+  type SpotVenueConfig,
+  fetchSpotKlines,
+  finite,
+  intervalNotSupported,
+} from './bars/vendor-bars';
+
+export type { CandleFetchLike };
 
 export const BYBIT_KLINE_ORIGIN = 'https://api.bybit.com';
 
@@ -57,31 +72,9 @@ const BYBIT_INTERVAL: Record<string, string> = {
   '1d': 'D',
 };
 
-export type CandleFetchLike = (
-  input: string,
-  init?: {
-    method?: string;
-    headers?: Record<string, string>;
-    signal?: AbortSignal;
-  },
-) => Promise<{
-  ok: boolean;
-  status: number;
-  text(): Promise<string>;
-}>;
+export type BybitBarsRequest = SpotKlineRequest;
 
-export interface BybitBarsRequest {
-  symbol: string;
-  timeframe: string;
-  limit?: number;
-  signal?: AbortSignal;
-  timeoutMs?: number;
-  fetchImpl?: CandleFetchLike;
-}
-
-export type BybitBarsResult =
-  | { ok: true; bars: OhlcvBar[]; endpoint: string }
-  | { ok: false; error: string; reason?: 'aborted' };
+export type BybitBarsResult = SpotKlineResult;
 
 /** `BTC/USDT` → `BTCUSDT`. Empty when the symbol cannot become a v5 symbol. */
 export function bybitSpotSymbol(symbol: string): string {
@@ -99,11 +92,10 @@ export function bybitInterval(interval: string): string | null {
   return BYBIT_INTERVAL[key] ?? null;
 }
 
-function clampCount(limit: number | undefined): number {
-  if (typeof limit !== 'number' || !Number.isFinite(limit) || limit <= 0) {
-    return BYBIT_MAX_KLINES;
-  }
-  return Math.min(Math.floor(limit), BYBIT_MAX_KLINES, MOCK_BARS_CAP);
+function mapBybitInterval(interval: string): IntervalMapResult<string> {
+  const mapped = bybitInterval(interval);
+  if (mapped) return { ok: true, value: mapped };
+  return intervalNotSupported('bybit', interval);
 }
 
 export function bybitKlineUrl(symbol: string, interval: string, limit: number): string {
@@ -114,11 +106,6 @@ export function bybitKlineUrl(symbol: string, interval: string, limit: number): 
     limit: String(limit),
   });
   return `${BYBIT_KLINE_ORIGIN}/v5/market/kline?${params.toString()}`;
-}
-
-function finite(value: unknown): number | null {
-  const n = typeof value === 'number' ? value : Number(value);
-  return Number.isFinite(n) ? n : null;
 }
 
 /**
@@ -161,97 +148,38 @@ export function mapBybitKlines(raw: unknown): OhlcvBar[] {
   return bars;
 }
 
-function errorMessage(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
+function parseBybitBody(json: unknown): { bars: OhlcvBar[] } | { error: string } {
+  if (!isPlainObject(json)) {
+    return { error: 'AXIS bybit: unexpected body.' };
+  }
+  const body = json as { retCode?: unknown; retMsg?: unknown; result?: { list?: unknown } };
+  const retCode = Number(body.retCode);
+  if (!Number.isFinite(retCode) || retCode !== 0) {
+    const msg =
+      typeof body.retMsg === 'string' && body.retMsg.trim() ? body.retMsg.trim() : 'rejected';
+    return { error: `AXIS bybit: ${msg}` };
+  }
+  if (!Array.isArray(body.result?.list)) {
+    return { error: 'AXIS bybit: unexpected body.' };
+  }
+  return { bars: mapBybitKlines(body.result.list) };
 }
 
-async function defaultFetch(
-  input: string,
-  init?: { method?: string; headers?: Record<string, string>; signal?: AbortSignal },
-): Promise<{ ok: boolean; status: number; text(): Promise<string> }> {
-  const res = await globalThis.fetch(input, init);
-  return { ok: res.ok, status: res.status, text: () => res.text() };
-}
+const BYBIT_VENUE: SpotVenueConfig<string> = {
+  tag: 'bybit',
+  maxBars: BYBIT_MAX_KLINES,
+  timeoutMs: BYBIT_TIMEOUT_MS,
+  mapInterval: mapBybitInterval,
+  symbolToId: bybitSpotSymbol,
+  symbolError: 'AXIS bybit: symbol must be pair form such as BTC/USDT.',
+  buildUrl: (id, interval, count) => bybitKlineUrl(id, interval, count),
+  parseBody: parseBybitBody,
+};
 
 /**
  * One public kline request. Never throws. Empty lists and HTTP failures
  * are errors — callers must not substitute Sample candles.
  */
-export async function fetchBybitBars(req: BybitBarsRequest): Promise<BybitBarsResult> {
-  try {
-    const symbol = bybitSpotSymbol(req.symbol);
-    if (!symbol) {
-      return {
-        ok: false,
-        error: 'AXIS bybit: symbol must be pair form such as BTC/USDT.',
-      };
-    }
-    const interval = bybitInterval(req.timeframe);
-    if (!interval) {
-      const label = String(req.timeframe ?? '').trim() || '(empty)';
-      return { ok: false, error: `AXIS bybit: interval ${label} is not supported.` };
-    }
-    if (req.signal?.aborted) {
-      return { ok: false, error: 'AXIS bybit: fetch aborted.', reason: 'aborted' };
-    }
-
-    const count = clampCount(req.limit);
-    const url = bybitKlineUrl(symbol, interval, count);
-    const timeoutMs =
-      typeof req.timeoutMs === 'number' && Number.isFinite(req.timeoutMs) && req.timeoutMs > 0
-        ? req.timeoutMs
-        : BYBIT_TIMEOUT_MS;
-    const signal = combineAbortSignals(req.signal, AbortSignal.timeout(timeoutMs));
-    const fetchImpl = req.fetchImpl ?? defaultFetch;
-    let res: { ok: boolean; status: number; text(): Promise<string> };
-    try {
-      res = await fetchImpl(url, {
-        method: 'GET',
-        headers: { Accept: 'application/json', 'User-Agent': 'AXIS-IDE' },
-        signal,
-      });
-    } catch (e) {
-      if (req.signal?.aborted) {
-        return { ok: false, error: 'AXIS bybit: fetch aborted.', reason: 'aborted' };
-      }
-      return { ok: false, error: `AXIS bybit: request failed (${errorMessage(e)}).` };
-    }
-
-    let text: string;
-    try {
-      text = await res.text();
-    } catch (e) {
-      return { ok: false, error: `AXIS bybit: response read failed (${errorMessage(e)}).` };
-    }
-    if (!res.ok) {
-      return {
-        ok: false,
-        error: `AXIS bybit: HTTP ${res.status}${text ? `: ${text.slice(0, 200)}` : ''}`,
-      };
-    }
-
-    let json: unknown;
-    try {
-      json = JSON.parse(text);
-    } catch {
-      return { ok: false, error: 'AXIS bybit: non-JSON body.' };
-    }
-    if (json === null || typeof json !== 'object' || Array.isArray(json)) {
-      return { ok: false, error: 'AXIS bybit: unexpected body.' };
-    }
-    const body = json as { retCode?: unknown; retMsg?: unknown; result?: { list?: unknown } };
-    const retCode = Number(body.retCode);
-    if (!Number.isFinite(retCode) || retCode !== 0) {
-      const msg = typeof body.retMsg === 'string' && body.retMsg.trim() ? body.retMsg.trim() : 'rejected';
-      return { ok: false, error: `AXIS bybit: ${msg}` };
-    }
-    if (!Array.isArray(body.result?.list)) {
-      return { ok: false, error: 'AXIS bybit: unexpected body.' };
-    }
-    const bars = mapBybitKlines(body.result.list).slice(-count);
-    if (!bars.length) return { ok: false, error: 'AXIS bybit: no candles.' };
-    return { ok: true, bars, endpoint: url };
-  } catch (e) {
-    return { ok: false, error: `AXIS bybit: unexpected failure: ${errorMessage(e)}` };
-  }
+export function fetchBybitBars(req: BybitBarsRequest): Promise<BybitBarsResult> {
+  return fetchSpotKlines(BYBIT_VENUE, req);
 }

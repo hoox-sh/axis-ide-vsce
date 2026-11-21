@@ -29,6 +29,7 @@
  */
 
 import type { FetchLike } from './engine-http';
+import { errorMessage } from '../shared/guards';
 
 /** Host loopback bind address. Never expose the sidecar on 0.0.0.0. */
 export const LOCAL_ENGINE_HOST = '127.0.0.1';
@@ -103,10 +104,6 @@ function defaultSleep(ms: number): Promise<void> {
 
 function defaultFetch(url: string, init?: Parameters<FetchLike>[1]): ReturnType<FetchLike> {
   return globalThis.fetch(url, init);
-}
-
-function errorMessage(value: unknown): string {
-  return value instanceof Error ? value.message : String(value);
 }
 
 /**

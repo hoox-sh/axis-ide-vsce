@@ -32,6 +32,7 @@ import {
   type CommittedTrendlineDrawing,
   normalizeCommittedDrawing,
 } from './chart-drawings';
+import { errorMessage } from '../shared/guards';
 
 export type ChartMessageHandle =
   | { kind: 'reject'; error: ProtocolError }
@@ -68,14 +69,6 @@ export function defaultChartCssVars(): Record<string, string> {
     out[key] = '';
   }
   return out;
-}
-
-const _PLUGIN_HUD_KEYS = ['source', 'stream', 'engine', 'storage'] as const;
-
-/** Copy known plugin id strings stub (plugins removed in lightweight core). */
-export function copyChartPlugins(
-  _raw: ChartInitPayload['plugins'] | undefined,
-): void {
 }
 
 /**
@@ -187,7 +180,7 @@ export function handleChartWebviewMessage(
     const full = encode(HOST_TO_VIEW.ChartFull, session.full);
     return { kind: 'init', envelope, full };
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
+    const message = errorMessage(e);
     return {
       kind: 'reject',
       error: { code: 'BAD_ENVELOPE', message: `chart message handler failed: ${message}` },

@@ -22,19 +22,15 @@
  */
 
 import type { IChartApi, ISeriesApi, UTCTimestamp } from 'lightweight-charts';
-import type { EngineDrawing, UserDrawing } from './state';
+import { USER_DRAWING_ARITY, USER_DRAWING_TOOLS, type EngineDrawing, type UserDrawing } from './state';
 
-export const TOOL_TRENDLINE = 'trendline' as const;
-export const TOOL_RAY = 'ray' as const;
-export const TOOL_ARROW = 'arrow' as const;
-export const TOOL_RECT = 'rect' as const;
-export const TOOL_ELLIPSE = 'ellipse' as const;
-export const TOOL_HLINE = 'hline' as const;
-export const TOOL_VLINE = 'vline' as const;
-export const TOOL_TEXT = 'text' as const;
 export type DrawingTool = UserDrawing['tool'];
-export const DRAWING_TOOLS: readonly DrawingTool[] = ['trendline', 'ray', 'arrow', 'rect', 'ellipse', 'hline', 'vline', 'text'];
-const TWO_CLICK: ReadonlySet<string> = new Set([TOOL_TRENDLINE, TOOL_RAY, TOOL_ARROW, TOOL_RECT, TOOL_ELLIPSE]);
+/** Re-export of the single source of truth (`state.ts`); kept for existing importers. */
+export const DRAWING_TOOLS: readonly DrawingTool[] = USER_DRAWING_TOOLS;
+/** Two-click tools = tools whose arity is 2 (list + arity live in `state.ts`). */
+const TWO_CLICK: ReadonlySet<string> = new Set(
+  USER_DRAWING_TOOLS.filter((tool) => USER_DRAWING_ARITY[tool] === 2),
+);
 
 export interface ChartPoint {
   time: number;
@@ -640,7 +636,7 @@ export function createDrawingPlacer(): DrawingPlacer {
       draft = null;
     },
     onClick(point: ChartPoint): UserDrawing | null {
-      if (!tool || tool === TOOL_TEXT) return null; // text tool commits via the inline editor
+      if (!tool || tool === 'text') return null; // text tool commits via the inline editor
       if (TWO_CLICK.has(tool)) {
         if (!draft) {
           draft = point;

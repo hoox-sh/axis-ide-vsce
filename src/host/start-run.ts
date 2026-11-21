@@ -22,6 +22,7 @@
  */
 
 import { axisIconSvg, startCardIcon } from './icons';
+import { buildHtmlDoc, escapeHtml, nonce as sanitizeNonce } from './html';
 
 export const START_COMMAND = 'axis.start';
 export const START_SEEN_KEY = 'axis.start.seen';
@@ -175,14 +176,6 @@ export function runningView(card: StartCardId): StartView {
   return { phase: 'run', card, steps: stepsFor(card) };
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 function stepMark(state: StartStepState): string {
   switch (state) {
     case 'ok':
@@ -234,7 +227,7 @@ function cardsHtml(): string {
  * is escaped and never becomes a command.
  */
 export function renderStartHtml(view: StartView, nonce: string): string {
-  const safeNonce = nonce.replace(/[^a-zA-Z0-9]/g, '') || 'axis';
+  const safeNonce = sanitizeNonce(nonce);
   const csp = [
     "default-src 'none'",
     "base-uri 'none'",
@@ -268,15 +261,7 @@ export function renderStartHtml(view: StartView, nonce: string): string {
     view.phase === 'pick'
       ? `<div class="cards">${cardsHtml()}</div>${dismiss}`
       : `${stepsHtml(view.steps)}${back}`;
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="${escapeHtml(csp)}">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Choose how to run</title>
-<style nonce="${safeNonce}">
-  :root {
+  const css = `  :root {
     color-scheme: light dark;
     --start-gap-xs: 4px;
     --start-gap: 8px;
@@ -457,10 +442,8 @@ export function renderStartHtml(view: StartView, nonce: string): string {
     .card, .back, .banner, .steps { border-color: CanvasText; }
     .card:focus-visible, .back:focus-visible { outline-color: Highlight; }
   }
-</style>
-</head>
-<body>
-  <h1>${escapeHtml(heading)}</h1>
+`;
+  const bodyHtml = `  <h1>${escapeHtml(heading)}</h1>
   <p class="lead">${escapeHtml(lead)}</p>
   ${message}
   ${body}
@@ -476,7 +459,12 @@ export function renderStartHtml(view: StartView, nonce: string): string {
     const dismiss = document.querySelector('[data-dismiss]');
     if (dismiss) dismiss.addEventListener('click', () => vscode.postMessage({ type: 'dismiss' }));
   </script>
-</body>
-</html>
 `;
+  return buildHtmlDoc({
+    title: 'Choose how to run',
+    csp,
+    nonce: safeNonce,
+    css,
+    body: bodyHtml,
+  });
 }

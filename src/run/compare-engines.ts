@@ -26,6 +26,7 @@ import type { OhlcvBar } from '../host/mock-bars';
 import type { EngineRunResult } from './engine-http';
 import type { StrategyTrade } from './run-envelope';
 import { scrubSecrets } from './scrub';
+import { isPlainObject } from '../shared/guards';
 
 export type CompareEngineId = 'server' | 'local' | 'pyodide';
 
@@ -103,10 +104,6 @@ export type DiffOptions = {
   times?: number[];
   bars?: ReadonlyArray<Pick<OhlcvBar, 'time'>>;
 };
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function num(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;

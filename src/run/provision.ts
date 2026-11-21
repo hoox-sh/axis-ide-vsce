@@ -16,6 +16,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { errorMessage } from '../shared/guards';
 /**
  * Provision the managed local engine into an extension-owned venv.
  *
@@ -213,7 +214,7 @@ export async function provisionLocalEngine(opts: ProvisionOptions): Promise<Prov
     return {
       ok: false,
       step,
-      error: e instanceof Error ? e.message : String(e),
+      error: errorMessage(e),
     };
   }
 }

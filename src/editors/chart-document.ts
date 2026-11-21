@@ -16,6 +16,8 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { errorMessage, isPlainObject } from '../shared/guards';
+
 /** Custom editor viewType — keep in sync with package.json contributes.customEditors. */
 export const CHART_VIEW_TYPE = 'axis.chart';
 
@@ -57,10 +59,6 @@ export interface AxisChartDocV1 {
 export type ParseChartOk = { ok: true; doc: AxisChartDocV1 };
 export type ParseChartErr = { ok: false; error: string };
 export type ParseChartResult = ParseChartOk | ParseChartErr;
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 /** Empty chart workspace used for blank / minimal JSON objects. */
 export function defaultChartDocument(): AxisChartDocV1 {
@@ -168,7 +166,7 @@ export function parseChartDocument(raw: unknown): ParseChartResult {
     try {
       parsed = JSON.parse(trimmed) as unknown;
     } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
+      const message = errorMessage(e);
       return { ok: false, error: `invalid JSON: ${message}` };
     }
     if (!isPlainObject(parsed)) {
@@ -176,7 +174,7 @@ export function parseChartDocument(raw: unknown): ParseChartResult {
     }
     return { ok: true, doc: normalizeChartDocument(parsed) };
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
+    const message = errorMessage(e);
     return { ok: false, error: `parse failed: ${message}` };
   }
 }

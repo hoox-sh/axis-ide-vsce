@@ -31,6 +31,7 @@ import {
 } from '../editors/chart-document';
 import { MOCK_BARS_DEFAULT, clampMockBarCount } from './mock-bars';
 import { DEFAULT_VENUE_EXCHANGE } from './venue-exchange';
+import { errorMessage } from '../shared/guards';
 
 /** PYNE / Pine Script™ language id contributed by `hoox-sh.pyne`. */
 export const PINE_LANGUAGE_ID = 'pinescript';
@@ -316,7 +317,7 @@ export function planSiblingChartOpen(input: {
     });
     return { ok: true, siblingPath, writeBytes };
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
+    const message = errorMessage(e);
     return { ok: false, error: `AXIS: Open Chart failed: ${message}` };
   }
 }
@@ -355,7 +356,7 @@ export function planChartOpen(input: {
     });
     return { ok: true, chartPath, writeBytes };
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
+    const message = errorMessage(e);
     return { ok: false, error: `AXIS: Open Chart failed: ${message}` };
   }
 }

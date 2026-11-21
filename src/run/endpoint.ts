@@ -17,6 +17,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { DEFAULT_ENGINE_ENDPOINT, OFFICIAL_ENGINE_HOST } from './engine-http';
+import { errorMessage } from '../shared/guards';
 
 export const REMOTE_ENDPOINT_DENIED =
   'AXIS engine endpoint must be loopback (127.0.0.1 / localhost / ::1) or the official pynescript.online host unless axis.engine.allowRemoteEndpoint is enabled.';
@@ -83,7 +84,7 @@ export function checkHttpBaseUrl(
     }
     return { ok: true, endpoint: endpoint.replace(/\/+$/, '') };
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
+    const message = errorMessage(e);
     return { ok: false, error: `AXIS ${label} URL check failed: ${message}` };
   }
 }

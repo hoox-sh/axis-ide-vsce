@@ -23,6 +23,7 @@
  */
 
 import type { AxisChartDocV1 } from './chart-document';
+import { isPlainObject } from '../shared/guards';
 
 export const DRAWING_TOOL_TRENDLINE = 'trendline' as const;
 export const DRAWING_TOOL_RAY = 'ray' as const;
@@ -47,7 +48,7 @@ export const DRAWING_TOOLS = [
 export type DrawingToolId = (typeof DRAWING_TOOLS)[number];
 
 /** How many {time,price} points each tool records. */
-const TOOL_ARITY: Record<DrawingToolId, number> = {
+export const TOOL_ARITY: Record<DrawingToolId, number> = {
   trendline: 2,
   ray: 2,
   arrow: 2,
@@ -79,10 +80,6 @@ export interface CommittedDrawing {
 
 /** @deprecated Kept for source compatibility; use {@link CommittedDrawing}. */
 export type CommittedTrendlineDrawing = CommittedDrawing;
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function finiteNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;

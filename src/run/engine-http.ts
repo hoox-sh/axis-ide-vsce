@@ -25,6 +25,7 @@
 import type { OhlcvBar } from '../host/mock-bars';
 import { withAxisClientHeader } from '../http/client';
 import { attachRunEnvelope, type RunWindow, type StrategyReport } from './run-envelope';
+import { errorMessage, isPlainObject } from '../shared/guards';
 
 export type RunMode = 'auto' | 'interpret' | 'compile';
 
@@ -283,10 +284,6 @@ function trimEndpoint(endpoint: string): string {
     .replace(/\/+$/, '');
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
 function coerceSeriesMap(raw: unknown): Record<string, unknown> {
   if (!isPlainObject(raw)) return {};
   const out: Record<string, unknown> = {};
@@ -426,7 +423,7 @@ export function mapEngineResponse(
     if (Array.isArray(raw.drawings)) result.drawings = raw.drawings;
     return attachRunEnvelope(result, raw);
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
+    const msg = errorMessage(e);
     return {
       status: 'error',
       plots: [],
@@ -557,7 +554,7 @@ export async function postEngineRun(req: EngineHttpRequest): Promise<EngineRunRe
     return round.mapped;
   } catch (e) {
     const ms = Date.now() - t0;
-    const msg = e instanceof Error ? e.message : String(e);
+    const msg = errorMessage(e);
     const aborted =
       (e instanceof Error && (e.name === 'AbortError' || e.name === 'TimeoutError')) ||
       /aborted|timeout/i.test(msg);

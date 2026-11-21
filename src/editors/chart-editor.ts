@@ -74,6 +74,7 @@ import {
   resolveChartSourcePath,
   siblingPineCandidates,
 } from '../host/open-chart';
+import { errorMessage } from '../shared/guards';
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
@@ -164,7 +165,7 @@ export class AxisChartDocument implements CustomDocument {
         }
       }
     } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
+      const message = errorMessage(e);
       throw new Error(`AXIS chart: failed to read document: ${message}`);
     }
 
@@ -795,7 +796,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
           document.update(next);
           // live doc publish removed (lightweight)
         } catch (e) {
-          const message = e instanceof Error ? e.message : String(e);
+          const message = errorMessage(e);
           logError(`drawing.commit failed: ${message}`);
         }
         return;
@@ -807,7 +808,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
           document.update(next);
           this.onApplyInputs?.(result.inputs, document);
         } catch (e) {
-          const message = e instanceof Error ? e.message : String(e);
+          const message = errorMessage(e);
           logError(`chart.applyInputs failed: ${message}`);
         }
         return;
@@ -876,7 +877,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
       disposed = true;
       msgSub.dispose();
       this.untrackPanel(document, webviewPanel);
-      const message = e instanceof Error ? e.message : String(e);
+      const message = errorMessage(e);
       logWarn(message);
       void window.showErrorMessage(message);
       throw e;

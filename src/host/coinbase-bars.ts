@@ -31,11 +31,26 @@
  * Symbol boundary: chart pair form `BASE/QUOTE` (and catalog load-form such
  * as `BTCUSDT` → `BTC/USDT`) becomes the product id `BASE-QUOTE`.
  * `BTC/USD` → `BTC-USD`. Callers never need to type the hyphen id.
+ *
+ * The request pipeline lives in `./bars/vendor-bars`; this module is the
+ * Coinbase venue config plus the Coinbase-specific row parser.
  */
 
-import { combineAbortSignals } from '../run/engine-http';
-import { MOCK_BARS_CAP, type OhlcvBar } from './mock-bars';
+import type { OhlcvBar } from './mock-bars';
 import { pairFormSymbol } from './series-key';
+import { isPlainObject } from '../shared/guards';
+import {
+  type CandleFetchLike,
+  type IntervalMapResult,
+  type SpotKlineResult,
+  type SpotKlineTimedRequest,
+  type SpotVenueConfig,
+  fetchSpotKlines,
+  finite,
+  intervalNotSupported,
+} from './bars/vendor-bars';
+
+export type { CandleFetchLike };
 
 export const COINBASE_CANDLES_ORIGIN = 'https://api.exchange.coinbase.com';
 
@@ -54,33 +69,9 @@ const COINBASE_GRANULARITY: Record<string, number> = {
   '1d': 86400,
 };
 
-export type CandleFetchLike = (
-  input: string,
-  init?: {
-    method?: string;
-    headers?: Record<string, string>;
-    signal?: AbortSignal;
-  },
-) => Promise<{
-  ok: boolean;
-  status: number;
-  text(): Promise<string>;
-}>;
+export type CoinbaseBarsRequest = SpotKlineTimedRequest;
 
-export interface CoinbaseBarsRequest {
-  symbol: string;
-  timeframe: string;
-  limit?: number;
-  signal?: AbortSignal;
-  timeoutMs?: number;
-  /** Injected clock (ms) so tests can assert start/end without a live clock. */
-  nowMs?: number;
-  fetchImpl?: CandleFetchLike;
-}
-
-export type CoinbaseBarsResult =
-  | { ok: true; bars: OhlcvBar[]; endpoint: string }
-  | { ok: false; error: string; reason?: 'aborted' };
+export type CoinbaseBarsResult = SpotKlineResult;
 
 /** `BTC/USD` → `BTC-USD`. Empty when the symbol cannot become a product id. */
 export function coinbaseProductId(symbol: string): string {
@@ -99,11 +90,19 @@ export function coinbaseGranularity(interval: string): number | '4h' | null {
   return COINBASE_GRANULARITY[key] ?? null;
 }
 
-function clampCount(limit: number | undefined): number {
-  if (typeof limit !== 'number' || !Number.isFinite(limit) || limit <= 0) {
-    return COINBASE_MAX_CANDLES;
+function mapCoinbaseInterval(interval: string): IntervalMapResult<number> {
+  const granularity = coinbaseGranularity(interval);
+  if (granularity === '4h') {
+    return {
+      ok: false,
+      error:
+        'AXIS coinbase: interval 4h is not offered by Coinbase Exchange public candles (60, 300, 900, 3600, 21600, 86400).',
+    };
   }
-  return Math.min(Math.floor(limit), COINBASE_MAX_CANDLES, MOCK_BARS_CAP);
+  if (granularity === null) {
+    return intervalNotSupported('coinbase', interval);
+  }
+  return { ok: true, value: granularity };
 }
 
 /** Inclusive window of `count` buckets ending on a granularity boundary. */
@@ -130,11 +129,6 @@ export function coinbaseCandlesUrl(
     end: String(end),
   });
   return `${COINBASE_CANDLES_ORIGIN}/products/${encodeURIComponent(productId)}/candles?${params.toString()}`;
-}
-
-function finite(value: unknown): number | null {
-  const n = typeof value === 'number' ? value : Number(value);
-  return Number.isFinite(n) ? n : null;
 }
 
 /**
@@ -171,111 +165,50 @@ export function mapCoinbaseCandles(raw: unknown): OhlcvBar[] {
   return bars;
 }
 
-function errorMessage(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
+/** Prefer the venue's `{message}` over the raw body slice for HTTP errors. */
+function coinbaseHttpErrorDetail(text: string): string {
+  const fallback = text.slice(0, 200);
+  try {
+    const parsed = JSON.parse(text) as { message?: unknown };
+    if (typeof parsed?.message === 'string' && parsed.message.trim()) {
+      return parsed.message.trim();
+    }
+  } catch {
+    // keep the raw slice
+  }
+  return fallback;
 }
 
-async function defaultFetch(
-  input: string,
-  init?: { method?: string; headers?: Record<string, string>; signal?: AbortSignal },
-): Promise<{ ok: boolean; status: number; text(): Promise<string> }> {
-  const res = await globalThis.fetch(input, init);
-  return { ok: res.ok, status: res.status, text: () => res.text() };
+function parseCoinbaseBody(json: unknown): { bars: OhlcvBar[] } | { error: string } {
+  if (isPlainObject(json)) {
+    const message = (json as { message?: unknown }).message;
+    if (typeof message === 'string' && message.trim()) {
+      return { error: `AXIS coinbase: ${message.trim()}` };
+    }
+    return { error: 'AXIS coinbase: unexpected body.' };
+  }
+  return { bars: mapCoinbaseCandles(json) };
 }
+
+const COINBASE_VENUE: SpotVenueConfig<number> = {
+  tag: 'coinbase',
+  maxBars: COINBASE_MAX_CANDLES,
+  timeoutMs: COINBASE_TIMEOUT_MS,
+  mapInterval: mapCoinbaseInterval,
+  symbolToId: coinbaseProductId,
+  symbolError: 'AXIS coinbase: symbol must be pair form such as BTC/USD.',
+  buildUrl: (id, granularity, count, nowMs) => {
+    const { start, end } = coinbaseWindow(granularity, count, nowMs);
+    return coinbaseCandlesUrl(id, granularity, start, end);
+  },
+  parseBody: parseCoinbaseBody,
+  httpErrorDetail: coinbaseHttpErrorDetail,
+};
 
 /**
  * One public candle request. Never throws. Empty lists and HTTP failures
  * are errors — callers must not substitute Sample candles.
  */
-export async function fetchCoinbaseBars(req: CoinbaseBarsRequest): Promise<CoinbaseBarsResult> {
-  try {
-    const productId = coinbaseProductId(req.symbol);
-    if (!productId) {
-      return {
-        ok: false,
-        error: 'AXIS coinbase: symbol must be pair form such as BTC/USD.',
-      };
-    }
-    const granularity = coinbaseGranularity(req.timeframe);
-    if (granularity === '4h') {
-      return {
-        ok: false,
-        error:
-          'AXIS coinbase: interval 4h is not offered by Coinbase Exchange public candles (60, 300, 900, 3600, 21600, 86400).',
-      };
-    }
-    if (granularity === null) {
-      const label = String(req.timeframe ?? '').trim() || '(empty)';
-      return { ok: false, error: `AXIS coinbase: interval ${label} is not supported.` };
-    }
-    if (req.signal?.aborted) {
-      return { ok: false, error: 'AXIS coinbase: fetch aborted.', reason: 'aborted' };
-    }
-
-    const count = clampCount(req.limit);
-    const nowMs =
-      typeof req.nowMs === 'number' && Number.isFinite(req.nowMs) ? req.nowMs : Date.now();
-    const window = coinbaseWindow(granularity, count, nowMs);
-    const url = coinbaseCandlesUrl(productId, granularity, window.start, window.end);
-    const timeoutMs =
-      typeof req.timeoutMs === 'number' && Number.isFinite(req.timeoutMs) && req.timeoutMs > 0
-        ? req.timeoutMs
-        : COINBASE_TIMEOUT_MS;
-    const signal = combineAbortSignals(req.signal, AbortSignal.timeout(timeoutMs));
-    const fetchImpl = req.fetchImpl ?? defaultFetch;
-    let res: { ok: boolean; status: number; text(): Promise<string> };
-    try {
-      res = await fetchImpl(url, {
-        method: 'GET',
-        headers: { Accept: 'application/json', 'User-Agent': 'AXIS-IDE' },
-        signal,
-      });
-    } catch (e) {
-      if (req.signal?.aborted) {
-        return { ok: false, error: 'AXIS coinbase: fetch aborted.', reason: 'aborted' };
-      }
-      return { ok: false, error: `AXIS coinbase: request failed (${errorMessage(e)}).` };
-    }
-
-    let text: string;
-    try {
-      text = await res.text();
-    } catch (e) {
-      return { ok: false, error: `AXIS coinbase: response read failed (${errorMessage(e)}).` };
-    }
-    if (!res.ok) {
-      let detail = text.slice(0, 200);
-      try {
-        const parsed = JSON.parse(text) as { message?: unknown };
-        if (typeof parsed?.message === 'string' && parsed.message.trim()) {
-          detail = parsed.message.trim();
-        }
-      } catch {
-        // keep the raw slice
-      }
-      return {
-        ok: false,
-        error: `AXIS coinbase: HTTP ${res.status}${detail ? `: ${detail}` : ''}`,
-      };
-    }
-
-    let json: unknown;
-    try {
-      json = JSON.parse(text);
-    } catch {
-      return { ok: false, error: 'AXIS coinbase: non-JSON body.' };
-    }
-    if (json !== null && typeof json === 'object' && !Array.isArray(json)) {
-      const message = (json as { message?: unknown }).message;
-      if (typeof message === 'string' && message.trim()) {
-        return { ok: false, error: `AXIS coinbase: ${message.trim()}` };
-      }
-      return { ok: false, error: 'AXIS coinbase: unexpected body.' };
-    }
-    const bars = mapCoinbaseCandles(json).slice(-count);
-    if (!bars.length) return { ok: false, error: 'AXIS coinbase: no candles.' };
-    return { ok: true, bars, endpoint: url };
-  } catch (e) {
-    return { ok: false, error: `AXIS coinbase: unexpected failure: ${errorMessage(e)}` };
-  }
+export function fetchCoinbaseBars(req: CoinbaseBarsRequest): Promise<CoinbaseBarsResult> {
+  return fetchSpotKlines(COINBASE_VENUE, req);
 }

@@ -21,7 +21,6 @@ import { HOST_TO_VIEW, PROTOCOL_VERSION, VIEW_TO_HOST, encode } from '../protoco
 import {
   buildChartInitStub,
   CHART_INIT_CSS_VAR_KEYS,
-  copyChartPlugins,
   defaultChartCssVars,
   handleChartWebviewMessage,
 } from './chart-messages';
@@ -59,10 +58,6 @@ describe('chart webview message handler', () => {
     expect(withPlugins.plugins).toBeUndefined();
     expect(buildChartInitStub().plugins).toBeUndefined();
     expect(buildChartInitStub({ plugins: ['x'] as never }).plugins).toBeUndefined();
-    expect(copyChartPlugins(undefined)).toBeUndefined();
-    expect(copyChartPlugins(null as never)).toBeUndefined();
-    expect(copyChartPlugins(1 as never)).toBeUndefined();
-    expect(copyChartPlugins({ source: 'okx-rest' })).toBeUndefined();
   });
 
   const session = { init, full: { bars: [], seq: 1 } };

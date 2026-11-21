@@ -38,6 +38,7 @@ import { declarePineInputs } from './pine-inputs';
 import { chartFullFromRunResult, withLookahead } from './run-envelope';
 import { scrubSecrets } from './scrub';
 import { type Profiler } from './profiler';
+import { errorMessage, isPlainObject } from '../shared/guards';
 
 export type { RunMode };
 
@@ -204,10 +205,6 @@ function safeLog(output: RunOutput, line: string): void {
   } catch {
     // ignore
   }
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 /** Format one capped engine log item for the AXIS Run output channel. */
@@ -419,7 +416,7 @@ export class RunOrchestrator {
         safeLog(deps.output, `drop stale epoch ${my}`);
         return { ok: false, epoch: my, reason: 'stale' };
       }
-      const error = scrubSecrets(e instanceof Error ? e.message : String(e));
+      const error = scrubSecrets(errorMessage(e));
       safeLog(deps.output, `run error epoch=${my}: ${error}`);
       this.setDiags(deps, req.uri, [{ message: error, severity: 'error' }]);
       return { ok: false, epoch: my, reason: 'error', error };

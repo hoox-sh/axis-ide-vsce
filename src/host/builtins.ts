@@ -22,6 +22,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { errorMessage } from '../shared/guards';
 
 /** Catalog schema id shipped in media/builtins/catalog.json. */
 export const BUILTIN_CATALOG_SCHEMA = 'axis.builtins.v1';
@@ -144,7 +145,7 @@ export function parseBuiltinCatalogJson(text: string): CatalogLoadResult {
       },
     };
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
+    const message = errorMessage(e);
     return { ok: false, error: `AXIS builtins catalog JSON parse failed: ${message}` };
   }
 }
@@ -158,7 +159,7 @@ export function loadBuiltinCatalogFromFile(
     const text = readFile(String(filePath || ''), 'utf8');
     return parseBuiltinCatalogJson(text);
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
+    const message = errorMessage(e);
     return { ok: false, error: `AXIS builtins catalog read failed: ${message}` };
   }
 }

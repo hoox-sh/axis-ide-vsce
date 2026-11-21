@@ -36,6 +36,7 @@ import {
   type PyodideBridgeRuntime,
 } from './pyodide-runtime-bridge';
 import { pyodideWheelBannerName } from './pyodide-wheel';
+import { errorMessage } from '../shared/guards';
 
 /** Narrow runtime surface used after `loadPyodide`. */
 export type PyodideRuntime = PyodideBridgeRuntime;
@@ -154,7 +155,7 @@ export function createPyodideCalculator(opts: {
       error = undefined;
     } catch (e) {
       runtimeReady = false;
-      error = e instanceof Error ? e.message : String(e);
+      error = errorMessage(e);
     }
   }
 
@@ -176,7 +177,7 @@ export function createPyodideCalculator(opts: {
       wasmLoaded = false;
       runtimeReady = false;
       runtime = null;
-      error = e instanceof Error ? e.message : String(e);
+      error = errorMessage(e);
     }
     return pyodideRuntimeStatus(true, loadState());
   }
@@ -227,7 +228,7 @@ export function createPyodideCalculator(opts: {
         mapped.meta.wheel = pyodideWheelBannerName();
         return mapped;
       } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
+        const msg = errorMessage(e);
         return mapEngineResponse(
           { status: 'error', error: msg, error_kind: 'runtime' },
           { ms: Date.now() - t0 },

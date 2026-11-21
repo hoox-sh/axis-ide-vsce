@@ -22,6 +22,7 @@
  */
 
 import { type Profiler } from '../run/profiler';
+import { isPlainObject } from '../shared/guards';
 
 export const AXIS_BAR_DAP_TYPE = 'axis-bar';
 
@@ -72,10 +73,6 @@ export type AxisBarLaunch = {
 };
 
 export type AxisBarCursorListener = (barIndex: number, reason: string) => void;
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function finiteInt(value: unknown): number | undefined {
   if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;

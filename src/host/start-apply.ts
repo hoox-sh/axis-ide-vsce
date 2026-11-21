@@ -30,6 +30,7 @@ import {
   runningView,
   settleWaiting,
 } from './start-run';
+import { errorMessage } from '../shared/guards';
 
 export type StartStepReport = (id: string, state: StartStepState, detail?: string) => void;
 
@@ -56,10 +57,6 @@ export const LOCAL_FAILED_MESSAGE =
 export const LOCAL_UNAVAILABLE_MESSAGE = 'Local setup is not available in this window.';
 export const SETUP_FAILED_MESSAGE = 'Setup stopped on a failed step.';
 
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /** GET `url`. Returns an error message, or undefined when the host answered. */
 export async function probeHost(
   url: string,
@@ -72,7 +69,7 @@ export async function probeHost(
     await fetchImpl(url, { method: 'GET', signal: ctrl.signal });
     return undefined;
   } catch (error) {
-    return errorText(error);
+    return errorMessage(error);
   } finally {
     clearTimeout(timer);
   }
@@ -107,7 +104,7 @@ export async function runStartChoice(
         await deps.update('pynescript', 'backend.hostedUrl', HOSTED_ENGINE_URL);
         report('pyne', 'ok');
       } catch (error) {
-        report('pyne', 'bad', errorText(error));
+        report('pyne', 'bad', errorMessage(error));
       }
       report('reach', 'run');
       const reachError = await deps.probe(HOSTED_ENGINE_URL);
@@ -157,7 +154,7 @@ export async function runStartChoice(
     paint();
     return view;
   } catch (error) {
-    view = { ...view, phase: 'error', message: errorText(error) };
+    view = { ...view, phase: 'error', message: errorMessage(error) };
     paint();
     return view;
   }

@@ -82,6 +82,7 @@ import {
   isVenueExchangeId,
   normalizeVenueExchange,
 } from '../host/venue-exchange';
+import { errorMessage } from '../shared/guards';
 
 export type LmToolsHost = {
   readSettings(): AxisSettingsSnapshot;
@@ -277,7 +278,7 @@ export function registerAxisLanguageModelTools(
           result: result === undefined ? 'ok' : scrubSecrets(result),
         });
       } catch (e) {
-        const message = e instanceof Error ? e.message : String(e);
+        const message = errorMessage(e);
         return textResult({ ok: false, error: scrubSecrets(message) });
       }
     }),
@@ -302,7 +303,7 @@ export function registerAxisLanguageModelTools(
             : { ok: true, result: result === undefined ? 'ok' : scrubSecrets(result) },
         );
       } catch (e) {
-        const message = e instanceof Error ? e.message : String(e);
+        const message = errorMessage(e);
         return textResult({ ok: false, error: scrubSecrets(message) });
       }
     }),

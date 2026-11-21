@@ -26,6 +26,7 @@ import { DESK_SELECT_COMMAND, deskNodeHref } from './desk-select';
 import type { RunChromeState } from './run-control';
 import { selectNativeVenue } from './venue-exchange';
 import { axisIconSvg, deskActionIcon, deskRunIcon } from './icons';
+import { buildHtmlDoc, escapeHtml, nonce as sanitizeNonce } from './html';
 
 export const DESK_VIEW_ID = 'axis.desk';
 export const DESK_FOCUS_COMMAND = 'axis.desk.focus';
@@ -384,14 +385,9 @@ export function deskWebviewOptions(): {
   };
 }
 
-/** CSP nonce token. Anything outside `[a-zA-Z0-9]` is dropped. */
-export function deskStyleNonce(nonce: string): string {
-  return nonce.replace(/[^a-zA-Z0-9]/g, '') || 'axis';
-}
-
 /** Desk policy. The one `<style>` block carries this nonce. No `'unsafe-inline'`. */
 export function deskCsp(nonce: string): string {
-  const safe = deskStyleNonce(nonce);
+  const safe = sanitizeNonce(nonce);
   return [
     "default-src 'none'",
     "base-uri 'none'",
@@ -401,14 +397,6 @@ export function deskCsp(nonce: string): string {
     "img-src 'none'",
     "connect-src 'none'",
   ].join('; ');
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 function metaLine(snap: DeskSnapshot): string {
@@ -595,7 +583,7 @@ function deskFlowHtml(snap: DeskSnapshot): string {
  * Side-panel document. No scripts. Buttons are `command:` links from `DESK_ACTIONS`.
  */
 export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
-  const safeNonce = deskStyleNonce(nonce);
+  const safeNonce = sanitizeNonce(nonce);
   const emptySession = !snap.chartOpen && !snap.symbol.trim();
   const headline = escapeHtml(deskHeadline(snap));
   const meta = escapeHtml(metaLine(snap));
@@ -612,16 +600,7 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
   const groups = DESK_ACTIONS.map((group) => groupHtml(group)).join('');
   const sessionClass = emptySession ? 'session session--empty' : 'session';
   const metaClass = emptySession ? 'meta meta--empty' : 'meta';
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="${escapeHtml(deskCsp(safeNonce))}">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<title>AXIS</title>
-<style nonce="${safeNonce}">
-  :root {
+  const css = `  :root {
     color-scheme: light dark;
     --desk-gap-xs: 4px;
     --desk-gap: 8px;
@@ -976,10 +955,8 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
       outline-offset: 2px;
     }
   }
-</style>
-</head>
-<body>
-  ${deskFlowHtml(snap)}
+`;
+  const body = `  ${deskFlowHtml(snap)}
   <header class="${sessionClass}">
     <p class="kicker">AXIS</p>
     <div class="head">
@@ -992,7 +969,13 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
   </header>
   ${groups}
   <p class="hint">Ctrl+Enter or Cmd+Enter runs the open script. Click the status-bar symbol to show this panel.</p>
-</body>
-</html>
 `;
+  return buildHtmlDoc({
+    title: 'AXIS',
+    csp: deskCsp(safeNonce),
+    nonce: safeNonce,
+    css,
+    body,
+    headExtra: '<meta name="color-scheme" content="light dark">',
+  });
 }

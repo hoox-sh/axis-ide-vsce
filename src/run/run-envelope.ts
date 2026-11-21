@@ -22,6 +22,7 @@
  */
 
 import type { ChartFullPayload } from '../protocol';
+import { isPlainObject } from '../shared/guards';
 
 /** Host result extras copied from a `/run` envelope (subset used by attach). */
 export interface RunEnvelopeFields {
@@ -67,10 +68,6 @@ export interface RunWindow {
   toBar?: number;
   bars?: number;
   totalBars?: number;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function num(value: unknown): number | null {

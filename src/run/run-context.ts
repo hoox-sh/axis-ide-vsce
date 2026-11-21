@@ -44,6 +44,7 @@ import {
 } from '../host/resolve-bars';
 import { DEFAULT_ENGINE_ENDPOINT, mapToWorkerTimeframe } from './engine-http';
 import type { RunMode } from './orchestrator';
+import { errorMessage } from '../shared/guards';
 
 /** Last `chart.viewport` from the webview (logical from/to). */
 let lastViewport: { from: number; to: number } | undefined;
@@ -255,7 +256,7 @@ export async function resolveRunContext(
   } catch (e) {
     // Hostile settings / unexpected — only mock fallback when mock was requested.
     if (settings?.useMockBars === false) {
-      const message = e instanceof Error ? e.message : String(e);
+      const message = errorMessage(e);
       return { ok: false, error: `AXIS run context failed: ${message}` };
     }
     return { ok: true, ctx: fallbackMockContext() };

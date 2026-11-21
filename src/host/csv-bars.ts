@@ -22,6 +22,7 @@
  */
 
 import { MOCK_BARS_CAP, type OhlcvBar } from './mock-bars';
+import { errorMessage } from '../shared/guards';
 
 const CSV_EXT = /\.csv$/i;
 
@@ -143,7 +144,7 @@ export function parseOhlcvCsv(text: string, cap = MOCK_BARS_CAP): CsvBarsResult 
     bars.sort((a, b) => a.time - b.time);
     return { ok: true, bars };
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
+    const message = errorMessage(e);
     return { ok: false, error: `AXIS CSV: parse failed: ${message}` };
   }
 }
@@ -222,7 +223,7 @@ export async function loadOhlcvCsvFile(
     const text = await readText(fsPath);
     return parseOhlcvCsv(String(text ?? ''), cap);
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
+    const message = errorMessage(e);
     return { ok: false, error: `AXIS CSV: could not read ${fsPath}: ${message}` };
   }
 }

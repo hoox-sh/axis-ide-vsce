@@ -16,6 +16,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { errorMessage } from '../shared/guards';
 /**
  * Standalone CPython fallback for machines without a 3.10–3.13 interpreter.
  *
@@ -146,7 +147,7 @@ export async function ensureStandalonePython(
   try {
     await deps.download(assetEntry.url, archive);
   } catch (e) {
-    return { ok: false, step: 'download', error: e instanceof Error ? e.message : String(e) };
+    return { ok: false, step: 'download', error: errorMessage(e) };
   }
 
   try {
@@ -159,14 +160,14 @@ export async function ensureStandalonePython(
       };
     }
   } catch (e) {
-    return { ok: false, step: 'checksum', error: e instanceof Error ? e.message : String(e) };
+    return { ok: false, step: 'checksum', error: errorMessage(e) };
   }
 
   deps.log?.('extracting standalone Python');
   try {
     await deps.extract(archive, deps.cacheDir);
   } catch (e) {
-    return { ok: false, step: 'extract', error: e instanceof Error ? e.message : String(e) };
+    return { ok: false, step: 'extract', error: errorMessage(e) };
   }
 
   if (!(await safeExists(deps.exists, python))) {
