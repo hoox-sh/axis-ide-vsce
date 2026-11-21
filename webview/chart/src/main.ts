@@ -37,9 +37,15 @@ import { bootPyodideWorker } from './pyodide-boot';
 import { decodeHostMessage, PROTOCOL_VERSION } from './protocol';
 import {
   applyChartHostMessage,
+  alphaHexToTransparency,
+  composeColorValue,
+  duplicateTitleIndices,
+  groupInputs,
+  inlineRows,
   initialChartState,
-  inputColorValue,
-  inputWidget,
+  isInvalidDeclaration,
+  splitHexColor,
+  validateInput,
   type ChartViewState,
   type UserDrawing,
 } from './state';
@@ -87,6 +93,8 @@ let liveSafe = false;
 let strategyFilter: StrategyTableFilter = 'all';
 /** Skip rebuilding inputs while the host payload is unchanged (keeps typed edits). */
 let lastInputsFp = '';
+/** Number of fields currently failing validation; gates the Apply button. */
+let inputsErrorCount = 0;
 
 function postReady(api: VsCodeApi): void {
   if (disposed) return;
@@ -508,7 +516,26 @@ function isRunBusy(): boolean {
 function syncApplyBusy(): void {
   const btn = document.getElementById('chart-inputs-apply');
   if (!(btn instanceof HTMLButtonElement)) return;
-  btn.disabled = isRunBusy();
+  btn.disabled = isRunBusy() || inputsErrorCount > 0;
+}
+
+function inputsDialog(): HTMLDialogElement | null {
+  const dialog = document.getElementById('chart-inputs');
+  return dialog instanceof HTMLDialogElement ? dialog : null;
+}
+
+function syncInputsToggle(): void {
+  const dialog = inputsDialog();
+  const toggle = document.getElementById('chart-toggle-inputs');
+  if (!dialog || !toggle) return;
+  const open = dialog.open;
+  toggle.setAttribute('aria-pressed', open ? 'true' : 'false');
+  toggle.classList.toggle('is-active', open);
+}
+
+function closeInputsDialog(): void {
+  const dialog = inputsDialog();
+  if (dialog?.open) dialog.close();
 }
 
 function renderWindowChip(): void {
@@ -546,141 +573,725 @@ function inputScalar(value: unknown): string {
   return '';
 }
 
-function stampControl(el: HTMLElement, def: ChartViewState['inputs'][number], id: string): void {
-  el.id = id;
-  el.classList.add('chart-inputs__value');
-  el.dataset.inputTitle = def.title;
-  el.dataset.inputType = def.type;
-  el.setAttribute('aria-label', def.title);
+type InputDef = ChartViewState['inputs'][number];
+
+const KNOWN_INPUT_TYPES = new Set([
+  'bool',
+  'boolean',
+  'int',
+  'integer',
+  'float',
+  'double',
+  'number',
+  'price',
+  'string',
+  'text_area',
+  'source',
+  'timeframe',
+  'symbol',
+  'session',
+  'color',
+  'colour',
+  'enum',
+  'options',
+]);
+
+function isKnownInputType(type: string): boolean {
+  return KNOWN_INPUT_TYPES.has(type.toLowerCase());
 }
 
-function inputControl(def: ChartViewState['inputs'][number], id: string): HTMLElement {
-  const widget = inputWidget(def);
-  if (widget.kind === 'select') {
-    const select = document.createElement('select');
-    stampControl(select, def, id);
-    const current = inputScalar(def.value);
-    for (const option of widget.options) {
-      const node = document.createElement('option');
-      node.value = option;
-      node.textContent = option;
-      if (option === current) node.selected = true;
-      select.append(node);
-    }
-    return select;
+function controlId(index: number): string {
+  return `chart-input-${index}`;
+}
+
+/** Accessible name when no visible label exists: `title || varName || id`. */
+function controlAccessName(def: InputDef, index: number): string {
+  return def.title || def.varName || def.id || `input-${index}`;
+}
+
+function stampControl(
+  el: HTMLElement,
+  def: InputDef,
+  index: number,
+  part?: string,
+  opts?: { label?: string },
+): void {
+  const base = controlId(index);
+  el.id = part ? `${base}-${part}` : base;
+  el.dataset.inputType = def.type;
+  el.dataset.inputIndex = String(index);
+  el.dataset.inputTitle = def.title;
+  if (part) el.dataset.part = part;
+  if (opts?.label) {
+    el.setAttribute('aria-label', opts.label);
+    return;
   }
+  if (!def.title) el.setAttribute('aria-label', controlAccessName(def, index));
+}
+
+function makeTextInput(
+  def: InputDef,
+  index: number,
+  part: string | undefined,
+  setup: (el: HTMLInputElement) => void,
+  opts?: { label?: string },
+): HTMLInputElement {
   const input = document.createElement('input');
-  stampControl(input, def, id);
+  stampControl(input, def, index, part, opts);
+  input.classList.add('chart-inputs__value');
   input.autocomplete = 'off';
-  if (widget.kind === 'check') {
-    input.type = 'checkbox';
-    input.classList.add('chart-inputs__check');
-    input.checked = Boolean(def.value);
-    return input;
-  }
-  if (widget.kind === 'number') {
-    input.type = 'number';
-    input.step = widget.step;
-    if (widget.min !== undefined) input.min = String(widget.min);
-    if (widget.max !== undefined) input.max = String(widget.max);
-    input.value = inputScalar(def.value);
-    return input;
-  }
-  if (widget.kind === 'color') {
-    input.type = 'color';
-    input.value = inputColorValue(def.value) ?? '#000000';
-    return input;
-  }
-  input.type = 'text';
-  input.value = inputScalar(def.value);
+  input.spellcheck = false;
+  setup(input);
   return input;
 }
 
+function makeSelect(
+  def: InputDef,
+  index: number,
+  options: readonly string[],
+  current: string,
+  part?: string,
+): HTMLSelectElement {
+  const select = document.createElement('select');
+  stampControl(select, def, index, part);
+  select.classList.add('chart-inputs__value');
+  for (const option of options) {
+    const node = document.createElement('option');
+    node.value = option;
+    node.textContent = option;
+    if (option === current) node.selected = true;
+    select.append(node);
+  }
+  return select;
+}
+
+function buildLabel(def: InputDef, forId: string): HTMLLabelElement {
+  const label = document.createElement('label');
+  label.className = def.title ? 'chart-inputs__label' : 'chart-inputs__label chart-inputs__label--empty';
+  label.htmlFor = forId;
+  label.textContent = def.title;
+  return label;
+}
+
+/** Tooltip for one control: `?` button + role=tooltip span. Text only. */
+function appendTooltip(field: HTMLElement, def: InputDef, index: number): void {
+  const text = (def.tooltip ?? '').trim();
+  if (!text) return;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'chart-inputs__info';
+  button.textContent = '?';
+  const label = def.title.trim();
+  button.setAttribute(
+    'aria-label',
+    label ? `Help for ${label}` : `Help for input ${index + 1}`,
+  );
+  button.setAttribute('aria-expanded', 'false');
+  const tip = document.createElement('span');
+  tip.className = 'chart-inputs__tooltip';
+  tip.id = `chart-input-tip-${index}`;
+  tip.setAttribute('role', 'tooltip');
+  tip.textContent = text;
+  button.setAttribute('aria-controls', tip.id);
+  button.setAttribute('aria-describedby', tip.id);
+  button.addEventListener('click', () => {
+    const open = button.getAttribute('aria-expanded') === 'true';
+    closeAllTooltips(field.ownerDocument);
+    button.setAttribute('aria-expanded', open ? 'false' : 'true');
+  });
+  button.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      button.setAttribute('aria-expanded', 'false');
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  });
+  button.addEventListener('blur', () => button.setAttribute('aria-expanded', 'false'));
+  field.append(button, tip);
+}
+
+function closeAllTooltips(root: ParentNode): void {
+  for (const btn of Array.from(root.querySelectorAll('.chart-inputs__info[aria-expanded="true"]'))) {
+    btn.setAttribute('aria-expanded', 'false');
+  }
+}
+
+function addNote(field: HTMLElement, text: string): void {
+  const note = document.createElement('p');
+  note.className = 'chart-inputs__note';
+  note.textContent = text;
+  field.append(note);
+}
+
+function timePartsFromValue(value: unknown): { date: string; time: string } {
+  const ms = typeof value === 'number' && Number.isFinite(value) ? value : Number.NaN;
+  if (!Number.isFinite(ms)) return { date: '', time: '' };
+  const d = new Date(ms);
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return {
+    date: `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`,
+    time: `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`,
+  };
+}
+
+interface BuiltField {
+  field: HTMLElement;
+  /** id of the control the row label points at. */
+  primaryId: string;
+}
+
+const SOURCE_FALLBACK = ['open', 'high', 'low', 'close', 'hl2', 'hlc3', 'ohlc4', 'volume'] as const;
+
+function buildField(def: InputDef, index: number, tooltip?: string): BuiltField {
+  const field = document.createElement('div');
+  field.className = 'chart-inputs__control';
+  const type = def.type.toLowerCase();
+  const base = controlId(index);
+  const options = def.options ?? [];
+  const invalidDeclaration = isInvalidDeclaration(def);
+
+  if (!isKnownInputType(type)) {
+    // Never fall back to an editable control for an unknown declaration.
+    const badge = document.createElement('p');
+    badge.className = 'chart-inputs__unsupported';
+    badge.textContent = `Unsupported input type: ${def.type}`;
+    field.append(badge);
+    if (tooltip) appendTooltip(field, def, index);
+    appendError(field, index);
+    return { field, primaryId: base };
+  }
+
+  if (invalidDeclaration) {
+    const readonly = makeTextInput(def, index, undefined, (el) => {
+      el.type = 'text';
+      el.value = inputScalar(def.defval ?? def.value);
+      el.readOnly = true;
+    });
+    field.append(readonly);
+    appendError(field, index);
+    if (tooltip) appendTooltip(field, def, index);
+    return { field, primaryId: base };
+  }
+
+  let primaryId = base;
+
+  if (type === 'bool' || type === 'boolean') {
+    const input = document.createElement('input');
+    stampControl(input, def, index);
+    input.type = 'checkbox';
+    input.className = 'chart-inputs__check';
+    input.checked = Boolean(def.value);
+    field.append(input);
+  } else if (type === 'int' || type === 'integer') {
+    if (options.length > 0) {
+      field.append(makeSelect(def, index, options, inputScalar(def.value)));
+    } else {
+      field.append(
+        makeTextInput(def, index, undefined, (el) => {
+          el.type = 'number';
+          el.inputMode = 'numeric';
+          el.step = def.step !== undefined && def.step > 0 ? String(def.step) : '1';
+          if (def.min !== undefined) el.min = String(def.min);
+          if (def.max !== undefined) el.max = String(def.max);
+          el.value = inputScalar(def.value);
+        }),
+      );
+    }
+  } else if (type === 'float' || type === 'double' || type === 'number' || type === 'price') {
+    if (options.length > 0) {
+      field.append(makeSelect(def, index, options, inputScalar(def.value)));
+    } else {
+      field.append(
+        makeTextInput(def, index, undefined, (el) => {
+          el.type = 'number';
+          el.inputMode = 'decimal';
+          el.step = def.step !== undefined && def.step > 0 ? String(def.step) : 'any';
+          if (def.min !== undefined) el.min = String(def.min);
+          if (def.max !== undefined) el.max = String(def.max);
+          el.value = inputScalar(def.value);
+        }),
+      );
+    }
+  } else if (type === 'string' || type === 'options') {
+    if (options.length > 0) {
+      field.append(makeSelect(def, index, options, inputScalar(def.value)));
+    } else {
+      field.append(
+        makeTextInput(def, index, undefined, (el) => {
+          el.type = 'text';
+          el.maxLength = 40960;
+          el.value = inputScalar(def.value);
+        }),
+      );
+    }
+  } else if (type === 'text_area') {
+    const area = document.createElement('textarea');
+    stampControl(area, def, index);
+    area.classList.add('chart-inputs__value', 'chart-inputs__textarea');
+    area.rows = 4;
+    area.maxLength = 40960;
+    area.spellcheck = false;
+    area.value = inputScalar(def.value);
+    field.append(area);
+  } else if (type === 'source') {
+    if (def.options !== undefined && def.options.length === 0) {
+      // Engine reported the source list as unavailable — never fake a dropdown.
+      field.append(
+        makeTextInput(def, index, undefined, (el) => {
+          el.type = 'text';
+          el.value = inputScalar(def.value);
+        }),
+      );
+      addNote(field, 'source list unavailable');
+    } else {
+      const merged = [...new Set([...SOURCE_FALLBACK, ...options])];
+      field.append(makeSelect(def, index, merged, inputScalar(def.value)));
+    }
+  } else if (type === 'timeframe') {
+    if (options.length > 0) {
+      field.append(makeSelect(def, index, options, inputScalar(def.value)));
+    } else {
+      field.append(
+        makeTextInput(def, index, undefined, (el) => {
+          el.type = 'text';
+          el.placeholder = '1D';
+          el.value = inputScalar(def.value);
+        }),
+      );
+    }
+  } else if (type === 'symbol') {
+    field.append(
+      makeTextInput(def, index, undefined, (el) => {
+        el.type = 'text';
+        el.placeholder = 'Chart symbol';
+        el.value = inputScalar(def.value);
+      }),
+    );
+  } else if (type === 'session') {
+    const [start = '', end = ''] = inputScalar(def.value).split('-');
+    const startInput = makeTextInput(
+      def,
+      index,
+      'start',
+      (el) => {
+        el.type = 'text';
+        el.placeholder = '0600';
+        el.maxLength = 4;
+        el.inputMode = 'numeric';
+        el.autocomplete = 'off';
+        el.value = start;
+        el.classList.add('chart-inputs__session-part');
+      },
+    );
+    primaryId = startInput.id;
+    const sep = document.createElement('span');
+    sep.className = 'chart-inputs__session-sep';
+    sep.setAttribute('aria-hidden', 'true');
+    sep.textContent = '–';
+    const endInput = makeTextInput(
+      def,
+      index,
+      'end',
+      (el) => {
+        el.type = 'text';
+        el.placeholder = '1700';
+        el.maxLength = 4;
+        el.inputMode = 'numeric';
+        el.autocomplete = 'off';
+        el.value = end;
+        el.classList.add('chart-inputs__session-part');
+      },
+      { label: def.title ? `${def.title} — end (hhmm)` : 'Session end (hhmm)' },
+    );
+    field.append(startInput, sep, endInput);
+  } else if (type === 'time') {
+    // No chart-timezone metadata reaches the webview yet — treat fields as UTC.
+    const parts = timePartsFromValue(def.value);
+    const dateInput = makeTextInput(
+      def,
+      index,
+      'date',
+      (el) => {
+        el.type = 'date';
+        el.value = parts.date;
+        el.classList.add('chart-inputs__time-part');
+      },
+      { label: def.title ? `${def.title} — date` : 'Date (UTC)' },
+    );
+    primaryId = dateInput.id;
+    const timeInput = makeTextInput(
+      def,
+      index,
+      'time',
+      (el) => {
+        el.type = 'time';
+        el.value = parts.time;
+        el.classList.add('chart-inputs__time-part');
+      },
+      { label: def.title ? `${def.title} — time` : 'Time of day (UTC)' },
+    );
+    const utc = document.createElement('span');
+    utc.className = 'chart-inputs__time-note';
+    utc.textContent = 'UTC';
+    utc.title = 'Values are interpreted as UTC until the host supplies the chart timezone.';
+    field.append(dateInput, timeInput, utc);
+  } else if (type === 'color' || type === 'colour') {
+    const split = splitHexColor(inputScalar(def.value));
+    if (split) {
+      const color = document.createElement('input');
+      stampControl(color, def, index);
+      color.type = 'color';
+      color.classList.add('chart-inputs__value', 'chart-inputs__color');
+      color.value = split.hex;
+      const alpha = makeTextInput(
+        def,
+        index,
+        'alpha',
+        (el) => {
+          el.type = 'number';
+          el.min = '0';
+          el.max = '100';
+          el.step = '1';
+          el.inputMode = 'numeric';
+          el.value = String(alphaHexToTransparency(split.alpha));
+          el.classList.add('chart-inputs__alpha');
+        },
+        { label: 'Transparency (0–100)' },
+      );
+      const suffix = document.createElement('span');
+      suffix.className = 'chart-inputs__alpha-suffix';
+      suffix.setAttribute('aria-hidden', 'true');
+      suffix.textContent = '%';
+      field.append(color, alpha, suffix);
+    } else {
+      // Named/unparseable Pine color: text field with a warning, never a fake swatch.
+      field.append(
+        makeTextInput(def, index, undefined, (el) => {
+          el.type = 'text';
+          el.value = inputScalar(def.value);
+        }),
+      );
+      addNote(field, 'Unrecognized color value; enter a hex color like #1a2b3c.');
+    }
+  } else if (type === 'enum') {
+    if (options.length > 0) {
+      field.append(makeSelect(def, index, options, inputScalar(def.value)));
+      addNote(field, 'enum titles unavailable');
+    } else {
+      field.append(
+        makeTextInput(def, index, undefined, (el) => {
+          el.type = 'text';
+          el.value = inputScalar(def.value);
+        }),
+      );
+    }
+  }
+
+  if (tooltip) appendTooltip(field, def, index);
+  appendError(field, index);
+  return { field, primaryId };
+}
+
+function duplicateBadge(): HTMLElement {
+  const badge = document.createElement('span');
+  badge.className = 'chart-inputs__duplicate';
+  badge.textContent = 'duplicate title';
+  badge.title = 'Another input uses this title; the engine applies the first declaration.';
+  return badge;
+}
+
+function appendError(field: HTMLElement, index: number): void {
+  const error = document.createElement('p');
+  error.className = 'chart-inputs__error';
+  error.id = `chart-input-error-${index}`;
+  error.setAttribute('role', 'alert');
+  error.hidden = true;
+  field.append(error);
+}
+
+function tooltipFor(def: InputDef): string | undefined {
+  const t = def.tooltip?.trim();
+  return t ? t : undefined;
+}
+
+function buildRow(def: InputDef, index: number, duplicate = false): HTMLElement {
+  const row = document.createElement('div');
+  row.className = 'chart-inputs__row';
+  if (duplicate) row.dataset.duplicate = 'true';
+  const { field, primaryId } = buildField(def, index, tooltipFor(def));
+  row.append(buildLabel(def, primaryId), field);
+  if (duplicate) row.append(duplicateBadge());
+  return row;
+}
+
+function buildInlineRow(
+  rowDefs: InputDef[],
+  indexOf: (def: InputDef) => number,
+  duplicates: ReadonlySet<number>,
+): HTMLElement {
+  const row = document.createElement('div');
+  row.className = 'chart-inputs__row chart-inputs__row--inline';
+  let tooltipIndex = -1;
+  rowDefs.forEach((def, i) => {
+    if (def.tooltip?.trim()) tooltipIndex = i;
+  });
+  rowDefs.forEach((def, i) => {
+    const index = indexOf(def);
+    const duplicate = duplicates.has(index);
+    const pair = document.createElement('div');
+    pair.className = 'chart-inputs__pair';
+    if (duplicate) pair.dataset.duplicate = 'true';
+    const { field, primaryId } = buildField(def, index, i === tooltipIndex ? tooltipFor(def) : undefined);
+    pair.append(buildLabel(def, primaryId), field);
+    if (duplicate) pair.append(duplicateBadge());
+    row.append(pair);
+  });
+  return row;
+}
+
+function buildInputsBody(defs: InputDef[]): HTMLElement[] {
+  const indexOf = new Map<InputDef, number>(defs.map((def, i) => [def, i]));
+  const at = (def: InputDef): number => indexOf.get(def) ?? 0;
+  const duplicates = duplicateTitleIndices(defs);
+  const sections = groupInputs(defs);
+  const hasGroups = sections.some((section) => section.group !== '');
+  const rowsOf = (list: InputDef[]): HTMLElement[] => {
+    const rows: HTMLElement[] = [];
+    for (const rowDefs of inlineRows(list)) {
+      const row = rowDefs[0] as InputDef;
+      rows.push(
+        rowDefs.length === 1
+          ? buildRow(row, at(row), duplicates.has(at(row)))
+          : buildInlineRow(rowDefs, at, duplicates),
+      );
+    }
+    return rows;
+  };
+  const nodes: HTMLElement[] = [];
+  for (const section of sections) {
+    const rows = rowsOf(section.defs);
+    if (!hasGroups) {
+      nodes.push(...rows);
+      continue;
+    }
+    const wrapper = document.createElement('section');
+    wrapper.className = section.group
+      ? 'chart-inputs__group'
+      : 'chart-inputs__group chart-inputs__group--ungrouped';
+    if (section.group) {
+      wrapper.dataset.group = section.group;
+      const heading = document.createElement('h3');
+      heading.className = 'chart-inputs__group-title';
+      heading.textContent = section.group;
+      wrapper.append(heading);
+    }
+    wrapper.append(...rows);
+    nodes.push(wrapper);
+  }
+  return nodes;
+}
+
+
+function readDefValue(def: InputDef, parts: Map<string, HTMLElement>): unknown {
+  const type = def.type.toLowerCase();
+  const main = parts.get('main') ?? parts.values().next().value;
+  if (!main) return undefined;
+  if (type === 'bool' || type === 'boolean') {
+    return main instanceof HTMLInputElement ? main.checked : undefined;
+  }
+  if (type === 'session') {
+    const start = parts.get('start');
+    const end = parts.get('end');
+    if (!(start instanceof HTMLInputElement) || !(end instanceof HTMLInputElement)) {
+      return undefined;
+    }
+    const s = start.value.trim();
+    const e = end.value.trim();
+    return s === '' && e === '' ? '' : `${s}-${e}`;
+  }
+  if (type === 'time') {
+    const date = parts.get('date');
+    const time = parts.get('time');
+    if (!(date instanceof HTMLInputElement) || !(time instanceof HTMLInputElement)) {
+      return undefined;
+    }
+    // UTC until the host supplies the chart timezone (see buildField).
+    if (!date.value || !time.value) return Number.NaN;
+    const ms = Date.parse(`${date.value}T${time.value}:00Z`);
+    return Number.isFinite(ms) ? ms : Number.NaN;
+  }
+  if (type === 'color' || type === 'colour') {
+    if (main instanceof HTMLInputElement && main.type === 'color') {
+      const alpha = parts.get('alpha');
+      const t = alpha instanceof HTMLInputElement ? Number(alpha.value) : 0;
+      return composeColorValue(main.value, Number.isFinite(t) ? t : 0) ?? main.value;
+    }
+    return main instanceof HTMLInputElement ? main.value : undefined;
+  }
+  if (main instanceof HTMLSelectElement) {
+    const v = main.value;
+    if (type === 'int' || type === 'integer') {
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.trunc(n) : v;
+    }
+    if (type === 'float' || type === 'double' || type === 'number' || type === 'price') {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : v;
+    }
+    return v;
+  }
+  if (main instanceof HTMLTextAreaElement) return main.value;
+  if (main instanceof HTMLInputElement) {
+    if (main.type === 'number') {
+      const t = main.value.trim();
+      if (!t) return '';
+      const n = Number(t);
+      if (!Number.isFinite(n)) return main.value;
+      return type === 'int' || type === 'integer' ? Math.trunc(n) : n;
+    }
+    return main.value;
+  }
+  return undefined;
+}
+
+function collectPartsByIndex(fields: HTMLElement): Map<number, Map<string, HTMLElement>> {
+  const partsByIndex = new Map<number, Map<string, HTMLElement>>();
+  for (const el of Array.from(fields.querySelectorAll<HTMLElement>('[data-input-index]'))) {
+    const index = Number(el.dataset.inputIndex);
+    if (!Number.isFinite(index)) continue;
+    const part = el.dataset.part ?? 'main';
+    let parts = partsByIndex.get(index);
+    if (!parts) {
+      parts = new Map();
+      partsByIndex.set(index, parts);
+    }
+    parts.set(part, el);
+  }
+  return partsByIndex;
+}
+
+function validateFieldAt(fields: HTMLElement, index: number): boolean {
+  const def = (state.inputs ?? [])[index];
+  if (!def) return true;
+  const controls = Array.from(fields.querySelectorAll<HTMLElement>(`[data-input-index="${index}"]`));
+  const errorEl = fields.querySelector<HTMLElement>(`#chart-input-error-${index}`);
+  let valid = true;
+  if (controls.length > 0) {
+    const parts = new Map<string, HTMLElement>();
+    for (const el of controls) parts.set(el.dataset.part ?? 'main', el);
+    const error = validateInput(def, readDefValue(def, parts));
+    if (error) {
+      valid = false;
+      if (errorEl) {
+        errorEl.textContent = error.message;
+        errorEl.hidden = false;
+      }
+      for (const el of controls) {
+        el.setAttribute('aria-invalid', 'true');
+        el.setAttribute('aria-describedby', `chart-input-error-${index}`);
+      }
+    }
+  }
+  if (valid) {
+    if (errorEl) {
+      errorEl.textContent = '';
+      errorEl.hidden = true;
+    }
+    for (const el of controls) {
+      el.removeAttribute('aria-invalid');
+      el.removeAttribute('aria-describedby');
+    }
+  }
+  return valid;
+}
+
+/** Re-validate every rendered row; updates the Apply button's disabled state. */
+function refreshValidation(opts: { focusFirstInvalid?: boolean } = {}): number {
+  const fields = document.getElementById('chart-inputs-fields');
+  let invalid = 0;
+  if (fields) {
+    const count = (state.inputs ?? []).length;
+    for (let i = 0; i < count; i += 1) {
+      if (!validateFieldAt(fields, i)) invalid += 1;
+    }
+  }
+  inputsErrorCount = invalid;
+  syncApplyBusy();
+  if (opts.focusFirstInvalid && invalid > 0 && fields) {
+    fields.querySelector<HTMLElement>('[data-input-index][aria-invalid="true"]')?.focus();
+  }
+  return invalid;
+}
+
 function renderInputs(): void {
-  const panel = document.getElementById('chart-inputs');
+  const dialog = inputsDialog();
   const fields = document.getElementById('chart-inputs-fields');
   const toggle = document.getElementById('chart-toggle-inputs');
-  if (!panel || !fields || !toggle) return;
+  if (!dialog || !fields || !toggle) return;
   const defs = state.inputs ?? [];
   if (defs.length === 0) {
+    if (dialog.open) dialog.close();
+    dialog.hidden = true;
     toggle.hidden = true;
-    panel.hidden = true;
-    toggle.setAttribute('aria-pressed', 'false');
-    toggle.classList.remove('is-active');
     fields.replaceChildren();
     lastInputsFp = '';
+    inputsErrorCount = 0;
+    syncInputsToggle();
     syncApplyBusy();
     return;
   }
-  const reveal = toggle.hidden;
+  // First reveal: show the toggle, but keep the dialog closed until the user opens it.
+  dialog.hidden = false;
   toggle.hidden = false;
-  if (reveal) panel.hidden = false;
-  const open = !panel.hidden;
-  toggle.setAttribute('aria-pressed', open ? 'true' : 'false');
-  toggle.classList.toggle('is-active', open);
+  syncInputsToggle();
   const fp = defs
-    .map(
-      (d) =>
-        `${d.title}\u0000${d.type}\u0000${inputScalar(d.value)}\u0000${(d.options ?? []).join(',')}\u0000${d.min ?? ''}\u0000${d.max ?? ''}\u0000${d.step ?? ''}`,
+    .map((d) =>
+      [
+        d.title,
+        d.type,
+        inputScalar(d.value),
+        (d.options ?? []).join(','),
+        d.min ?? '',
+        d.max ?? '',
+        d.step ?? '',
+        d.group ?? '',
+        d.inline ?? '',
+        d.tooltip ?? '',
+        d.display ?? '',
+        d.confirm ?? '',
+        String(d.defval ?? ''),
+      ].join('\u0001'),
     )
-    .join('\n');
+    .join('\u0002');
   if (fp !== lastInputsFp) {
     lastInputsFp = fp;
-    fields.replaceChildren();
-    defs.forEach((def, i) => {
-      const row = document.createElement('div');
-      row.className = 'chart-inputs__row';
-      const id = `chart-input-${i}`;
-      const label = document.createElement('label');
-      label.className = 'chart-inputs__label';
-      label.htmlFor = id;
-      label.textContent = def.title;
-      row.append(label, inputControl(def, id));
-      fields.append(row);
-    });
+    fields.replaceChildren(...buildInputsBody(defs));
   }
-  syncApplyBusy();
+  refreshValidation();
 }
 
-function readControlValue(el: HTMLElement): unknown {
-  const type = (el.dataset.inputType ?? '').toLowerCase();
-  if (el instanceof HTMLSelectElement) {
-    if (type === 'int' || type === 'integer') {
-      const n = Number(el.value);
-      return Number.isFinite(n) ? Math.trunc(n) : el.value;
-    }
-    if (type === 'float' || type === 'number' || type === 'double') {
-      const n = Number(el.value);
-      return Number.isFinite(n) ? n : el.value;
-    }
-    return el.value;
-  }
-  if (!(el instanceof HTMLInputElement)) return undefined;
-  if (el.type === 'checkbox') return el.checked;
-  if (el.type === 'number') {
-    const n = Number(el.value);
-    if (!Number.isFinite(n)) return el.value;
-    return type === 'int' || type === 'integer' ? Math.trunc(n) : n;
-  }
-  return el.value;
-}
-
-function collectInputValues(): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
+function collectInputValues(): Array<{ id: string; value: unknown }> {
+  const out: Array<{ id: string; value: unknown }> = [];
   const fields = document.getElementById('chart-inputs-fields');
   if (!fields) return out;
-  for (const el of Array.from(fields.querySelectorAll('[data-input-title]'))) {
-    if (!(el instanceof HTMLElement)) continue;
-    const title = el.dataset.inputTitle;
-    if (!title) continue;
-    const value = readControlValue(el);
-    if (value !== undefined) out[title] = value;
-  }
+  const partsByIndex = collectPartsByIndex(fields);
+  (state.inputs ?? []).forEach((def, index) => {
+    const parts = partsByIndex.get(index);
+    if (!parts) return; // unsupported-type row: nothing editable to send
+    const value = readDefValue(def, parts);
+    // Read-only invalid-declaration rows: do not re-send the broken default.
+    if (validateInput(def, value)?.code === 'invalid-declaration') return;
+    if (value === undefined) return;
+    // NaN/Infinity are not JSON; the time row produces NaN when incomplete.
+    if (typeof value === 'number' && !Number.isFinite(value)) return;
+    out.push({ id: def.id, value });
+  });
   return out;
 }
 
-function postApplyInputs(): void {
-  if (disposed || !apiRef) return;
+function postApplyInputs(): boolean {
+  if (disposed || !apiRef) return false;
+  if (refreshValidation({ focusFirstInvalid: true }) > 0) return false;
   try {
     apiRef.postMessage({
       v: PROTOCOL_VERSION,
@@ -688,10 +1299,13 @@ function postApplyInputs(): void {
       payload: { inputs: collectInputValues() },
       ts: Date.now(),
     });
+    return true;
   } catch {
     // host may be gone
+    return false;
   }
 }
+
 
 function tradeBarIndex(t: { barIndex?: number; time?: number }): number | undefined {
   if (typeof t.barIndex === 'number' && Number.isFinite(t.barIndex)) return Math.trunc(t.barIndex);
@@ -1785,13 +2399,19 @@ function onToolbarClick(event: Event): void {
       return;
     }
     if (action === 'inputs') {
-      const panel = document.getElementById('chart-inputs');
-      if (panel) {
-        panel.hidden = !panel.hidden;
-        const pressed = !panel.hidden;
-        chromeBtn.setAttribute('aria-pressed', pressed ? 'true' : 'false');
-        chromeBtn.classList.toggle('is-active', pressed);
+      const dialog = inputsDialog();
+      if (!dialog || dialog.hidden) return;
+      if (dialog.open) {
+        dialog.close();
+        return;
       }
+      dialog.showModal();
+      syncInputsToggle();
+      const first = document
+        .getElementById('chart-inputs-fields')
+        ?.querySelector<HTMLElement>('[data-input-title]');
+      const close = document.getElementById('chart-inputs-close');
+      (first ?? close)?.focus();
       return;
     }
     if (action === 'strategy') {
@@ -2041,9 +2661,42 @@ function main(): void {
     }
   });
   document.getElementById('chart-layers')?.addEventListener('click', onLayersClick);
+  document.getElementById('chart-inputs-close')?.addEventListener('click', () => {
+    closeInputsDialog();
+  });
+  document.getElementById('chart-inputs-dismiss')?.addEventListener('click', () => {
+    closeInputsDialog();
+  });
+  document.getElementById('chart-inputs')?.addEventListener('close', () => {
+    syncInputsToggle();
+  });
   document.getElementById('chart-inputs-apply')?.addEventListener('click', (event) => {
     event.stopPropagation();
-    postApplyInputs();
+    if (postApplyInputs()) closeInputsDialog();
+  });
+  const inputsFields = document.getElementById('chart-inputs-fields');
+  inputsFields?.addEventListener('focusout', () => {
+    const before = inputsErrorCount;
+    const after = refreshValidation();
+    // On a blur that makes the form invalid, move focus to the first invalid control.
+    if (before === 0 && after > 0) {
+      inputsFields.querySelector<HTMLElement>('[data-input-index][aria-invalid="true"]')?.focus();
+    }
+  });
+  inputsFields?.addEventListener('input', () => {
+    refreshValidation();
+  });
+  inputsFields?.addEventListener('change', () => {
+    refreshValidation();
+  });
+  inputsFields?.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    // A visible tooltip dismisses first; only a second Escape reaches the dialog.
+    if (inputsFields.querySelector('.chart-inputs__info[aria-expanded="true"]')) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeAllTooltips(inputsFields);
+    }
   });
   document.getElementById('chart-strategy-csv')?.addEventListener('click', (event) => {
     event.stopPropagation();

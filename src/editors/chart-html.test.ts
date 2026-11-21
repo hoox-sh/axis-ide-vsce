@@ -96,6 +96,27 @@ describe('chart CSP HTML builder', () => {
     expect(html).toContain('data-chrome="pane-oscillator"');
     expect(html).toContain('id="chart-inputs"');
     expect(html).toContain('id="chart-inputs-apply"');
+    expect(html).toMatch(
+      /<dialog id="chart-inputs" class="chart-modal chart-inputs" aria-labelledby="chart-inputs-title" hidden>/,
+    );
+    expect(html).toContain('<h2 id="chart-inputs-title" class="chart-modal__title">Inputs</h2>');
+    expect(html).toContain('id="chart-inputs-close"');
+    expect(html).toContain('aria-label="Close inputs"');
+    expect(html).toContain('id="chart-inputs-dismiss"');
+    expect(html).toContain('>Close</button>');
+    expect(html).toContain('id="chart-inputs-fields"');
+    expect(html).not.toContain('chart-panel chart-inputs');
+    expect(html).not.toContain('role="dialog"');
+    expect(html).not.toContain('aria-modal');
+    const shellAt = html.indexOf('<div id="chart-shell"');
+    const dialogAt = html.indexOf('<dialog id="chart-inputs"');
+    const scriptAt = html.indexOf('<script src=');
+    expect(shellAt).toBeGreaterThan(-1);
+    expect(dialogAt).toBeGreaterThan(shellAt);
+    expect(dialogAt).toBeLessThan(scriptAt);
+    expect(html).toMatch(
+      /<div id="chart-shell"[\s\S]*<dialog id="chart-inputs"[\s\S]*<\/dialog>[\s\S]*<\/div>\s*<script src=/,
+    );
     expect(html).toContain('id="tool-drawing-menu"');
     expect(html).toContain('class="axis-icon__label">Apply</span>');
     expect(html).toContain('class="chart-toolbar__icon"');

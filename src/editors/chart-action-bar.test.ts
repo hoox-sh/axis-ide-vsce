@@ -75,6 +75,8 @@ const ACTION_BAR_BUTTON_IDS = [
   'chart-toggle-strategy',
   'chart-toggle-volume-pane',
   'chart-toggle-oscillator-pane',
+  'chart-inputs-close',
+  'chart-inputs-dismiss',
   'chart-inputs-apply',
   'chart-strategy-csv',
 ] as const;
@@ -157,6 +159,59 @@ describe('chart action bar — no orphaned attributes', () => {
     expect(CHART_MAIN_TS).toContain('chart-strategy-csv');
   });
 
+  test('renderInputs reveals the toggle without auto-opening the dialog', () => {
+    const match = CHART_MAIN_TS.match(/function renderInputs\(\)[\s\S]*?\n}\n/);
+    const body = match?.[0] ?? '';
+    expect(body, 'renderInputs not found in main.ts').not.toBe('');
+    expect(body).toContain('toggle.hidden = false');
+    expect(body).toContain('dialog.hidden = false');
+    expect(body).toContain('dialog.hidden = true');
+    expect(body).toContain('if (dialog.open) dialog.close()');
+    // Regression: the Inputs dialog must NOT auto-open on run; the user opens it
+    // via the data-chrome="inputs" toolbar button.
+    expect(body).not.toContain('showModal');
+  });
+
+  test('the Inputs toggle opens and closes the native dialog', () => {
+    const match = CHART_MAIN_TS.match(/if \(action === 'inputs'\)[\s\S]*?\n\s{4}\}\n/);
+    const body = match?.[0] ?? '';
+    expect(body, 'inputs action not found in main.ts').not.toBe('');
+    expect(body).toContain('showModal()');
+    expect(body).toContain('dialog.close()');
+    expect(body).toContain('syncInputsToggle()');
+    expect(body).toContain('[data-input-title]');
+  });
+
+  test('Apply posts chart.applyInputs and closes the dialog', () => {
+    const match = CHART_MAIN_TS.match(
+      /document\.getElementById\('chart-inputs-apply'\)\?\.addEventListener\('click',[\s\S]*?\n\s{2}\}\);\n/,
+    );
+    const body = match?.[0] ?? '';
+    expect(body, 'apply listener not found in main.ts').not.toBe('');
+    expect(body).toContain('postApplyInputs()');
+    expect(body).toContain('closeInputsDialog()');
+  });
+
+  test('the close event and both close buttons sync the toolbar', () => {
+    expect(CHART_MAIN_TS).toContain(
+      "document.getElementById('chart-inputs')?.addEventListener('close'",
+    );
+    expect(CHART_MAIN_TS).toContain('syncInputsToggle()');
+    expect(CHART_MAIN_TS).toContain(
+      "document.getElementById('chart-inputs-close')?.addEventListener('click'",
+    );
+    expect(CHART_MAIN_TS).toContain(
+      "document.getElementById('chart-inputs-dismiss')?.addEventListener('click'",
+    );
+  });
+
+  test('renderStrategy still auto-opens its panel on first reveal', () => {
+    const match = CHART_MAIN_TS.match(/function renderStrategy\(\)[\s\S]*?\n}\n/);
+    const body = match?.[0] ?? '';
+    expect(body, 'renderStrategy not found in main.ts').not.toBe('');
+    expect(body).toContain('if (reveal) panel.hidden = false');
+  });
+
   test('every data-tool attribute has a corresponding handler in main.ts', () => {
     const html = buildHtml();
     const seen = new Set(attrValues(html, 'data-tool'));
@@ -203,7 +258,7 @@ describe('chart action bar — view→host plumbing', () => {
       points: [{ time: 0, price: 1 }, { time: 10, price: 2 }],
     },
     [VIEW_TO_HOST.ChartRequestReload]: {},
-    [VIEW_TO_HOST.ChartApplyInputs]: { inputs: { Length: 14 } },
+    [VIEW_TO_HOST.ChartApplyInputs]: { inputs: [{ id: 'input-0-length', value: 14 }] },
     [VIEW_TO_HOST.ChartViewport]: { from: 0, to: 100 },
     [VIEW_TO_HOST.ChartBarBreakpoint]: { barIndex: 3 },
     [VIEW_TO_HOST.ChartSelectTrade]: { barIndex: 3 },
@@ -254,11 +309,13 @@ describe('chart action bar — view→host plumbing', () => {
   });
 
   test('chart.applyInputs maps to applyInputs kind', () => {
-    const env = encode(VIEW_TO_HOST.ChartApplyInputs, { inputs: { Length: 14 } });
+    const env = encode(VIEW_TO_HOST.ChartApplyInputs, {
+      inputs: [{ id: 'input-0-length', value: 14 }],
+    });
     const result = handleChartWebviewMessage(env, session);
     expect(result.kind).toBe('applyInputs');
     if (result.kind === 'applyInputs') {
-      expect(result.inputs).toEqual({ Length: 14 });
+      expect(result.inputs).toEqual([{ id: 'input-0-length', value: 14 }]);
     }
   });
 
