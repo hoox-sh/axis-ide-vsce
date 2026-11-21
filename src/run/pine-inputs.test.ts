@@ -378,3 +378,105 @@ describe('declarePineInputs', () => {
     expect(declarePineInputs(floats, { F: 'nope' }).find((d) => d.title === 'F')?.value).toBe(1.5);
   });
 });
+
+describe('Pine input parity — P1-A enum titles', () => {
+  const SCRIPT = [
+    '//@version=6',
+    'indicator("t")',
+    '//@enum Signal direction entries and exits.',
+    'enum Signal',
+    '    buy = "Buy signal"',
+    '    sell = "Sell signal"',
+    '    neutral',
+    'sig = input.enum(Signal.buy, "Signal", options=[Signal.buy, Signal.sell, Signal.neutral])',
+  ].join('\n');
+
+  test('enum dropdown options carry field titles from the enum declaration', () => {
+    const declared = declarePineInputs(SCRIPT);
+    const sig = declared.find((d) => d.title === 'Signal');
+    expect(sig?.options).toEqual(['Signal.buy', 'Signal.sell', 'Signal.neutral']);
+    expect(sig?.optionTitles).toEqual({
+      'Signal.buy': 'Buy signal',
+      'Signal.sell': 'Sell signal',
+      'Signal.neutral': 'neutral',
+    });
+  });
+
+  test('enum declared after the input resolves the same (parse order independent)', () => {
+    const script = [
+      'sig = input.enum(Signal.buy, "Signal", options=[Signal.buy, Signal.sell])',
+      'enum Signal',
+      '    buy = "Buy signal"',
+      '    sell = "Sell signal"',
+    ].join('\n');
+    const sig = declarePineInputs(script).find((d) => d.title === 'Signal');
+    expect(sig?.optionTitles).toEqual({
+      'Signal.buy': 'Buy signal',
+      'Signal.sell': 'Sell signal',
+    });
+  });
+
+  test('export enum and single-quoted titles parse', () => {
+    const script = [
+      "export enum Mode",
+      "    fast = 'Fast lane'",
+      "    slow = 'Slow lane'",
+      "m = input.enum(Mode.fast, \"Mode\", options=[Mode.fast, Mode.slow])",
+    ].join('\n');
+    const m = declarePineInputs(script).find((d) => d.title === 'Mode');
+    expect(m?.optionTitles).toEqual({ 'Mode.fast': 'Fast lane', 'Mode.slow': 'Slow lane' });
+  });
+
+  test('unresolvable options omit optionTitles entirely (never partial)', () => {
+    const mixed = declarePineInputs(
+      'x = input.enum(Alpha.one, "X", options=[Alpha.one, Bare, Beta.two])\n' +
+        'enum Alpha\n    one = "One"\n',
+    ).find((d) => d.title === 'X');
+    expect(mixed?.options).toEqual(['Alpha.one', 'Bare', 'Beta.two']);
+    expect(mixed?.optionTitles).toBeUndefined();
+  });
+
+  test('options with no enum declaration anywhere carry no titles', () => {
+    const declared = declarePineInputs(
+      'x = input.enum(Alpha.one, "X", options=[Alpha.one, Alpha.two])',
+    );
+    expect(declared[0]?.optionTitles).toBeUndefined();
+  });
+
+  test('non-enum options never carry optionTitles', () => {
+    const declared = declarePineInputs(
+      's = input.string("a", "S", options=["a", "b"])\nn = input.int(1, "N", options=[1, 2])',
+    );
+    expect(declared[0]?.optionTitles).toBeUndefined();
+    expect(declared[1]?.optionTitles).toBeUndefined();
+  });
+
+  test('invalid enum default keeps parsed options + titles (webview flags defval not in options)', () => {
+    const declared = declarePineInputs(
+      'enum Signal\n    buy = "Buy"\n    sell = "Sell"\nsig = input.enum(Signal.nope, "Signal", options=[Signal.buy, Signal.sell])',
+    );
+    const sig = declared.find((d) => d.title === 'Signal');
+    expect(sig?.value).toBe('Signal.nope');
+    expect(sig?.options).toEqual(['Signal.buy', 'Signal.sell']);
+    expect(sig?.optionTitles).toEqual({ 'Signal.buy': 'Buy', 'Signal.sell': 'Sell' });
+    expect(sig?.options?.includes(String(sig?.defval))).toBe(false);
+  });
+
+  test('bare member options resolve titles when exactly one enum declares them', () => {
+    const declared = declarePineInputs(
+      'enum Speed\n    slow = "Slow lane"\n    fast = "Fast lane"\nx = input.enum("slow", "Kind", options=[slow, fast])',
+    );
+    const x = declared.find((d) => d.title === 'Kind');
+    expect(x?.options).toEqual(['slow', 'fast']);
+    expect(x?.optionTitles).toEqual({ slow: 'Slow lane', fast: 'Fast lane' });
+  });
+
+  test('bare member declared by two enums is ambiguous and omits optionTitles', () => {
+    const declared = declarePineInputs(
+      'enum A\n    slow = "A slow"\nenum B\n    slow = "B slow"\nx = input.enum("slow", "Kind", options=[slow])',
+    );
+    const x = declared.find((d) => d.title === 'Kind');
+    expect(x?.options).toEqual(['slow']);
+    expect(x?.optionTitles).toBeUndefined();
+  });
+});

@@ -39,12 +39,21 @@ import {
   buildSeriesKey,
   type SeriesKeyFields,
 } from './series-key';
+import { DATA_TIMEFRAMES } from './data-pick';
 
 export type { SeriesKeyFields };
 export { buildSeriesKey };
 
 /** Handshake `chart.full.seq` (mock or empty clear). History paint uses +1. */
 export const CHART_HANDSHAKE_SEQ = 1;
+
+/** Sanitizer for `doc.interval` → the `chart.init.timeframe` token. */
+const INTERVAL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,15}$/;
+
+function sanitizeInterval(raw: unknown): string | undefined {
+  return typeof raw === 'string' && INTERVAL_PATTERN.test(raw) ? raw : undefined;
+}
+
 
 /** `chart.full.seq` after a successful HistoryClient paint (above handshake). */
 export const CHART_HISTORY_SEQ = CHART_HANDSHAKE_SEQ + 1;
@@ -111,6 +120,15 @@ export function buildChartSession(opts: ChartSessionOptions): ChartSessionSnapsh
     inputs: scriptInputsFromDoc(opts.doc, decls),
     // plugins omitted (lightweight)
   });
+  const timeframe = sanitizeInterval(opts.doc.interval);
+  if (timeframe !== undefined) {
+    init.timeframe = timeframe;
+  }
+  // Host-provided dropdown values: current chart timeframe first, then the
+  // standard data timeframes. Never expand beyond DATA_TIMEFRAMES.
+  init.timeframeOptions = timeframe
+    ? [...new Set([timeframe, ...DATA_TIMEFRAMES])]
+    : [...DATA_TIMEFRAMES];
   const seq =
     typeof opts.seq === 'number' && Number.isFinite(opts.seq)
       ? opts.seq

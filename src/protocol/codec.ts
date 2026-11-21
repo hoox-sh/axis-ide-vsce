@@ -87,6 +87,73 @@ function isJsonSafeValue(value: unknown, depth: number, budget: { nodes: number 
 
 const CHART_PLUGIN_KEYS = ['source', 'stream', 'engine', 'storage'] as const;
 
+/** Timeframe tokens are short alphanumerics (e.g. `1m`, `4h`, `1d`, `1W`). */
+const TIMEFRAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
+const TIMEFRAME_OPTIONS_MAX = 32;
+
+function isTimeframeToken(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= 32 && TIMEFRAME_PATTERN.test(value);
+}
+
+/**
+ * `chart.init.timeframe`: optional, must be a short alphanumeric token.
+ * `chart.init.timeframeOptions`: optional, bounded list of such tokens;
+ * duplicates are dropped (order preserved) in the normalized payload.
+ */
+function normalizeChartInitTimeframe(
+  payload: Record<string, unknown>,
+): { error: ProtocolError } | { error: null; patch: Record<string, unknown> } {
+  const patch: Record<string, unknown> = {};
+  if ('timeframe' in payload) {
+    const tf = payload.timeframe;
+    if (!isTimeframeToken(tf)) {
+      return {
+        error: err(
+          PROTOCOL_ERROR_CODES.BAD_PAYLOAD,
+          'chart.init.timeframe must be a string of at most 32 chars matching /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/',
+        ),
+      };
+    }
+    patch.timeframe = tf;
+  }
+  if ('timeframeOptions' in payload) {
+    const raw = payload.timeframeOptions;
+    if (!Array.isArray(raw)) {
+      return {
+        error: err(
+          PROTOCOL_ERROR_CODES.BAD_PAYLOAD,
+          'chart.init.timeframeOptions must be an array of timeframe strings',
+        ),
+      };
+    }
+    if (raw.length > TIMEFRAME_OPTIONS_MAX) {
+      return {
+        error: err(
+          PROTOCOL_ERROR_CODES.BAD_PAYLOAD,
+          `chart.init.timeframeOptions must contain at most ${TIMEFRAME_OPTIONS_MAX} entries`,
+        ),
+      };
+    }
+    const seen = new Set<string>();
+    const options: string[] = [];
+    for (const item of raw) {
+      if (!isTimeframeToken(item)) {
+        return {
+          error: err(
+            PROTOCOL_ERROR_CODES.BAD_PAYLOAD,
+            'chart.init.timeframeOptions entries must be strings of at most 32 chars matching /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/',
+          ),
+        };
+      }
+      if (seen.has(item)) continue;
+      seen.add(item);
+      options.push(item);
+    }
+    patch.timeframeOptions = options;
+  }
+  return { error: null, patch };
+}
+
 /**
  * Optional `plugins` object: plain object required when present; unknown keys
  * ignored; missing is OK. Arrays / non-objects rejected.
@@ -155,12 +222,16 @@ function validatePayload(
           ),
         };
       }
+      const timeframe = normalizeChartInitTimeframe(payload);
+      if (timeframe.error) return { error: timeframe.error };
+      let next: Record<string, unknown> =
+        Object.keys(timeframe.patch).length > 0 ? { ...payload, ...timeframe.patch } : payload;
       if (payload.plugins !== undefined) {
         const plugins = normalizeChartPlugins(payload.plugins, 'chart.init.plugins');
         if (plugins.error) return { error: plugins.error };
-        return { error: null, payload: { ...payload, plugins: plugins.plugins } };
+        next = { ...next, plugins: plugins.plugins };
       }
-      return { error: null, payload };
+      return { error: null, payload: next };
     }
     case HOST_TO_VIEW.ChartFull: {
       if (!isPlainObject(payload)) {

@@ -173,6 +173,12 @@ export interface ChartInputDef {
   defval?: unknown;
   /** Allowed values for `input.enum`, `input.string(..., options=)`, and source. */
   options?: string[];
+  /**
+   * Enum member titles keyed by option value. Present only when every option
+   * resolved (parser output or `{value,title}` pairs); otherwise absent and
+   * the row must show raw identifiers plus an "enum titles unavailable" note.
+   */
+  optionTitles?: Record<string, string>;
   min?: number;
   max?: number;
   step?: number;
@@ -195,15 +201,93 @@ export type InputWidget =
 
 const SOURCE_OPTIONS = ['open', 'high', 'low', 'close', 'volume'] as const;
 
-function optionList(raw: unknown): string[] | undefined {
+interface OptionList {
+  values: string[];
+  /** Present only when every option carried a title (all-or-nothing). */
+  titles?: Record<string, string>;
+}
+
+function optionList(raw: unknown): OptionList | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const values: string[] = [];
+  const titles: Record<string, string> = {};
+  let titleCount = 0;
+  for (const item of raw) {
+    if (typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean') {
+      const text = String(item).trim();
+      if (text) values.push(text);
+      continue;
+    }
+    if (!isPlainObject(item)) continue;
+    const v = item.value;
+    if (typeof v !== 'string' && typeof v !== 'number' && typeof v !== 'boolean') continue;
+    const text = String(v).trim();
+    if (!text) continue;
+    values.push(text);
+    if (typeof item.title === 'string' && item.title.trim()) {
+      titles[text] = item.title;
+      titleCount += 1;
+    }
+  }
+  if (values.length === 0) return undefined;
+  // All-or-nothing: partial titles would silently pass raw identifiers off as titles.
+  if (titleCount === values.length) return { values, titles };
+  return { values };
+}
+
+const TIMEFRAME_TOKEN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
+
+/** The chart timeframe token from `chart.init` (e.g. `1h`). Undefined when absent/invalid. */
+export function normalizeTimeframe(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const t = raw.trim();
+  return TIMEFRAME_TOKEN.test(t) ? t : undefined;
+}
+
+/**
+ * Dropdown values for `input.timeframe` rows without declared options.
+ * Returns undefined when the host sent nothing usable (callers fall back to a
+ * free-text field); otherwise trims, drops invalid tokens, dedupes preserving order.
+ */
+export function normalizeTimeframeOptions(raw: unknown): string[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const out: string[] = [];
+  const seen = new Set<string>();
   for (const item of raw) {
-    if (typeof item !== 'string' && typeof item !== 'number' && typeof item !== 'boolean') continue;
-    const text = String(item).trim();
-    if (text) out.push(text);
+    if (typeof item !== 'string') continue;
+    const t = item.trim();
+    if (!TIMEFRAME_TOKEN.test(t)) continue;
+    if (seen.has(t)) continue;
+    seen.add(t);
+    out.push(t);
   }
-  return out.length > 0 ? out : undefined;
+  return out;
+}
+
+/** Sidecar `{ optionValue: title }` map from a host/engine payload. */
+function optionTitlesMap(raw: unknown): Record<string, string> | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value === 'string' && value.trim() && key.trim()) out[key] = value;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
+ * Labels for an enum dropdown. `titled` is true only when every option has a
+ * resolved title; otherwise callers render raw values and must say so.
+ */
+export function enumOptionLabels(
+  options: readonly string[],
+  titles?: Record<string, string>,
+): { labels: string[]; titled: boolean } {
+  const titled =
+    options.length > 0 &&
+    titles !== undefined &&
+    options.every((option) => typeof titles[option] === 'string' && titles[option]!.length > 0);
+  if (!titled || titles === undefined) return { labels: [...options], titled: false };
+  return { labels: options.map((option) => titles[option]!), titled: true };
 }
 
 function finiteBound(raw: unknown): number | undefined {
@@ -212,14 +296,11 @@ function finiteBound(raw: unknown): number | undefined {
   return undefined;
 }
 
-function withCurrent(options: readonly string[], value: unknown): string[] {
-  const text =
-    typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
-      ? String(value)
-      : '';
-  if (!text || options.includes(text)) return [...options];
-  return [...options, text];
-}
+/**
+ * Declared options pass through verbatim. An out-of-list `defval` is never
+ * silently appended — the declaration is invalid and renders the
+ * invalid-declaration row (see `isInvalidDeclaration`).
+ */
 
 /** `#rgb` / `#rrggbb` / `#rrggbbaa` for the color control. Anything else is not a color widget. */
 export function inputColorValue(value: unknown): string | undefined {
@@ -245,10 +326,10 @@ export function inputWidget(
   const options = def.options ?? [];
   if (type === 'bool' || type === 'boolean') return { kind: 'check' };
   if (type === 'source') {
-    return { kind: 'select', options: withCurrent(options.length > 0 ? options : SOURCE_OPTIONS, def.value) };
+    return { kind: 'select', options: [...(options.length > 0 ? options : SOURCE_OPTIONS)] };
   }
   if ((type === 'enum' || type === 'options' || options.length > 0) && options.length > 0) {
-    return { kind: 'select', options: withCurrent(options, def.value) };
+    return { kind: 'select', options: [...options] };
   }
   if (type === 'color' || type === 'colour') {
     return inputColorValue(def.value) ? { kind: 'color' } : { kind: 'text' };
@@ -552,6 +633,10 @@ export interface ChartViewState {
   overlay?: boolean;
   /** Engine script name from `chart.full` (`script_name`). One study per chart. */
   scriptName?: string;
+  /** Chart timeframe (`chart.init.timeframe`), e.g. `1h`. Undefined until first init. */
+  timeframe?: string;
+  /** Host-provided `input.timeframe` dropdown values (`chart.init.timeframeOptions`). */
+  timeframeOptions?: string[];
 }
 
 export interface DivergencePointView {
@@ -1002,8 +1087,16 @@ export function normalizeInputs(raw: unknown): ChartInputDef[] {
           value: entry.value ?? entry.defval ?? entry.default,
           defval: entry.defval ?? entry.default,
         };
-        const options = optionList(entry.options ?? entry.enum ?? entry.choices ?? entry.values);
-        if (options) def.options = options;
+        const parsed = optionList(entry.options ?? entry.enum ?? entry.choices ?? entry.values);
+        if (parsed) {
+          def.options = parsed.values;
+          // Engine/host may send titles inline ({value,title} entries) or as a sidecar map.
+          const sidecar = optionTitlesMap(entry.optionTitles);
+          const titles = parsed.titles ?? sidecar;
+          if (titles && parsed.values.every((v) => typeof titles[v] === 'string')) {
+            def.optionTitles = { ...titles };
+          }
+        }
         const min = finiteBound(entry.min ?? entry.minval);
         const max = finiteBound(entry.max ?? entry.maxval);
         const step = finiteBound(entry.step);
@@ -1434,6 +1527,10 @@ export function applyChartHostMessage(
           typeof payload.seriesKey === 'string' ? payload.seriesKey : state.seriesKey,
         panes: 'panes' in payload ? payload.panes : state.panes,
       };
+      if ('timeframe' in payload) next.timeframe = normalizeTimeframe(payload.timeframe);
+      if ('timeframeOptions' in payload) {
+        next.timeframeOptions = normalizeTimeframeOptions(payload.timeframeOptions);
+      }
       if ('plugins' in payload) {
         const plugins = pickChartPlugins(payload.plugins);
         if (plugins) next.plugins = plugins;

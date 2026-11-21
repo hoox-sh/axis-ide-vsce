@@ -672,7 +672,7 @@ describe('chart.delta merge + seq gap → requestReload', () => {
     expect(inputWidget({ title: 'Src', type: 'source', value: 'close' }).kind).toBe('select');
     expect(inputWidget({ title: 'Src', type: 'source', value: 'hl2', options: ['close'] })).toEqual({
       kind: 'select',
-      options: ['close', 'hl2'],
+      options: ['close'],
     });
     expect(inputWidget({ title: 'Mode', type: 'enum', value: 'sma', options: ['sma', 'ema'] })).toEqual({
       kind: 'select',

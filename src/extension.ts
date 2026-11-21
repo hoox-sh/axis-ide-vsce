@@ -164,6 +164,8 @@ import {
 } from './run';
 import { scanPineLookahead } from './host/lookahead';
 import { Profiler } from './run/profiler';
+import { buildConfirmGatePlan } from './run/confirm-gate';
+import { declarePineInputs } from './run/pine-inputs';
 
 import {
   AxisStatusbar,
@@ -1139,6 +1141,26 @@ async function runScriptCore(opts: {
     }
     const ctx = resolved.ctx;
     const runMode: RunMode = mode || ctx.mode || 'auto';
+    // Confirm gate: declarations with `confirm=true` need explicit user
+    // acknowledgement before a plain run. The Apply path (chart.applyInputs)
+    // already passed confirmation in the webview and sends opts.inputs, so it
+    // skips the modal. Anything other than 'Run' aborts before any engine call.
+    if (opts.inputs === undefined) {
+      const gate = buildConfirmGatePlan(declarePineInputs(script), ctx.inputs);
+      if (gate.required) {
+        const detail = gate.rows.map((row) => `${row.title}: ${row.value}`).join('\n');
+        const choice = await window.showWarningMessage(
+          'Confirm inputs before running',
+          { modal: true, detail },
+          'Cancel',
+          'Run',
+        );
+        if (choice !== 'Run') {
+          publishRunChrome('stopped', myGen);
+          return { ok: false, mode: runMode, focus, reason: 'aborted', error: 'aborted' };
+        }
+      }
+    }
 
     let sidecarEndpoint: string | undefined;
     if (engineId === 'local') {

@@ -362,6 +362,87 @@ describe('axis.webview.v1 protocol', () => {
     ).toThrow(/plugins/);
   });
 
+  test('chart.init timeframe fields round-trip; duplicates dropped', () => {
+    const env = encode(HOST_TO_VIEW.ChartInit, {
+      theme: 'dark',
+      cssVars: {},
+      seriesKey: 'binance|spot|BTC/USDT|1h',
+      panes: [],
+      timeframe: '1h',
+      timeframeOptions: ['1h', '5m', '1h', '1d'],
+    });
+    expect(env.payload.timeframe).toBe('1h');
+    expect(env.payload.timeframeOptions).toEqual(['1h', '5m', '1d']);
+    const decoded = decode(env);
+    expect(decoded.ok).toBe(true);
+    if (decoded.ok) {
+      const payload = decoded.envelope.payload as {
+        timeframe?: string;
+        timeframeOptions?: string[];
+      };
+      expect(payload.timeframe).toBe('1h');
+      expect(payload.timeframeOptions).toEqual(['1h', '5m', '1d']);
+    }
+  });
+
+  test('chart.init timeframe rejects invalid values', () => {
+    const cases: Array<Record<string, unknown>> = [
+      { timeframe: 60 },
+      { timeframe: '' },
+      { timeframe: '1 hour' },
+      { timeframe: 'x'.repeat(33) },
+      { timeframe: '!m' },
+    ];
+    for (const extra of cases) {
+      const r = decode({
+        v: 1,
+        type: HOST_TO_VIEW.ChartInit,
+        payload: { theme: 'dark', cssVars: {}, seriesKey: 'x', panes: [], ...extra },
+        ts: 1,
+      });
+      expect(r.ok).toBe(false);
+      if (!r.ok) {
+        expect(r.error.code).toBe(PROTOCOL_ERROR_CODES.BAD_PAYLOAD);
+        expect(r.error.message).toContain('timeframe');
+      }
+    }
+  });
+
+  test('chart.init timeframeOptions rejects invalid values', () => {
+    const base = { theme: 'dark', cssVars: {}, seriesKey: 'x', panes: [] };
+    const bad: Array<unknown> = [
+      '1h',
+      [1, '1h'],
+      ['1 hour'],
+      ['x'.repeat(33)],
+      Array.from({ length: 33 }, (_, i) => `t${i}`),
+      [''],
+    ];
+    for (const timeframeOptions of bad) {
+      const r = decode({
+        v: 1,
+        type: HOST_TO_VIEW.ChartInit,
+        payload: { ...base, timeframeOptions },
+        ts: 1,
+      });
+      expect(r.ok).toBe(false);
+      if (!r.ok) {
+        expect(r.error.code).toBe(PROTOCOL_ERROR_CODES.BAD_PAYLOAD);
+        expect(r.error.message).toContain('timeframeOptions');
+      }
+    }
+  });
+
+  test('chart.init without timeframe fields stays valid', () => {
+    const r = decode({
+      v: 1,
+      type: HOST_TO_VIEW.ChartInit,
+      payload: { theme: 'dark', cssVars: {}, seriesKey: 'x', panes: [] },
+      ts: 1,
+    });
+    expect(r.ok).toBe(true);
+  });
+
   test('host.run.status plugins object is ok; array rejected', () => {
     const env = encode(HOST_TO_VIEW.HostRunStatus, {
       epoch: 0,

@@ -23,6 +23,13 @@ export type PineInputDecl = {
   value: unknown;
   defval: unknown;
   options?: string[];
+  /**
+   * Display titles for enum options (member title, defaulting to the member
+   * name). Present only when every option resolved against a parsed `enum`
+   * declaration; otherwise the webview must show raw identifiers and mark the
+   * row "enum titles unavailable".
+   */
+  optionTitles?: Record<string, string>;
   min?: number;
   max?: number;
   step?: number;
@@ -201,6 +208,84 @@ function splitArgs(inner: string): string[] {
   return args;
 }
 
+/**
+ * Parse `enum Name` blocks (top level or nested — indentation marks body).
+ * Members: `member` or `member = "Title"`. A member with no title defaults to
+ * the member name, matching the Pine rule. Comment-stripped source in;
+ * unparsable lines are ignored.
+ */
+function parseEnumDeclarations(body: string): Map<string, Map<string, string>> {
+  const enums = new Map<string, Map<string, string>>();
+  let current: Map<string, string> | null = null;
+  let currentIndent = -1;
+  for (const rawLine of body.split('\n')) {
+    if (!rawLine.trim()) continue;
+    const indent = rawLine.length - rawLine.trimStart().length;
+    const line = rawLine.trim();
+    const enumMatch = /^(?:export\s+)?enum\s+([A-Za-z_]\w*)\s*$/.exec(line);
+    if (enumMatch?.[1]) {
+      current = new Map();
+      currentIndent = indent;
+      enums.set(enumMatch[1], current);
+      continue;
+    }
+    if (!current) continue;
+    if (indent <= currentIndent) {
+      // Enum body ended (dedent). This line is not a member.
+      current = null;
+      continue;
+    }
+    const member = /^([A-Za-z_]\w*)\s*(?:=\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'))?\s*$/.exec(
+      line,
+    );
+    if (member?.[1]) {
+      const name = member[1];
+      current.set(name, member[2] ? unquote(member[2]) : name);
+    }
+  }
+  return enums;
+}
+
+/**
+ * Resolve one enum option to its field title. `Enum.member` looks up the
+ * named enum (then the member, defaulting to the member name); a bare member
+ * resolves only when exactly one parsed enum declares it. Returns undefined
+ * when unresolvable — callers omit `optionTitles` entirely rather than mix.
+ */
+function resolveEnumOptionTitle(
+  option: string,
+  enums: Map<string, Map<string, string>>,
+): string | undefined {
+  const qualified = /^([A-Za-z_]\w*)\.([A-Za-z_]\w*)$/.exec(option);
+  if (qualified) {
+    return enums.get(qualified[1]!)?.get(qualified[2]!);
+  }
+  let found: string | undefined;
+  let matches = 0;
+  for (const block of enums.values()) {
+    const title = block.get(option);
+    if (title !== undefined) {
+      found = title;
+      matches += 1;
+    }
+  }
+  return matches === 1 ? found : undefined;
+}
+
+/** Titles for every enum option, or undefined when any option is unresolvable. */
+function enumOptionTitles(
+  options: readonly string[],
+  enums: Map<string, Map<string, string>>,
+): Record<string, string> | undefined {
+  const titles: Record<string, string> = {};
+  for (const option of options) {
+    const title = resolveEnumOptionTitle(option, enums);
+    if (title === undefined) return undefined;
+    titles[option] = title;
+  }
+  return titles;
+}
+
 function parseInputFunction(name: string | undefined): InputFunction | null {
   if (!name) return 'input';
   const normalized = name === 'boolean' ? 'bool' : name === 'colour' ? 'color' : name;
@@ -342,6 +427,7 @@ function declarationId(index: number, varName: string): string {
 function parseInputCall(
   text: string,
   varName: string,
+  enums?: Map<string, Map<string, string>>,
 ): { input: PineInputDecl; end: number } | null {
   const head = /^input(?:\.([A-Za-z_]\w*))?\s*\(/.exec(text);
   if (!head) return null;
@@ -445,7 +531,13 @@ function parseInputCall(
     value,
     defval: value,
   };
-  if (options && options.length > 0) input.options = options;
+  if (options && options.length > 0) {
+    input.options = options;
+    if (fn === 'enum' && enums) {
+      const titles = enumOptionTitles(options, enums);
+      if (titles) input.optionTitles = titles;
+    }
+  }
   if (min !== undefined) input.min = min;
   if (max !== undefined) input.max = max;
   if (step !== undefined && step > 0) input.step = step;
@@ -460,17 +552,18 @@ function parseInputCall(
 /** Collect `input.*` declarations, in source order. Never throws. */
 function collectInputs(body: string): PineInputDecl[] {
   const inputs: PineInputDecl[] = [];
+  const enums = parseEnumDeclarations(body);
   const lines = body.split('\n').map((line) => line.trim()).filter(Boolean);
   for (const line of lines) {
     const assign = /^([A-Za-z_]\w*)\s*(?::=|=)\s*(.+)$/.exec(line);
     if (assign?.[2]) {
-      const inline = parseInputCall(assign[2].trim(), assign[1]!);
+      const inline = parseInputCall(assign[2].trim(), assign[1]!, enums);
       if (inline && inline.end === assign[2].trim().length) {
         inputs.push(inline.input);
         continue;
       }
     }
-    const bare = parseInputCall(line, '');
+    const bare = parseInputCall(line, '', enums);
     if (bare && bare.end === line.length) inputs.push(bare.input);
   }
   inputs.forEach((input, index) => {
@@ -546,6 +639,9 @@ function toPublicInputs(inputs: PineInputDecl[]): PineInputDecl[] {
       defval: input.defval,
     };
     if (input.options && input.options.length > 0) pub.options = input.options;
+    if (input.optionTitles && Object.keys(input.optionTitles).length > 0) {
+      pub.optionTitles = input.optionTitles;
+    }
     if (typeof input.min === 'number') pub.min = input.min;
     if (typeof input.max === 'number') pub.max = input.max;
     if (typeof input.step === 'number') pub.step = input.step;

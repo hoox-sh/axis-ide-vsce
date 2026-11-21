@@ -143,6 +143,18 @@ export interface ChartInitPayload {
   plugins?: ChartPluginsPayload;
   /** Persisted `scripts[].inputs` (title → value); optional. */
   inputs?: unknown;
+  /**
+   * Chart timeframe (`doc.interval`, e.g. `1m`, `1h`, `1d`). Lets
+   * `input.timeframe` render a dropdown anchored to the chart's own
+   * timeframe. Additive; older peers ignore it.
+   */
+  timeframe?: string;
+  /**
+   * Suggested `input.timeframe` dropdown values, chart timeframe first,
+   * then the product's standard list. The webview must not invent its own
+   * list when this is absent. Additive; older peers ignore it.
+   */
+  timeframeOptions?: string[];
 }
 
 export interface ChartFullPayload {

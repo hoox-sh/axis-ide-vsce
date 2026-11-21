@@ -40,6 +40,7 @@ import {
   alphaHexToTransparency,
   composeColorValue,
   duplicateTitleIndices,
+  enumOptionLabels,
   groupInputs,
   inlineRows,
   initialChartState,
@@ -95,6 +96,13 @@ let strategyFilter: StrategyTableFilter = 'all';
 let lastInputsFp = '';
 /** Number of fields currently failing validation; gates the Apply button. */
 let inputsErrorCount = 0;
+/**
+ * Which face of the inputs dialog is showing. `'main'` is the normal form;
+ * `'confirm'` is the review step shown when at least one declaration carries
+ * `confirm: true` and the user clicked Apply. Confirm mode shows only the
+ * confirm-gated rows and swaps the footer for Back / Apply and run.
+ */
+let inputsMode: 'main' | 'confirm' = 'main';
 
 function postReady(api: VsCodeApi): void {
   if (disposed) return;
@@ -514,9 +522,11 @@ function isRunBusy(): boolean {
 }
 
 function syncApplyBusy(): void {
+  const busy = isRunBusy() || inputsErrorCount > 0;
   const btn = document.getElementById('chart-inputs-apply');
-  if (!(btn instanceof HTMLButtonElement)) return;
-  btn.disabled = isRunBusy() || inputsErrorCount > 0;
+  if (btn instanceof HTMLButtonElement) btn.disabled = busy;
+  const run = document.getElementById('chart-inputs-confirm-run');
+  if (run instanceof HTMLButtonElement) run.disabled = busy;
 }
 
 function inputsDialog(): HTMLDialogElement | null {
@@ -536,6 +546,88 @@ function syncInputsToggle(): void {
 function closeInputsDialog(): void {
   const dialog = inputsDialog();
   if (dialog?.open) dialog.close();
+}
+
+const CONFIRM_NOTE_ID = 'chart-inputs-confirm-note';
+
+function confirmGateIndices(): number[] {
+  const out: number[] = [];
+  (state.inputs ?? []).forEach((def, index) => {
+    if (def.confirm === true) out.push(index);
+  });
+  return out;
+}
+
+function hasConfirmInputs(): boolean {
+  return (state.inputs ?? []).some((def) => def.confirm === true);
+}
+
+function confirmNoteText(): string {
+  const confirms = (state.inputs ?? []).filter((def) => def.confirm === true);
+  const hasTimeOrPrice = confirms.some((def) => def.type === 'time' || def.type === 'price');
+  const base =
+    'These inputs are marked to confirm before running. Review the highlighted values, then choose Apply and run — or Back to edit.';
+  return hasTimeOrPrice
+    ? `${base} Time and price values cannot be picked from the chart; enter them manually.`
+    : base;
+}
+
+/**
+ * Reflect `inputsMode` in the DOM: footer buttons, dialog title, per-row
+ * visibility, and the confirm note. Rows/pairs/groups carry `data-confirm`
+ * ('true' | 'false'); the hidden attribute removes them from the tab order.
+ */
+function syncInputsMode(): void {
+  // Confirm mode is meaningless without confirm-gated declarations (e.g. the
+  // script changed under us) — fall back to main rather than strand the user.
+  if (inputsMode === 'confirm' && !hasConfirmInputs()) inputsMode = 'main';
+  const confirmMode = inputsMode === 'confirm';
+  const setHidden = (id: string, hidden: boolean): void => {
+    const el = document.getElementById(id);
+    if (el) el.hidden = hidden;
+  };
+  setHidden('chart-inputs-apply', confirmMode);
+  setHidden('chart-inputs-dismiss', confirmMode);
+  setHidden('chart-inputs-confirm-cancel', !confirmMode);
+  setHidden('chart-inputs-confirm-run', !confirmMode);
+  const title = document.getElementById('chart-inputs-title');
+  if (title) title.textContent = confirmMode ? 'Confirm inputs' : 'Inputs';
+  const fields = document.getElementById('chart-inputs-fields');
+  if (fields) {
+    for (const el of Array.from(fields.querySelectorAll<HTMLElement>('[data-confirm]'))) {
+      el.hidden = confirmMode && el.dataset.confirm !== 'true';
+    }
+    let note = fields.querySelector<HTMLElement>(`#${CONFIRM_NOTE_ID}`);
+    if (confirmMode) {
+      if (!note) {
+        note = document.createElement('p');
+        note.id = CONFIRM_NOTE_ID;
+        note.className = 'chart-inputs-confirm-note';
+        fields.prepend(note);
+      }
+      note.textContent = confirmNoteText();
+      note.hidden = false;
+    } else {
+      note?.remove();
+    }
+  }
+  syncApplyBusy();
+}
+
+function setInputsMode(mode: 'main' | 'confirm'): void {
+  const changed = inputsMode !== mode;
+  inputsMode = mode;
+  syncInputsMode();
+  refreshValidation();
+  if (!changed) return;
+  if (mode === 'confirm') {
+    const fields = document.getElementById('chart-inputs-fields');
+    const first = fields?.querySelector<HTMLElement>('[data-confirm="true"] [data-input-index]');
+    (first ?? document.getElementById('chart-inputs-confirm-run'))?.focus();
+    return;
+  }
+  // Returning to main: hand focus back to the button that led here.
+  document.getElementById('chart-inputs-apply')?.focus();
 }
 
 function renderWindowChip(): void {
@@ -651,17 +743,18 @@ function makeSelect(
   options: readonly string[],
   current: string,
   part?: string,
+  labels?: readonly string[],
 ): HTMLSelectElement {
   const select = document.createElement('select');
   stampControl(select, def, index, part);
   select.classList.add('chart-inputs__value');
-  for (const option of options) {
+  options.forEach((option, i) => {
     const node = document.createElement('option');
     node.value = option;
-    node.textContent = option;
+    node.textContent = labels?.[i] ?? option;
     if (option === current) node.selected = true;
     select.append(node);
-  }
+  });
   return select;
 }
 
@@ -850,6 +943,19 @@ function buildField(def: InputDef, index: number, tooltip?: string): BuiltField 
   } else if (type === 'timeframe') {
     if (options.length > 0) {
       field.append(makeSelect(def, index, options, inputScalar(def.value)));
+    } else if (state.timeframeOptions && state.timeframeOptions.length > 0) {
+      // Host-provided dropdown (no declared options). Keep the current value
+      // selectable even when it is not one of the offered tokens.
+      const current = inputScalar(def.value);
+      const hostOptions = state.timeframeOptions;
+      const merged =
+        current && !hostOptions.includes(current) ? [current, ...hostOptions] : hostOptions;
+      const labels = state.timeframe
+        ? merged.map((option) =>
+            option === state.timeframe ? `${option} (current chart)` : option,
+          )
+        : undefined;
+      field.append(makeSelect(def, index, merged, current, undefined, labels));
     } else {
       field.append(
         makeTextInput(def, index, undefined, (el) => {
@@ -975,8 +1081,9 @@ function buildField(def: InputDef, index: number, tooltip?: string): BuiltField 
     }
   } else if (type === 'enum') {
     if (options.length > 0) {
-      field.append(makeSelect(def, index, options, inputScalar(def.value)));
-      addNote(field, 'enum titles unavailable');
+      const { labels, titled } = enumOptionLabels(options, def.optionTitles);
+      field.append(makeSelect(def, index, options, inputScalar(def.value), undefined, labels));
+      if (!titled) addNote(field, 'enum titles unavailable');
     } else {
       field.append(
         makeTextInput(def, index, undefined, (el) => {
@@ -1017,6 +1124,7 @@ function tooltipFor(def: InputDef): string | undefined {
 function buildRow(def: InputDef, index: number, duplicate = false): HTMLElement {
   const row = document.createElement('div');
   row.className = 'chart-inputs__row';
+  row.dataset.confirm = def.confirm === true ? 'true' : 'false';
   if (duplicate) row.dataset.duplicate = 'true';
   const { field, primaryId } = buildField(def, index, tooltipFor(def));
   row.append(buildLabel(def, primaryId), field);
@@ -1031,6 +1139,7 @@ function buildInlineRow(
 ): HTMLElement {
   const row = document.createElement('div');
   row.className = 'chart-inputs__row chart-inputs__row--inline';
+  row.dataset.confirm = rowDefs.some((def) => def.confirm === true) ? 'true' : 'false';
   let tooltipIndex = -1;
   rowDefs.forEach((def, i) => {
     if (def.tooltip?.trim()) tooltipIndex = i;
@@ -1040,6 +1149,7 @@ function buildInlineRow(
     const duplicate = duplicates.has(index);
     const pair = document.createElement('div');
     pair.className = 'chart-inputs__pair';
+    pair.dataset.confirm = def.confirm === true ? 'true' : 'false';
     if (duplicate) pair.dataset.duplicate = 'true';
     const { field, primaryId } = buildField(def, index, i === tooltipIndex ? tooltipFor(def) : undefined);
     pair.append(buildLabel(def, primaryId), field);
@@ -1078,6 +1188,7 @@ function buildInputsBody(defs: InputDef[]): HTMLElement[] {
     wrapper.className = section.group
       ? 'chart-inputs__group'
       : 'chart-inputs__group chart-inputs__group--ungrouped';
+    wrapper.dataset.confirm = section.defs.some((def) => def.confirm === true) ? 'true' : 'false';
     if (section.group) {
       wrapper.dataset.group = section.group;
       const heading = document.createElement('h3');
@@ -1211,7 +1322,11 @@ function refreshValidation(opts: { focusFirstInvalid?: boolean } = {}): number {
   let invalid = 0;
   if (fields) {
     const count = (state.inputs ?? []).length;
+    // In confirm mode only the confirm-gated rows are visible/editable, so
+    // only they participate in validation. Hidden rows already passed main mode.
+    const scoped = inputsMode === 'confirm' ? new Set(confirmGateIndices()) : null;
     for (let i = 0; i < count; i += 1) {
+      if (scoped && !scoped.has(i)) continue;
       if (!validateFieldAt(fields, i)) invalid += 1;
     }
   }
@@ -1236,6 +1351,8 @@ function renderInputs(): void {
     fields.replaceChildren();
     lastInputsFp = '';
     inputsErrorCount = 0;
+    inputsMode = 'main';
+    syncInputsMode();
     syncInputsToggle();
     syncApplyBusy();
     return;
@@ -1267,6 +1384,7 @@ function renderInputs(): void {
     lastInputsFp = fp;
     fields.replaceChildren(...buildInputsBody(defs));
   }
+  syncInputsMode();
   refreshValidation();
 }
 
@@ -2668,11 +2786,34 @@ function main(): void {
     closeInputsDialog();
   });
   document.getElementById('chart-inputs')?.addEventListener('close', () => {
+    // Reopening always starts from the main face.
+    inputsMode = 'main';
+    syncInputsMode();
     syncInputsToggle();
+  });
+  document.getElementById('chart-inputs')?.addEventListener('cancel', (event) => {
+    // Escape in confirm mode returns to the main face instead of closing.
+    if (inputsMode !== 'confirm') return;
+    event.preventDefault();
+    setInputsMode('main');
   });
   document.getElementById('chart-inputs-apply')?.addEventListener('click', (event) => {
     event.stopPropagation();
+    if (inputsMode === 'main' && hasConfirmInputs()) {
+      // Entry into confirm mode requires a clean form; do not post yet.
+      if (refreshValidation({ focusFirstInvalid: true }) > 0) return;
+      setInputsMode('confirm');
+      return;
+    }
     if (postApplyInputs()) closeInputsDialog();
+  });
+  document.getElementById('chart-inputs-confirm-run')?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (postApplyInputs()) closeInputsDialog();
+  });
+  document.getElementById('chart-inputs-confirm-cancel')?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    setInputsMode('main');
   });
   const inputsFields = document.getElementById('chart-inputs-fields');
   inputsFields?.addEventListener('focusout', () => {

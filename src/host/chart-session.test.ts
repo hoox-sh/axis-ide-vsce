@@ -125,6 +125,47 @@ describe('chart session', () => {
     }
   });
 
+  test('buildChartSession emits chart.init.timeframe from doc.interval', () => {
+    const doc = { ...defaultChartDocument(), interval: '4h', historyBars: 0 };
+    const session = buildChartSession({ doc, useMockBars: true });
+    expect(session.init.timeframe).toBe('4h');
+    // Chart timeframe first, then the standard list, deduped.
+    expect(session.init.timeframeOptions).toEqual(['4h', '1m', '5m', '15m', '1h', '1d']);
+    // init survives the protocol round trip.
+    const env = encode(HOST_TO_VIEW.ChartInit, session.init);
+    const decoded = decode(env);
+    expect(decoded.ok).toBe(true);
+    if (decoded.ok) {
+      const payload = decoded.envelope.payload as {
+        timeframe?: string;
+        timeframeOptions?: string[];
+      };
+      expect(payload.timeframe).toBe('4h');
+      expect(payload.timeframeOptions).toEqual(['4h', '1m', '5m', '15m', '1h', '1d']);
+    }
+  });
+
+  test('buildChartSession dedupes a timeframe already in the standard list', () => {
+    const doc = { ...defaultChartDocument(), interval: '1h', historyBars: 0 };
+    const session = buildChartSession({ doc, useMockBars: true });
+    expect(session.init.timeframe).toBe('1h');
+    expect(session.init.timeframeOptions).toEqual(['1h', '1m', '5m', '15m', '4h', '1d']);
+  });
+
+  test('buildChartSession drops a garbage doc.interval but still offers standard options', () => {
+    const doc = { ...defaultChartDocument(), interval: 'bogus interval!!', historyBars: 0 };
+    const session = buildChartSession({ doc, useMockBars: true });
+    expect(session.init.timeframe).toBeUndefined();
+    expect(session.init.timeframeOptions).toEqual(['1m', '5m', '15m', '1h', '4h', '1d']);
+  });
+
+  test('buildChartSession rejects over-long interval tokens', () => {
+    const doc = { ...defaultChartDocument(), interval: '1x' + '0'.repeat(30), historyBars: 0 };
+    const session = buildChartSession({ doc, useMockBars: true });
+    expect(session.init.timeframe).toBeUndefined();
+    expect(session.init.timeframeOptions).toEqual(['1m', '5m', '15m', '1h', '4h', '1d']);
+  });
+
   test('buildChartSession copies scripts[].inputs onto chart.init', () => {
     const doc = {
       ...defaultChartDocument(),

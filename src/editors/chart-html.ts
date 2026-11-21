@@ -199,6 +199,8 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
       <footer class="chart-modal__foot">
         <button type="button" id="chart-inputs-dismiss" class="chart-toolbar__btn" title="Dismiss inputs" aria-label="Dismiss inputs">Close</button>
         <button type="button" id="chart-inputs-apply" class="chart-toolbar__btn" title="Apply these values and run" aria-label="Apply these values and run">${axisIconLabel('apply', 'Apply', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
+        <button type="button" id="chart-inputs-confirm-cancel" class="chart-toolbar__btn" title="Back to inputs" aria-label="Back to inputs" hidden>Back</button>
+        <button type="button" id="chart-inputs-confirm-run" class="chart-toolbar__btn" title="Confirm these values and run" aria-label="Confirm these values and run" hidden>${axisIconLabel('apply', 'Apply and run', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
       </footer>
     </dialog>
     <div id="chart-strategy" class="chart-panel" hidden>

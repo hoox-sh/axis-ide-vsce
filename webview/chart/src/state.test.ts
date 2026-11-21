@@ -9,14 +9,18 @@
 import { describe, expect, test } from 'bun:test';
 import {
   alphaHexToTransparency,
+  applyChartHostMessage,
   composeColorValue,
   duplicateTitleIndices,
+  enumOptionLabels,
   groupInputs,
+  initialChartState,
   inlineRows,
   inputColorValue,
   inputWidget,
   isInvalidDeclaration,
   normalizeInputs,
+  normalizeTimeframeOptions,
   splitHexColor,
   transparencyToAlphaHex,
   validateInput,
@@ -54,7 +58,7 @@ describe('inputWidget', () => {
     });
     expect(inputWidget({ type: 'source', value: 'hl2', options: ['close'] })).toEqual({
       kind: 'select',
-      options: ['close', 'hl2'],
+      options: ['close'],
     });
     expect(inputWidget({ type: 'color', value: '#abc' })).toEqual({ kind: 'color' });
     expect(inputWidget({ type: 'color', value: '#ffeb3bb3' })).toEqual({ kind: 'color' });
@@ -476,5 +480,168 @@ describe('isInvalidDeclaration', () => {
     expect(isInvalidDeclaration({ options: [], defval: 'x' })).toBe(false);
     expect(isInvalidDeclaration({ options: ['a'] })).toBe(false);
     expect(isInvalidDeclaration({})).toBe(false);
+  });
+});
+
+describe('normalizeInputs — enum option titles', () => {
+  test('accepts {value,title} option entries and carries titles', () => {
+    const [input] = normalizeInputs([
+      {
+        id: 'e1',
+        type: 'enum',
+        value: 'Signal.buy',
+        defval: 'Signal.buy',
+        options: [
+          { value: 'Signal.buy', title: 'Buy signal' },
+          { value: 'Signal.sell', title: 'Sell signal' },
+        ],
+      },
+    ]);
+    expect(input?.options).toEqual(['Signal.buy', 'Signal.sell']);
+    expect(input?.optionTitles).toEqual({
+      'Signal.buy': 'Buy signal',
+      'Signal.sell': 'Sell signal',
+    });
+  });
+
+  test('partial or missing titles are dropped entirely (no mixed states)', () => {
+    const [partial] = normalizeInputs([
+      {
+        type: 'enum',
+        value: 'a',
+        options: [
+          { value: 'a', title: 'A' },
+          { value: 'b' },
+        ],
+      },
+    ]);
+    expect(partial?.options).toEqual(['a', 'b']);
+    expect(partial?.optionTitles).toBeUndefined();
+  });
+
+  test('sidecar optionTitles map is honored only when it covers every option', () => {
+    const [full] = normalizeInputs([
+      {
+        type: 'enum',
+        value: 'x',
+        options: ['x', 'y'],
+        optionTitles: { x: 'Ex', y: 'Why' },
+      },
+    ]);
+    expect(full?.optionTitles).toEqual({ x: 'Ex', y: 'Why' });
+    const [partial] = normalizeInputs([
+      {
+        type: 'enum',
+        value: 'x',
+        options: ['x', 'y'],
+        optionTitles: { x: 'Ex' },
+      },
+    ]);
+    expect(partial?.optionTitles).toBeUndefined();
+  });
+
+  test('plain string options carry no titles', () => {
+    const [input] = normalizeInputs([{ type: 'enum', value: 'x', options: ['x', 'y'] }]);
+    expect(input?.options).toEqual(['x', 'y']);
+    expect(input?.optionTitles).toBeUndefined();
+  });
+});
+
+describe('enumOptionLabels', () => {
+  test('returns titles when every option is covered', () => {
+    expect(
+      enumOptionLabels(['a', 'b'], { a: 'Alpha', b: 'Beta' }),
+    ).toEqual({ labels: ['Alpha', 'Beta'], titled: true });
+  });
+
+  test('falls back to raw identifiers when titles are missing or incomplete', () => {
+    expect(enumOptionLabels(['a', 'b'], undefined)).toEqual({
+      labels: ['a', 'b'],
+      titled: false,
+    });
+    expect(enumOptionLabels(['a', 'b'], { a: 'Alpha' })).toEqual({
+      labels: ['a', 'b'],
+      titled: false,
+    });
+    expect(enumOptionLabels(['a', 'b'], { a: '', b: 'Beta' })).toEqual({
+      labels: ['a', 'b'],
+      titled: false,
+    });
+  });
+
+  test('empty option list is untitled', () => {
+    expect(enumOptionLabels([], {})).toEqual({ labels: [], titled: false });
+  });
+});
+
+describe('normalizeTimeframeOptions', () => {
+  test('undefined for non-arrays', () => {
+    expect(normalizeTimeframeOptions(undefined)).toBeUndefined();
+    expect(normalizeTimeframeOptions('1h')).toBeUndefined();
+    expect(normalizeTimeframeOptions(7)).toBeUndefined();
+    expect(normalizeTimeframeOptions(null)).toBeUndefined();
+  });
+
+  test('trims, drops invalid entries, dedupes preserving order', () => {
+    expect(
+      normalizeTimeframeOptions([' 1h ', '1h', '', 'bogus entry', '4h', '1D', 5, null, '1h']),
+    ).toEqual(['1h', '4h', '1D']);
+  });
+
+  test('empty array round-trips as empty', () => {
+    expect(normalizeTimeframeOptions([])).toEqual([]);
+  });
+
+  test('caps nothing but enforces token shape', () => {
+    expect(normalizeTimeframeOptions(['x'.repeat(33)])).toEqual([]);
+    expect(normalizeTimeframeOptions(['x'.repeat(32)])).toEqual(['x'.repeat(32)]);
+  });
+});
+
+describe('chart.init timeframe handling', () => {
+  const base = { theme: 'dark', seriesKey: 'k', panes: [] };
+
+  test('applies valid timeframe and options', () => {
+    const { state } = applyChartHostMessage(initialChartState(), 'chart.init', {
+      ...base,
+      timeframe: '4h',
+      timeframeOptions: ['1m', '4h', '1d'],
+    });
+    expect(state.timeframe).toBe('4h');
+    expect(state.timeframeOptions).toEqual(['1m', '4h', '1d']);
+  });
+
+  test('missing keys leave prior values alone', () => {
+    const first = applyChartHostMessage(initialChartState(), 'chart.init', {
+      ...base,
+      timeframe: '1h',
+      timeframeOptions: ['1h', '1d'],
+    }).state;
+    const second = applyChartHostMessage(first, 'chart.init', { ...base }).state;
+    expect(second.timeframe).toBe('1h');
+    expect(second.timeframeOptions).toEqual(['1h', '1d']);
+  });
+
+  test('invalid values clear rather than carry stale entries', () => {
+    const first = applyChartHostMessage(initialChartState(), 'chart.init', {
+      ...base,
+      timeframe: '1h',
+      timeframeOptions: ['1h', '1d'],
+    }).state;
+    const second = applyChartHostMessage(first, 'chart.init', {
+      ...base,
+      timeframe: 'not a timeframe!',
+      timeframeOptions: 'nope',
+    }).state;
+    expect(second.timeframe).toBeUndefined();
+    expect(second.timeframeOptions).toBeUndefined();
+  });
+
+  test('non-array timeframeOptions becomes undefined; garbage entries are dropped', () => {
+    const { state } = applyChartHostMessage(initialChartState(), 'chart.init', {
+      ...base,
+      timeframeOptions: ['1h', 'bad token', 3, '1h', '1d'],
+    });
+    expect(state.timeframeOptions).toEqual(['1h', '1d']);
   });
 });

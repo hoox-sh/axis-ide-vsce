@@ -104,6 +104,10 @@ describe('chart CSP HTML builder', () => {
     expect(html).toContain('aria-label="Close inputs"');
     expect(html).toContain('id="chart-inputs-dismiss"');
     expect(html).toContain('>Close</button>');
+    expect(html).toMatch(/<button[^>]*id="chart-inputs-confirm-cancel"[^>]*hidden[^>]*>/);
+    expect(html).toMatch(/<button[^>]*id="chart-inputs-confirm-run"[^>]*hidden[^>]*>/);
+    expect(html).toContain('aria-label="Back to inputs"');
+    expect(html).toContain('aria-label="Confirm these values and run"');
     expect(html).toContain('id="chart-inputs-fields"');
     expect(html).not.toContain('chart-panel chart-inputs');
     expect(html).not.toContain('role="dialog"');

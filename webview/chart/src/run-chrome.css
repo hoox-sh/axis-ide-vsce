@@ -482,19 +482,42 @@ input[type='color'].chart-inputs__value {
   min-height: 28px;
 }
 
-.chart-modal__foot #chart-inputs-apply {
+.chart-modal__foot #chart-inputs-apply,
+.chart-modal__foot #chart-inputs-confirm-run {
   background: var(--axis-btn-bg, var(--vscode-button-background, #0e639c));
   color: var(--axis-btn-fg, var(--vscode-button-foreground, #fff));
   border-color: transparent;
 }
 
-.chart-modal__foot #chart-inputs-apply:hover {
+.chart-modal__foot #chart-inputs-apply:hover,
+.chart-modal__foot #chart-inputs-confirm-run:hover {
   background: var(--vscode-button-hoverBackground, var(--axis-btn-bg, #0e639c));
 }
 
-#chart-inputs-apply:disabled {
+#chart-inputs-apply:disabled,
+#chart-inputs-confirm-run:disabled {
   opacity: 0.55;
   cursor: default;
+}
+
+/* Confirm mode (chart-inputs dialog): hide inactive-mode rows entirely so
+   they leave the tab order. [hidden] must beat the grid display above. */
+.chart-inputs__row[hidden],
+.chart-inputs__pair[hidden],
+.chart-inputs__group[hidden],
+.chart-inputs__empty[hidden] {
+  display: none;
+}
+
+.chart-inputs-confirm-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--vscode-editorWarning-foreground, #cca700);
+  border-radius: var(--axis-radius-chip, 2px);
+  color: var(--vscode-descriptionForeground, CanvasText);
+  font-size: 11px;
+  line-height: 1.4;
 }
 
 @media (forced-colors: active) {
@@ -509,7 +532,8 @@ input[type='color'].chart-inputs__value {
   .chart-modal__foot .chart-toolbar__btn {
     border-color: CanvasText;
   }
-  .chart-modal__foot #chart-inputs-apply {
+  .chart-modal__foot #chart-inputs-apply,
+  .chart-modal__foot #chart-inputs-confirm-run {
     border-color: ButtonText;
     border-width: 2px;
   }
