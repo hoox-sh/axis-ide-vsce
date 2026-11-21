@@ -20,8 +20,12 @@
  * Closed-trade math for the chart strategy report.
  *
  * An exit pairs with the one open entry that shares its id, or with the
- * only open entry. Pyramids, qty mismatches, orphan exits, and close_all
- * against more than one open entry leave the whole sequence unpaired.
+ * only open entry. A `close_all` exit closes EVERY open leg (Pine
+ * semantics) — one round trip per leg. An exit whose qty is smaller than
+ * its matched leg closes that slice (partial close) and leaves the
+ * remainder open; a larger exit qty is ambiguous. Two entries sharing an
+ * id, an exit with several candidate legs, orphan exits, and over-closes
+ * leave the whole sequence unpaired — we never guess a fill.
  *
  * Net profit is stats.netProfit, else a same-unit sum of closes, else
  * last equity minus first. Max drawdown is the equity peak-to-trough
@@ -142,12 +146,6 @@ function usableQty(value: number | undefined): number | null {
   return value;
 }
 
-function qtyConflict(entry: number | undefined, exit: number | undefined): boolean {
-  const openQty = usableQty(entry);
-  const closeQty = usableQty(exit);
-  return openQty !== null && closeQty !== null && openQty !== closeQty;
-}
-
 function sharedQty(entry: number | undefined, exit: number | undefined): number | null {
   const openQty = usableQty(entry);
   const closeQty = usableQty(exit);
@@ -209,24 +207,41 @@ function pairRoundTrips(trades: readonly MetricTrade[]): { ambiguous: boolean; t
       open.push(toLeg(trade));
       continue;
     }
-    let index: number | null = null;
     if (isCloseAll(trade.kind)) {
-      if (open.length !== 1) return { ambiguous: true, trips: [] };
-      index = 0;
-    } else {
-      const matches: number[] = [];
-      for (let i = 0; i < open.length; i++) {
-        const leg = open[i];
-        if (leg && leg.id === trade.id) matches.push(i);
+      // Pine `strategy.close_all()`: every open leg closes here. An exit
+      // qty cannot describe several legs, so it is ignored for these trips.
+      if (open.length === 0) continue;
+      const withoutQty = { ...trade, qty: undefined };
+      for (const leg of open.splice(0, open.length)) {
+        trips.push(makeTrip(leg, withoutQty));
       }
-      if (matches.length > 1) return { ambiguous: true, trips: [] };
-      const matched = matches[0];
-      if (matches.length === 1 && matched !== undefined) index = matched;
-      else if (open.length === 1) index = 0;
-      else return { ambiguous: true, trips: [] };
+      continue;
     }
+    let index: number | null = null;
+    const matches: number[] = [];
+    for (let i = 0; i < open.length; i++) {
+      const leg = open[i];
+      if (leg && leg.id === trade.id) matches.push(i);
+    }
+    if (matches.length > 1) return { ambiguous: true, trips: [] };
+    const matched = matches[0];
+    if (matches.length === 1 && matched !== undefined) index = matched;
+    else if (open.length === 1) index = 0;
+    else return { ambiguous: true, trips: [] };
     const leg = open[index];
-    if (!leg || qtyConflict(leg.qty, trade.qty)) return { ambiguous: true, trips: [] };
+    if (!leg) return { ambiguous: true, trips: [] };
+    const legQty = usableQty(leg.qty);
+    const exitQty = usableQty(trade.qty);
+    if (legQty !== null && exitQty !== null && exitQty > legQty) {
+      // Exiting more than is open — the report refuses to guess.
+      return { ambiguous: true, trips: [] };
+    }
+    if (legQty !== null && exitQty !== null && exitQty < legQty) {
+      // Partial close: book the slice, remainder stays open.
+      trips.push(makeTrip({ ...leg, qty: exitQty }, trade));
+      open[index] = { ...leg, qty: legQty - exitQty };
+      continue;
+    }
     open.splice(index, 1);
     trips.push(makeTrip(leg, trade));
   }

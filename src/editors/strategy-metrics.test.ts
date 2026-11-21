@@ -289,11 +289,34 @@ describe('strategy report metrics', () => {
         leg('L', 'exit', { direction: 'long', price: 12, qty: 1 }),
       ],
     });
-    expect(partial.ambiguous).toBe(true);
-    expect(partial.closedTrades).toBeNull();
+    // Partial close: one priced round trip for the closed slice; the
+    // remainder of the leg stays open and is not double-counted.
+    expect(partial.ambiguous).toBe(false);
+    expect(partial.closedTrades).toBe(1);
+    expect(partial.roundTrips[0]?.result).toBe(2);
+
+    const partialThenRest = buildStrategyReport({
+      trades: [
+        leg('L', 'entry', { direction: 'long', price: 10, qty: 2 }),
+        leg('L', 'exit', { direction: 'long', price: 12, qty: 1 }),
+        leg('L', 'exit', { direction: 'long', price: 14, qty: 1 }),
+      ],
+    });
+    expect(partialThenRest.ambiguous).toBe(false);
+    expect(partialThenRest.closedTrades).toBe(2);
+    expect(partialThenRest.roundTrips.map((t) => t.result)).toEqual([2, 4]);
+
+    const overExit = buildStrategyReport({
+      trades: [
+        leg('L', 'entry', { direction: 'long', price: 10, qty: 1 }),
+        leg('L', 'exit', { direction: 'long', price: 12, qty: 2 }),
+      ],
+    });
+    expect(overExit.ambiguous).toBe(true);
+    expect(overExit.closedTrades).toBeNull();
   });
 
-  test('close_all pairs one open leg and refuses several', () => {
+  test('close_all closes every open leg (Pine semantics)', () => {
     const one = buildStrategyReport({
       trades: [
         leg('L', 'entry', { direction: 'long', price: 10, qty: 2, barIndex: 4, time: 40 }),
@@ -318,8 +341,11 @@ describe('strategy report metrics', () => {
         leg('all', 'close_all', { price: 3 }),
       ],
     });
-    expect(many.ambiguous).toBe(true);
-    expect(many.closedTrades).toBeNull();
+    expect(many.ambiguous).toBe(false);
+    expect(many.closedTrades).toBe(2);
+    expect(many.roundTrips.map((t) => t.id).sort()).toEqual(['A', 'B']);
+    expect(many.roundTrips.find((t) => t.id === 'A')?.result).toBe(2);
+    expect(many.roundTrips.find((t) => t.id === 'B')?.result).toBe(-1);
   });
 
   test('unknown kinds do not block a clean entry then exit', () => {

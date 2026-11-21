@@ -356,7 +356,8 @@ body {
   width: 100%;
   height: 100%;
   pointer-events: none;
-  overflow: visible;
+  /* Rays/lines/boxes clip at the chart bounds — never paint over the chrome. */
+  overflow: hidden;
   z-index: 2;
 }
 
