@@ -1296,6 +1296,43 @@ function applyRunStatus(raw: unknown, message?: unknown): void {
   }
 }
 
+/** True while the shared status chip is showing a host.error (not a run status). */
+let hostErrorChipShown = false;
+
+/**
+ * Surface `host.error` (e.g. HISTORY_FETCH when venue bars fail) on the
+ * shared in-chart status chip (role="status"), so a blank chart always shows
+ * a reason. Cleared when a chart.full / chart.init repaint arrives (reducer
+ * drops state.hostError) or when a run status takes the chip over.
+ */
+function syncHostErrorChip(): void {
+  const chip = document.getElementById('chart-run-status');
+  const shell = document.getElementById('chart-shell');
+  const err = state.hostError;
+  if (err) {
+    const isHistoryFetch = err.code === 'HISTORY_FETCH';
+    const hint = 'Check Pick Data / venue (axis.datafeed.exchange).';
+    if (chip) {
+      chip.hidden = false;
+      chip.textContent = isHistoryFetch ? `Bars unavailable — ${err.message}` : err.message;
+      chip.setAttribute('data-state', 'error');
+      chip.title = isHistoryFetch ? `${err.message} — ${hint}` : err.message;
+    }
+    if (shell) shell.setAttribute('data-run-status', 'error');
+    hostErrorChipShown = true;
+    return;
+  }
+  if (!hostErrorChipShown) return;
+  hostErrorChipShown = false;
+  if (chip) {
+    chip.hidden = true;
+    chip.textContent = '';
+    chip.removeAttribute('data-state');
+    chip.removeAttribute('title');
+  }
+  shell?.removeAttribute('data-run-status');
+}
+
 function debugBarCaption(index: number): string {
   const count = state.bars.length;
   const shown = count > 0 ? Math.min(Math.max(0, index), count - 1) : index;
@@ -1371,8 +1408,12 @@ function onHostMessage(event: MessageEvent): void {
   redrawOverlay();
   refreshChrome();
   if (decoded.type === 'host.run.status') {
+    // A fresh run status takes over the shared chip; drop the host-error claim.
+    state = { ...state, hostError: undefined };
+    hostErrorChipShown = false;
     applyRunStatus(decoded.payload.state, decoded.payload.message);
   }
+  syncHostErrorChip();
 }
 
 function onToolbarClick(event: Event): void {

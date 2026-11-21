@@ -16,6 +16,10 @@
   font-weight: 600;
   letter-spacing: 0.01em;
   white-space: nowrap;
+  /* Long host.error messages (e.g. venue HTTP failures) must not break the toolbar. */
+  max-width: 46ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .chart-run-status[hidden] {

@@ -541,6 +541,11 @@ export interface ChartViewState {
   /** Multi-engine compare markers from chart.full.divergence (MVP). */
   divergence?: DivergenceView;
   /**
+   * Last host-reported error (e.g. `HISTORY_FETCH` when venue bars fail).
+   * Cleared by `chart.init` / `chart.full` — i.e. any successful (re)paint.
+   */
+  hostError?: { code: string; message: string };
+  /**
    * Script-level `overlay` from `chart.full`.
    * Undefined when this paint did not carry the flag (bars-only keeps the previous study).
    */
@@ -1421,6 +1426,7 @@ export function applyChartHostMessage(
         lookahead: undefined,
         overlay: undefined,
         scriptName: undefined,
+        hostError: undefined,
         drawings,
         inputs: 'inputs' in payload ? normalizeInputs(payload.inputs) : [],
         theme: typeof payload.theme === 'string' ? payload.theme : state.theme,
@@ -1445,6 +1451,8 @@ export function applyChartHostMessage(
         bars: normalizeBars(payload.bars),
         plots: normalizePlotLines(payload.plots, payload.series, plotMeta),
         seq: seq === null ? state.seq : seq,
+        // A paint (bars or run) means the venue/history path recovered.
+        hostError: undefined,
       };
       // Only replace user drawings when the batch is user-tool shaped.
       if ('drawings' in payload && isUserDrawingBatch(payload.drawings)) {
@@ -1486,6 +1494,15 @@ export function applyChartHostMessage(
         next.scriptName = typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
       }
       return { state: next, requestReload: false };
+    }
+    if (type === 'host.error') {
+      const code = typeof payload.code === 'string' ? payload.code.trim() : '';
+      const message = typeof payload.message === 'string' ? payload.message.trim() : '';
+      if (!code || !message) {
+        // Malformed — keep prior state; never paint a blank/garbage error.
+        return { state, requestReload: false };
+      }
+      return { state: { ...state, hostError: { code, message } }, requestReload: false };
     }
     if (type === 'chart.delta') {
       return applyDelta(state, payload);
