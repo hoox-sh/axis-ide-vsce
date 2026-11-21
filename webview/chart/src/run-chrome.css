@@ -109,75 +109,383 @@
   white-space: nowrap;
 }
 
-.chart-inputs__fields {
+.chart-modal {
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0;
+  width: min(520px, calc(100vw - 32px));
+  max-height: min(80vh, 640px);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: var(--axis-border-w, 1px) solid
+    var(--axis-border, var(--vscode-widget-border, rgba(128, 128, 128, 0.35)));
+  border-radius: var(--axis-radius-panel, 6px);
+  background: var(--axis-bg-elev, var(--vscode-editorWidget-background, Canvas));
+  color: var(--axis-text, var(--vscode-editor-foreground, CanvasText));
+  box-shadow: 0 12px 32px var(--vscode-widget-shadow, transparent);
+  font-size: 12px;
+}
+
+.chart-modal[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.chart-modal[hidden] {
+  display: none;
+}
+
+.chart-modal:modal {
+  overscroll-behavior: contain;
+}
+
+.chart-modal::backdrop {
+  background: var(--vscode-editor-background, Canvas);
+  opacity: 0.55;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.chart-modal__head,
+.chart-modal__foot {
+  position: sticky;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 12px;
+  gap: 8px;
+  padding: 10px 12px;
+  background: inherit;
+}
+
+.chart-modal__head {
+  top: 0;
+  border-bottom: var(--axis-border-w, 1px) solid
+    var(--axis-border-soft, var(--vscode-widget-border, rgba(128, 128, 128, 0.22)));
+}
+
+.chart-modal__foot {
+  bottom: 0;
+  justify-content: flex-end;
+  border-top: var(--axis-border-w, 1px) solid
+    var(--axis-border-soft, var(--vscode-widget-border, rgba(128, 128, 128, 0.22)));
+}
+
+.chart-modal__title {
+  flex: 1 1 auto;
   margin: 0;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.chart-modal__close {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  inline-size: 28px;
+  block-size: 28px;
+  padding: 0;
+  border: var(--axis-border-w, 1px) solid
+    var(--axis-border, var(--vscode-widget-border, rgba(128, 128, 128, 0.35)));
+  border-radius: var(--axis-radius-chip, 2px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.chart-inputs__fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 8px 12px;
+  align-content: start;
+  align-items: center;
+  min-height: 0;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
 }
 
 .chart-inputs__row {
-  display: inline-flex;
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
   align-items: center;
-  gap: 6px;
-  min-height: 22px;
-  max-width: 100%;
+  gap: 8px 12px;
+  min-width: 0;
+  min-height: 24px;
 }
 
 .chart-inputs__label {
-  color: var(--axis-dim, var(--vscode-descriptionForeground, #cccccc));
-  font-size: 11px;
-  white-space: nowrap;
+  color: var(--axis-dim, var(--vscode-descriptionForeground, CanvasText));
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 
 .chart-inputs__value {
   box-sizing: border-box;
-  min-width: 4.5em;
-  max-width: 14em;
-  min-height: 22px;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 28px;
   margin: 0;
-  padding: 2px 6px;
+  padding: 4px 8px;
   border: var(--axis-border-w, 1px) solid
     var(--axis-border, var(--vscode-input-border, rgba(128, 128, 128, 0.35)));
   border-radius: var(--axis-radius-chip, 2px);
   background: var(--vscode-input-background, transparent);
   color: var(--axis-text, var(--vscode-input-foreground, inherit));
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 select.chart-inputs__value {
-  max-width: 16em;
+  max-width: none;
 }
 
 input[type='color'].chart-inputs__value {
-  min-width: 2.2em;
-  max-width: 2.6em;
-  padding: 1px 2px;
-}
-
-.chart-inputs__value:focus-visible {
-  outline: none;
-  box-shadow: var(
-    --axis-focus-ring,
-    0 0 0 3px color-mix(in oklch, var(--vscode-focusBorder, #007acc) 18%, transparent)
-  );
+  inline-size: 44px;
+  min-inline-size: 44px;
+  min-block-size: 28px;
+  padding: 2px;
+  justify-self: start;
 }
 
 .chart-inputs__check {
-  width: 14px;
-  min-width: 14px;
-  max-width: none;
-  min-height: 14px;
+  inline-size: 24px;
+  block-size: 24px;
+  min-inline-size: 24px;
+  min-block-size: 24px;
+  margin: 0;
   padding: 0;
   accent-color: var(--axis-accent, var(--vscode-focusBorder, #007acc));
+  justify-self: start;
 }
 
-.chart-inputs__actions {
+.chart-inputs__label--empty {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+}
+
+.chart-inputs__group {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  gap: 8px 12px;
+  align-items: start;
+  min-inline-size: 0;
+}
+
+.chart-inputs__group-title {
+  grid-column: 1 / -1;
+  margin: 2px 0 0;
+  padding: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--axis-dim, var(--vscode-descriptionForeground, CanvasText));
+  overflow-wrap: anywhere;
+}
+
+.chart-inputs__row--inline {
   display: flex;
-  justify-content: flex-end;
-  margin-top: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  min-inline-size: 0;
+}
+
+.chart-inputs__pair {
+  display: grid;
+  grid-template-columns: auto minmax(96px, max-content);
+  align-items: center;
+  gap: 2px 8px;
+  min-inline-size: 0;
+}
+
+.chart-inputs__control {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-inline-size: 0;
+}
+
+.chart-inputs__pair .chart-inputs__control {
+  min-inline-size: 96px;
+}
+
+.chart-inputs__textarea {
+  inline-size: 100%;
+  max-inline-size: 100%;
+  resize: vertical;
+  min-block-size: 84px;
+}
+
+.chart-inputs__session-part {
+  inline-size: 4.5em;
+  text-align: center;
+  font-family: var(--vscode-editor-font-family, ui-monospace, monospace);
+}
+
+.chart-inputs__session-sep {
+  color: var(--axis-dim, var(--vscode-descriptionForeground, CanvasText));
+}
+
+.chart-inputs__time-note {
+  padding: 0 4px;
+  border: 1px solid var(--axis-border, var(--vscode-input-border, rgba(128, 128, 128, 0.35)));
+  border-radius: var(--axis-radius-chip, 2px);
+  color: var(--axis-dim, var(--vscode-descriptionForeground, CanvasText));
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.chart-inputs__alpha {
+  inline-size: 56px;
+  min-inline-size: 56px;
+}
+
+.chart-inputs__alpha-suffix {
+  color: var(--axis-dim, var(--vscode-descriptionForeground, CanvasText));
+  font-size: 12px;
+}
+
+.chart-inputs__error {
+  flex-basis: 100%;
+  margin: 2px 0 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--vscode-errorForeground, #f48771);
+}
+
+.chart-inputs__note {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--axis-dim, var(--vscode-descriptionForeground, CanvasText));
+}
+
+.chart-inputs__unsupported {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 4px 8px;
+  border: 1px dashed var(--vscode-editorWarning-foreground, #cca700);
+  border-radius: var(--axis-radius-chip, 2px);
+  color: var(--vscode-editorWarning-foreground, #cca700);
+  font-size: 11px;
+}
+
+.chart-inputs__duplicate {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  padding: 1px 6px;
+  border: 1px solid var(--vscode-editorWarning-foreground, #cca700);
+  border-radius: var(--axis-radius-chip, 2px);
+  color: var(--vscode-editorWarning-foreground, #cca700);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.chart-inputs__row[data-duplicate='true'],
+.chart-inputs__pair[data-duplicate='true'] {
+  outline: 1px dashed var(--vscode-editorWarning-foreground, #cca700);
+  outline-offset: 1px;
+  border-radius: var(--axis-radius-chip, 2px);
+}
+
+.chart-inputs__value[aria-invalid='true'] {
+  border-color: var(--vscode-errorForeground, #f48771);
+}
+
+.chart-inputs__info {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 24px;
+  block-size: 24px;
+  min-inline-size: 24px;
+  min-block-size: 24px;
+  padding: 0;
+  border: 1px solid var(--axis-border, var(--vscode-input-border, rgba(128, 128, 128, 0.35)));
+  border-radius: 50%;
+  background: transparent;
+  color: var(--axis-dim, var(--vscode-descriptionForeground, CanvasText));
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.chart-inputs__info:hover {
+  color: var(--axis-text, var(--vscode-foreground, inherit));
+  border-color: var(--vscode-focusBorder, #007acc);
+}
+
+.chart-inputs__tooltip {
+  display: none;
+  position: absolute;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-end: 0;
+  z-index: 5;
+  max-inline-size: 260px;
+  padding: 6px 8px;
+  border: 1px solid var(--axis-border, var(--vscode-input-border, rgba(128, 128, 128, 0.35)));
+  border-radius: var(--axis-radius-chip, 2px);
+  background: var(--vscode-editorHoverWidget-background, #252526);
+  color: var(--vscode-editorHoverWidget-foreground, inherit);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.chart-inputs__info:hover + .chart-inputs__tooltip,
+.chart-inputs__info:focus + .chart-inputs__tooltip,
+.chart-inputs__info[aria-expanded='true'] + .chart-inputs__tooltip {
+  display: block;
+}
+
+.chart-inputs__value:focus-visible,
+.chart-inputs__info:focus-visible,
+.chart-modal__close:focus-visible,
+.chart-modal__foot .chart-toolbar__btn:focus-visible {
+  outline: 2px solid var(--vscode-focusBorder, Highlight);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+.chart-modal__foot .chart-toolbar__btn {
+  min-height: 28px;
+}
+
+.chart-modal__foot #chart-inputs-apply {
+  background: var(--axis-btn-bg, var(--vscode-button-background, #0e639c));
+  color: var(--axis-btn-fg, var(--vscode-button-foreground, #fff));
+  border-color: transparent;
+}
+
+.chart-modal__foot #chart-inputs-apply:hover {
+  background: var(--vscode-button-hoverBackground, var(--axis-btn-bg, #0e639c));
 }
 
 #chart-inputs-apply:disabled {
@@ -185,8 +493,37 @@ input[type='color'].chart-inputs__value {
   cursor: default;
 }
 
-#chart-inputs[hidden] {
-  display: none;
+@media (forced-colors: active) {
+  .chart-modal,
+  .chart-modal__head,
+  .chart-modal__foot,
+  .chart-inputs__value,
+  .chart-inputs__info,
+  .chart-inputs__tooltip,
+  .chart-inputs__unsupported,
+  .chart-modal__close,
+  .chart-modal__foot .chart-toolbar__btn {
+    border-color: CanvasText;
+  }
+  .chart-modal__foot #chart-inputs-apply {
+    border-color: ButtonText;
+    border-width: 2px;
+  }
+  .chart-modal :focus-visible {
+    outline-color: Highlight;
+  }
+  .chart-inputs__check {
+    accent-color: Highlight;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chart-modal,
+  .chart-modal::backdrop,
+  .chart-modal .chart-toolbar__btn {
+    animation: none;
+    transition: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -194,4 +531,45 @@ input[type='color'].chart-inputs__value {
   .chart-shell[data-run-status='stopped'] {
     animation: none;
   }
+}
+
+@media (max-width: 420px) {
+  .chart-inputs__fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .chart-inputs__group {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .chart-inputs__row {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 4px;
+  }
+  .chart-inputs__row--inline {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .chart-inputs__pair {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 2px;
+  }
+  .chart-inputs__pair .chart-inputs__control {
+    min-inline-size: 0;
+  }
+  .chart-inputs__value,
+  select.chart-inputs__value,
+  textarea.chart-inputs__value {
+    inline-size: 100%;
+  }
+  input[type='color'].chart-inputs__value {
+    inline-size: 44px;
+    min-inline-size: 44px;
+  }
+  .chart-inputs__session-part {
+    inline-size: 100%;
+  }
+}
+
+.chart-inputs__time-part {
+  font-family: var(--vscode-editor-font-family, ui-monospace, monospace);
 }

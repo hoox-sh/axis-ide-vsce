@@ -54,10 +54,11 @@ import { recordChartViewport } from '../run/run-context';
 import {
   type AxisChartDocV1,
   CHART_VIEW_TYPE,
-  mergeScriptInputs,
   parseChartDocument,
   serializeChartDocument,
 } from './chart-document';
+import { applyChartInputs } from './apply-inputs';
+import { resolveChartScriptSource } from '../host/script-source';
 import { appendDrawingToDoc } from './chart-drawings';
 import {
   ALLOW_PYODIDE_DEFAULT,
@@ -70,7 +71,9 @@ import { buildChartWebviewHtml } from './chart-html';
 import { handleChartWebviewMessage } from './chart-messages';
 import {
   OPEN_CHART_SOURCE_TOOL,
+  PINE_LANGUAGE_ID,
   dirOfPath,
+  isPineFilePath,
   resolveChartSourcePath,
   siblingPineCandidates,
 } from '../host/open-chart';
@@ -397,6 +400,34 @@ function readChartHostSettings(): ChartHostSettings {
   };
 }
 
+/** Text of the active Pine editor, when there is one (freshest possible source). */
+function activePineText(): string | undefined {
+  try {
+    const active = window.activeTextEditor?.document;
+    if (!active) return undefined;
+    const fsPath = active.uri.scheme === 'file' ? active.uri.fsPath : '';
+    if (active.languageId === PINE_LANGUAGE_ID || (fsPath && isPineFilePath(fsPath))) {
+      return active.getText();
+    }
+  } catch {
+    // fall through to disk resolution
+  }
+  return undefined;
+}
+
+/** Chart document path on disk, when file-backed. */
+function chartPathOf(document: AxisChartDocument): string | undefined {
+  return document.uri.scheme === 'file' && document.uri.fsPath ? document.uri.fsPath : undefined;
+}
+
+/** Resolve the Pine source for a chart: active editor first, then disk. */
+function scriptSourceFor(document: AxisChartDocument): string | undefined {
+  return (
+    activePineText() ??
+    resolveChartScriptSource(document.documentData, chartPathOf(document))?.text
+  );
+}
+
 /** Read chart settings + document into a fresh session (no stale init closure). */
 function sessionForDocument(document: AxisChartDocument, context: ExtensionContext) {
   const settings = readChartHostSettings();
@@ -405,6 +436,7 @@ function sessionForDocument(document: AxisChartDocument, context: ExtensionConte
     doc: document.documentData,
     useMockBars: settings.useMockBars && !fileBars,
     historyBarsSetting: settings.historyBarsSetting,
+    scriptSource: scriptSourceFor(document),
   });
 }
 
@@ -804,9 +836,16 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
       if (result.kind === 'applyInputs') {
         if (disposed) return;
         try {
-          const next = mergeScriptInputs(document.documentData, result.inputs);
-          document.update(next);
-          this.onApplyInputs?.(result.inputs, document);
+          const applied = applyChartInputs(
+            document,
+            result.inputs,
+            {
+              script: scriptSourceFor(document),
+              showError: (message) => void window.showErrorMessage(message),
+              logWarn,
+            },
+          );
+          if (applied.ok) this.onApplyInputs?.(applied.titleMap, document);
         } catch (e) {
           const message = errorMessage(e);
           logError(`chart.applyInputs failed: ${message}`);
@@ -925,7 +964,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
 export type ChartEditorProviderOptions = {
   /** Host handler for webview `chart.requestReload` (resume stub in lightweight). */
   onRequestReload?: () => void;
-  /** Persist `scripts[].inputs` then re-run with overrides (no Inputs studio). */
+  /** Persist `scripts[].inputs` then re-run with title→value overrides (no Inputs studio). */
   onApplyInputs?: (inputs: Record<string, unknown>, document: AxisChartDocument) => void;
   /** Chart-bar breakpoint from webview click (DAP, not a studio). */
   onBarBreakpoint?: (barIndex: number) => void;

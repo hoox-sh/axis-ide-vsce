@@ -84,7 +84,7 @@ const SAMPLES: { [K in MessageType]: PayloadByType[K] } = {
   [VIEW_TO_HOST.DrawingSetTool]: { tool: 'trendline' },
   [VIEW_TO_HOST.DrawingCommit]: { id: 'd1', points: [[0, 1]] },
   [VIEW_TO_HOST.ChartRequestReload]: {},
-  [VIEW_TO_HOST.ChartApplyInputs]: { inputs: { Length: 14 } },
+  [VIEW_TO_HOST.ChartApplyInputs]: { inputs: [{ id: 'input-0-length', value: 14 }] },
   [VIEW_TO_HOST.ResultsFocus]: { runId: 'r1' },
   [VIEW_TO_HOST.ResultsReady]: {},
   [HOST_TO_VIEW.StudioInit]: { view: 'colors', data: { swatches: [] } },
@@ -154,6 +154,77 @@ describe('axis.webview.v1 protocol', () => {
     expect(env.id).toBeUndefined();
     expect(env.ts).toBeGreaterThanOrEqual(before);
     expect(env.ts).toBeLessThanOrEqual(after);
+  });
+
+  test('chart.applyInputs accepts an empty array and cleans entries', () => {
+    const empty = decode({
+      v: 1,
+      type: VIEW_TO_HOST.ChartApplyInputs,
+      payload: { inputs: [] },
+      ts: 42,
+    });
+    expect(empty.ok).toBe(true);
+    if (empty.ok) expect(empty.envelope.payload).toEqual({ inputs: [] });
+
+    const mixed = decode({
+      v: 1,
+      type: VIEW_TO_HOST.ChartApplyInputs,
+      payload: { inputs: [{ id: 'input-0', value: false }, { id: 'input-1-len', value: null }] },
+      ts: 42,
+    });
+    expect(mixed.ok).toBe(true);
+    if (mixed.ok) {
+      expect(mixed.envelope.payload).toEqual({
+        inputs: [
+          { id: 'input-0', value: false },
+          { id: 'input-1-len', value: null },
+        ],
+      });
+    }
+  });
+
+  test('chart.applyInputs accepts bounded JSON-safe array/object values', () => {
+    const ok = decode({
+      v: 1,
+      type: VIEW_TO_HOST.ChartApplyInputs,
+      payload: {
+        inputs: [
+          { id: 'input-0', value: [1, 'two', false, null] },
+          { id: 'input-1', value: { nested: { deep: [1, 2, 3] }, flag: true } },
+        ],
+      },
+      ts: 42,
+    });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) {
+      expect(ok.envelope.payload).toEqual({
+        inputs: [
+          { id: 'input-0', value: [1, 'two', false, null] },
+          { id: 'input-1', value: { nested: { deep: [1, 2, 3] }, flag: true } },
+        ],
+      });
+    }
+  });
+
+  test('chart.applyInputs rejects unbounded or non-JSON-safe values', () => {
+    const decodeValue = (value: unknown) =>
+      decode({
+        v: 1,
+        type: VIEW_TO_HOST.ChartApplyInputs,
+        payload: { inputs: [{ id: 'input-0', value }] },
+        ts: 42,
+      });
+
+    const tooManyEntries = decodeValue(Array.from({ length: 201 }, () => 0));
+    expect(tooManyEntries.ok).toBe(false);
+
+    const tooManyKeys: Record<string, number> = {};
+    for (let i = 0; i < 201; i++) tooManyKeys[`k${i}`] = i;
+    expect(decodeValue(tooManyKeys).ok).toBe(false);
+
+    expect(decodeValue({ ['k'.repeat(201)]: 1 }).ok).toBe(false);
+    expect(decodeValue({ nested: { bad: Number.NaN } }).ok).toBe(false);
+    expect(decodeValue([1, Number.NaN]).ok).toBe(false);
   });
 
   test('chart.full extras (plotMeta/inputs/strategy/window/divergence) round-trip', () => {
@@ -608,7 +679,44 @@ describe('decode reject paths', () => {
       { type: VIEW_TO_HOST.ChartRequestReload, payload: { x: 1 }, tip: 'empty' },
       { type: VIEW_TO_HOST.ChartApplyInputs, payload: null, tip: 'object' },
       { type: VIEW_TO_HOST.ChartApplyInputs, payload: {}, tip: 'inputs' },
-      { type: VIEW_TO_HOST.ChartApplyInputs, payload: { inputs: [] }, tip: 'inputs' },
+      { type: VIEW_TO_HOST.ChartApplyInputs, payload: { inputs: 'x' }, tip: 'array' },
+      {
+        type: VIEW_TO_HOST.ChartApplyInputs,
+        payload: { inputs: [{ id: 'input-0', value: 1 }].concat(Array.from({ length: 200 }, (_, i) => ({ id: `input-x-${i}`, value: i }))) },
+        tip: 'at most',
+      },
+      { type: VIEW_TO_HOST.ChartApplyInputs, payload: { inputs: ['nope'] }, tip: 'plain objects' },
+      { type: VIEW_TO_HOST.ChartApplyInputs, payload: { inputs: [{}] }, tip: 'id' },
+      {
+        type: VIEW_TO_HOST.ChartApplyInputs,
+        payload: { inputs: [{ id: '   ', value: 1 }] },
+        tip: 'id',
+      },
+      {
+        type: VIEW_TO_HOST.ChartApplyInputs,
+        payload: { inputs: [{ id: 'x'.repeat(201), value: 1 }] },
+        tip: 'id',
+      },
+      {
+        type: VIEW_TO_HOST.ChartApplyInputs,
+        payload: { inputs: [{ id: 'input-0' }] },
+        tip: 'carry a value',
+      },
+      {
+        type: VIEW_TO_HOST.ChartApplyInputs,
+        payload: { inputs: [{ id: 'input-0', value: Number.NaN }] },
+        tip: 'json-safe',
+      },
+      {
+        type: VIEW_TO_HOST.ChartApplyInputs,
+        payload: { inputs: [{ id: 'input-0', value: () => 1 }] },
+        tip: 'json-safe',
+      },
+      {
+        type: VIEW_TO_HOST.ChartApplyInputs,
+        payload: { inputs: [{ id: 'input-0', value: 'x'.repeat(40961) }] },
+        tip: 'json-safe',
+      },
       { type: HOST_TO_VIEW.ChartDebugCursor, payload: null, tip: 'object' },
       { type: HOST_TO_VIEW.ChartDebugCursor, payload: {}, tip: 'barIndex' },
       { type: VIEW_TO_HOST.ChartBarBreakpoint, payload: null, tip: 'object' },

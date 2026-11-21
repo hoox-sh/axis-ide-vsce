@@ -178,11 +178,19 @@ describe('chart webview message handler', () => {
   });
 
   test('chart.applyInputs → applyInputs kind', () => {
-    const msg = encode(VIEW_TO_HOST.ChartApplyInputs, { inputs: { Length: 14, On: true } });
+    const msg = encode(VIEW_TO_HOST.ChartApplyInputs, {
+      inputs: [
+        { id: 'input-0-length', value: 14 },
+        { id: 'input-1-on', value: true },
+      ],
+    });
     const result = handleChartWebviewMessage(msg, session);
     expect(result.kind).toBe('applyInputs');
     if (result.kind === 'applyInputs') {
-      expect(result.inputs).toEqual({ Length: 14, On: true });
+      expect(result.inputs).toEqual([
+        { id: 'input-0-length', value: 14 },
+        { id: 'input-1-on', value: true },
+      ]);
     }
   });
 

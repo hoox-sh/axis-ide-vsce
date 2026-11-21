@@ -17,6 +17,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { errorMessage, isPlainObject } from '../shared/guards';
+import { logWarn } from '../host/logger';
+import type { PineInputDecl } from '../run/pine-inputs';
 
 /** Custom editor viewType — keep in sync with package.json contributes.customEditors. */
 export const CHART_VIEW_TYPE = 'axis.chart';
@@ -179,8 +181,12 @@ export function parseChartDocument(raw: unknown): ParseChartResult {
   }
 }
 
-/** First `scripts[].inputs` map with keys, if any. */
-export function scriptInputsFromDoc(doc: AxisChartDocV1): Record<string, unknown> | undefined {
+/**
+ * Raw `scripts[0].inputs` map (first non-empty plain-object map wins),
+ * or `undefined` when there is nothing stored. Keys may be input ids
+ * (current writes) or titles (legacy files) — callers decide how to read them.
+ */
+export function storedInputsMap(doc: AxisChartDocV1): Record<string, unknown> | undefined {
   try {
     const scripts = Array.isArray(doc.scripts) ? doc.scripts : [];
     for (const entry of scripts) {
@@ -194,16 +200,143 @@ export function scriptInputsFromDoc(doc: AxisChartDocV1): Record<string, unknown
   }
 }
 
-/** Merge title→value overrides into the first script (creates one if missing). */
-export function mergeScriptInputs(
+/** Keys written by the id-keyed format: `input-<index>` or `input-<index>-<varName>`. */
+const ID_KEY_RE = /^input-\d+(-[A-Za-z_][A-Za-z0-9_]*)?$/;
+
+export function isIdKeyedInputKey(key: string): boolean {
+  return ID_KEY_RE.test(key);
+}
+
+/**
+ * Translate a stored map (id-keyed or legacy title-keyed) into the engine's
+ * title→value shape. `decls` must be the declarations for the current script
+ * (see `declarePineInputs`); when omitted the map passes through untouched
+ * (lossless — the engine ignores keys it does not know).
+ *
+ * Rules:
+ * - A stored id matching a declaration contributes that declaration's title.
+ *   First declaration wins when several declarations share a title (logged).
+ * - An id-like key that matches no declaration is dropped with a warning —
+ *   the script changed and the override cannot be attributed.
+ * - Any other key is treated as a legacy title key and passed through,
+ *   unless a translated title already claimed it (id-keyed wins).
+ */
+export function translateStoredInputs(
+  stored: Record<string, unknown>,
+  decls?: PineInputDecl[],
+  warn: (message: string) => void = logWarn,
+): Record<string, unknown> {
+  if (!decls) return { ...stored };
+  const out: Record<string, unknown> = {};
+  const titleOwner = new Map<string, string>();
+  const consumed = new Set<string>();
+  for (const decl of decls) {
+    if (!Object.prototype.hasOwnProperty.call(stored, decl.id)) continue;
+    consumed.add(decl.id);
+    const existing = titleOwner.get(decl.title);
+    if (existing !== undefined) {
+      warn(
+        `chart inputs: duplicate title "${decl.title}" on inputs ${existing} and ${decl.id}; using the first`,
+      );
+      continue;
+    }
+    titleOwner.set(decl.title, decl.id);
+    out[decl.title] = stored[decl.id];
+  }
+  for (const [key, value] of Object.entries(stored)) {
+    if (consumed.has(key)) continue;
+    if (isIdKeyedInputKey(key)) {
+      warn(`chart inputs: dropping stored value for unknown input id "${key}"`);
+      continue;
+    }
+    if (!(key in out)) out[key] = value;
+  }
+  return out;
+}
+
+/**
+ * Legacy-aware read of the persisted overrides as a title→value map for the
+ * engine. Returns `undefined` when nothing is stored.
+ */
+export function readStoredInputs(
+  doc: AxisChartDocV1,
+  decls?: PineInputDecl[],
+): Record<string, unknown> | undefined {
+  const stored = storedInputsMap(doc);
+  if (!stored) return undefined;
+  const translated = translateStoredInputs(stored, decls);
+  return Object.keys(translated).length > 0 ? translated : undefined;
+}
+
+/**
+ * Rewrite a stored map to the id-keyed shape (migration on apply-write).
+ * - Submission (`submitted`) wins over stored values.
+ * - Stored id-keyed entries whose declaration still exists are kept as-is.
+ * - Stored legacy title-keyed entries are moved to the matching declaration id.
+ * - Unknown keys (no matching declaration, not an id key) are carried over verbatim.
+ */
+export function migrateStoredInputs(
+  stored: Record<string, unknown> | undefined,
+  decls: PineInputDecl[],
+  submitted?: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const consumed = new Set<string>();
+  const source = stored ?? {};
+  for (const decl of decls) {
+    if (submitted && Object.prototype.hasOwnProperty.call(submitted, decl.id)) {
+      out[decl.id] = submitted[decl.id];
+      consumed.add(decl.id);
+      continue;
+    }
+    if (Object.prototype.hasOwnProperty.call(source, decl.id)) {
+      out[decl.id] = source[decl.id];
+      consumed.add(decl.id);
+      continue;
+    }
+    if (
+      decl.title !== '' &&
+      Object.prototype.hasOwnProperty.call(source, decl.title) &&
+      !consumed.has(decl.title)
+    ) {
+      out[decl.id] = source[decl.title];
+      consumed.add(decl.title);
+    }
+  }
+  for (const [key, value] of Object.entries(source)) {
+    if (consumed.has(key)) continue;
+    if (Object.prototype.hasOwnProperty.call(out, key)) continue;
+    // Stale id-keyed entry (declaration no longer exists): drop it rather
+    // than carry dead keys forward on every apply.
+    if (isIdKeyedInputKey(key)) continue;
+    out[key] = value;
+  }
+  return out;
+}
+
+/**
+ * Title→value overrides from the first script, for the engine. Legacy
+ * title-keyed and current id-keyed maps are both understood; `decls` (the
+ * declarations for the script) enables id resolution.
+ */
+export function scriptInputsFromDoc(
+  doc: AxisChartDocV1,
+  decls?: PineInputDecl[],
+): Record<string, unknown> | undefined {
+  return readStoredInputs(doc, decls);
+}
+
+/** Replace `scripts[0].inputs` with `inputs` verbatim (creates the script entry if missing). */
+export function writeScriptInputs(
   doc: AxisChartDocV1,
   inputs: Record<string, unknown>,
 ): AxisChartDocV1 {
   const prev = Array.isArray(doc.scripts) ? doc.scripts : [];
   const scripts = [...prev];
-  const first = isPlainObject(scripts[0]) ? { ...scripts[0] } : { id: 'script', uri: '', inputs: {} };
-  const prior = isPlainObject(first.inputs) ? first.inputs : {};
-  first.inputs = { ...prior, ...inputs };
+  const first: Record<string, unknown> = isPlainObject(scripts[0])
+    ? { ...scripts[0] }
+    : { id: 'script', uri: '' };
+  first.inputs = { ...inputs };
   if (scripts.length === 0) scripts.push(first);
   else scripts[0] = first;
   return { ...doc, scripts };

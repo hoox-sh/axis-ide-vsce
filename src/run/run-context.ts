@@ -29,6 +29,7 @@ import {
   scriptInputsFromDoc,
   type AxisChartDocV1,
 } from '../editors/chart-document';
+import { declarePineInputs } from './pine-inputs';
 import {
   CHART_HANDSHAKE_SEQ,
   CHART_HISTORY_SEQ,
@@ -118,6 +119,12 @@ export interface RunContextSettings {
   workspaceRoot?: string;
   /** Injected file reader for CSV bars (tests). */
   readText?: (path: string) => Promise<string> | string;
+  /**
+   * Pine source for the script being run. When given, persisted inputs are
+   * translated against the parsed declarations (id→title); otherwise the
+   * stored map passes through untouched (legacy behaviour).
+   */
+  scriptSource?: string;
 }
 
 export interface ResolvedRunContext {
@@ -149,8 +156,12 @@ export type ResolveRunContextResult =
   | { ok: true; ctx: ResolvedRunContext }
   | { ok: false; error: string; reason?: 'aborted' };
 
-function withDocInputs(ctx: ResolvedRunContext): ResolvedRunContext {
-  const inputs = scriptInputsFromDoc(ctx.doc);
+function withDocInputs(
+  ctx: ResolvedRunContext,
+  scriptSource?: string,
+): ResolvedRunContext {
+  const decls = scriptSource !== undefined ? declarePineInputs(scriptSource) : undefined;
+  const inputs = scriptInputsFromDoc(ctx.doc, decls);
   if (!inputs) return ctx;
   return { ...ctx, inputs };
 }
@@ -169,17 +180,20 @@ export function runWindowFields(
   };
 }
 
-function finishRunContext(ctx: ResolvedRunContext): ResolvedRunContext {
-  return { ...withDocInputs(ctx), ...runWindowFields(ctx.doc.interval, ctx.bars.length, lastViewport) };
+function finishRunContext(ctx: ResolvedRunContext, scriptSource?: string): ResolvedRunContext {
+  return {
+    ...withDocInputs(ctx, scriptSource),
+    ...runWindowFields(ctx.doc.interval, ctx.bars.length, lastViewport),
+  };
 }
 
 function seqForSource(source: BarsSource): number {
   return source === 'mock' ? CHART_HANDSHAKE_SEQ : CHART_HISTORY_SEQ;
 }
 
-function fallbackMockContext(): ResolvedRunContext {
+function fallbackMockContext(scriptSource?: string): ResolvedRunContext {
   const doc = defaultChartDocument();
-  const session = buildChartSession({ doc, useMockBars: true });
+  const session = buildChartSession({ doc, useMockBars: true, scriptSource });
   return finishRunContext({
     doc,
     bars: session.bars,
@@ -190,7 +204,7 @@ function fallbackMockContext(): ResolvedRunContext {
     seq: session.full.seq,
     useMockBars: true,
     barsSource: 'mock',
-  });
+  }, scriptSource);
 }
 
 /**
@@ -251,7 +265,7 @@ export async function resolveRunContext(
         seq: seqForSource(resolved.source),
         useMockBars: resolved.useMockBars,
         barsSource: resolved.source,
-      }),
+      }, settings?.scriptSource),
     };
   } catch (e) {
     // Hostile settings / unexpected — only mock fallback when mock was requested.
@@ -259,6 +273,6 @@ export async function resolveRunContext(
       const message = errorMessage(e);
       return { ok: false, error: `AXIS run context failed: ${message}` };
     }
-    return { ok: true, ctx: fallbackMockContext() };
+    return { ok: true, ctx: fallbackMockContext(settings?.scriptSource) };
   }
 }

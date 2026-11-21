@@ -457,3 +457,56 @@ describe('resolveRunContext', () => {
     expect(result.ctx.barsSource).toBe('coinbase');
   });
 });
+
+describe('resolveRunContext scriptSource', () => {
+  const SCRIPT = [
+    'length = input.int(14, "Length", minval=2, maxval=100)',
+    'src = input.source(close, "Source")',
+  ].join('\n');
+
+  test('id-keyed stored inputs translate to title→value for the engine', async () => {
+    const json = JSON.stringify({
+      schema: 'axis.chart.v1',
+      scripts: [
+        { id: 's', uri: './s.pyne', inputs: { 'input-0-length': 21, 'input-1-src': 'open' } },
+      ],
+    });
+    const result = await resolveRunContext(json, { scriptSource: SCRIPT });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.ctx.inputs).toEqual({ Length: 21, Source: 'open' });
+  });
+
+  test('stale id-keyed entries are dropped when the script is known', async () => {
+    const json = JSON.stringify({
+      schema: 'axis.chart.v1',
+      scripts: [{ id: 's', uri: './s.pyne', inputs: { 'input-9-gone': 1, 'input-0-length': 33 } }],
+    });
+    const result = await resolveRunContext(json, { scriptSource: SCRIPT });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.ctx.inputs).toEqual({ Length: 33 });
+  });
+
+  test('legacy title-keyed stored inputs still resolve with a script source', async () => {
+    const json = JSON.stringify({
+      schema: 'axis.chart.v1',
+      scripts: [{ id: 's', uri: './s.pyne', inputs: { Length: 21 } }],
+    });
+    const result = await resolveRunContext(json, { scriptSource: SCRIPT });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.ctx.inputs).toEqual({ Length: 21 });
+  });
+
+  test('stored map passes through untouched without a script source', async () => {
+    const json = JSON.stringify({
+      schema: 'axis.chart.v1',
+      scripts: [{ id: 's', uri: './s.pyne', inputs: { 'input-0-length': 21 } }],
+    });
+    const result = await resolveRunContext(json);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.ctx.inputs).toEqual({ 'input-0-length': 21 });
+  });
+});

@@ -179,12 +179,17 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
       </div>
       <div id="chart-engine-tables" class="chart-engine-tables" hidden></div>
     </div>
-    <div id="chart-inputs" class="chart-panel chart-inputs" hidden>
+    <dialog id="chart-inputs" class="chart-modal chart-inputs" aria-labelledby="chart-inputs-title" hidden>
+      <header class="chart-modal__head">
+        <h2 id="chart-inputs-title" class="chart-modal__title">Inputs</h2>
+        <button type="button" id="chart-inputs-close" class="chart-modal__close" title="Close inputs" aria-label="Close inputs"><span aria-hidden="true">×</span></button>
+      </header>
       <div id="chart-inputs-fields" class="chart-inputs__fields"></div>
-      <div class="chart-inputs__actions">
+      <footer class="chart-modal__foot">
+        <button type="button" id="chart-inputs-dismiss" class="chart-toolbar__btn" title="Dismiss inputs" aria-label="Dismiss inputs">Close</button>
         <button type="button" id="chart-inputs-apply" class="chart-toolbar__btn" title="Apply these values and run" aria-label="Apply these values and run">${axisIconLabel('apply', 'Apply', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
-      </div>
-    </div>
+      </footer>
+    </dialog>
     <div id="chart-strategy" class="chart-panel" hidden>
       <header class="chart-strategy__head">
         <p class="chart-strategy__name">Strategy</p>

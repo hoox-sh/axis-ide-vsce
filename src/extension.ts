@@ -1117,6 +1117,7 @@ async function runScriptCore(opts: {
       signal,
       chartDir: pinePath ? joinPath(pinePath, '..') : undefined,
       workspaceRoot: workspace.workspaceFolders?.[0]?.uri.fsPath,
+      scriptSource: script,
     });
     if (deactivated) {
       return { ok: false, mode, focus, reason: 'aborted', error: 'aborted' };
@@ -1428,6 +1429,7 @@ async function compareEnginesCore(opts: {
       signal,
       chartDir: pinePath ? joinPath(pinePath, '..') : undefined,
       workspaceRoot: workspace.workspaceFolders?.[0]?.uri.fsPath,
+      scriptSource: script,
     });
     if (deactivated) return { ok: false, reason: 'aborted', error: 'aborted' };
     if (!resolved.ok) {
@@ -2088,12 +2090,12 @@ export function activate(context: ExtensionContext): void {
   // Register chart editor (core)
   context.subscriptions.push(
     registerChartEditorProvider(context, {
-      onApplyInputs: (inputs) => {
+      onApplyInputs: (titleMap) => {
         void runScriptCore({
           mode: 'auto',
           focus: false,
           showErrors: false,
-          inputs,
+          inputs: titleMap,
         });
       },
       onBarBreakpoint: (barIndex) => {

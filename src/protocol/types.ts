@@ -227,9 +227,14 @@ export type DrawingCommitPayload = Record<string, unknown>;
 
 export type ChartRequestReloadPayload = Record<string, never>;
 
-/** Persist + re-run input overrides from the chart webview editor. */
+/**
+ * Persist + re-run input overrides from the chart webview editor.
+ * `inputs` is a list of declaration-id → value entries. The host resolves
+ * ids against the current script declarations, validates each value, and
+ * translates to the engine's title→value map at the boundary.
+ */
 export interface ChartApplyInputsPayload {
-  inputs: Record<string, unknown>;
+  inputs: Array<{ id: string; value: unknown }>;
 }
 
 export interface ResultsSetPayload {

@@ -544,7 +544,17 @@ describe('chart.delta merge + seq gap → requestReload', () => {
     expect(state.engineDrawings).toEqual([
       { type: 'line', t1: 1, p1: 2, t2: 2, p2: 3, color: '#fff' },
     ]);
-    expect(state.inputs).toEqual([{ title: 'Length', type: 'int', value: 14, defval: 9 }]);
+    expect(state.inputs).toEqual([
+      {
+        id: 'input-0',
+        varName: '',
+        title: 'Length',
+        titleProvided: true,
+        type: 'int',
+        value: 14,
+        defval: 9,
+      },
+    ]);
     expect(state.strategy?.trades).toHaveLength(1);
     expect(state.strategy?.equity).toEqual([100, 110]);
     expect(state.window).toEqual({ fromBar: 0, toBar: 1, totalBars: 500 });
@@ -591,8 +601,24 @@ describe('chart.delta merge + seq gap → requestReload', () => {
     ]);
     expect(normalizeEngineDrawings('nope')).toEqual([]);
     expect(normalizeInputs({ Length: 9, On: true })).toEqual([
-      { title: 'Length', type: 'number', value: 9 },
-      { title: 'On', type: 'boolean', value: true },
+      {
+        id: 'input-0',
+        varName: '',
+        title: 'Length',
+        titleProvided: true,
+        type: 'int',
+        value: 9,
+        defval: 9,
+      },
+      {
+        id: 'input-1',
+        varName: '',
+        title: 'On',
+        titleProvided: true,
+        type: 'boolean',
+        value: true,
+        defval: true,
+      },
     ]);
     expect(normalizeInputs([])).toEqual([]);
     expect(
@@ -610,9 +636,37 @@ describe('chart.delta merge + seq gap → requestReload', () => {
         { id: 'OnlyId', type: 'int', value: 3, min: 'nope', step: 0 },
       ]),
     ).toEqual([
-      { title: 'Mode', type: 'string', value: 'sma', defval: undefined, options: ['sma', 'ema'], min: 1, max: 9, step: 1 },
-      { title: 'Skip', type: 'enum', value: undefined, defval: undefined },
-      { title: 'OnlyId', type: 'int', value: 3, defval: undefined },
+      {
+        id: 'input-0',
+        varName: '',
+        title: 'Mode',
+        titleProvided: true,
+        type: 'string',
+        value: 'sma',
+        defval: undefined,
+        options: ['sma', 'ema'],
+        min: 1,
+        max: 9,
+        step: 1,
+      },
+      {
+        id: 'input-1',
+        varName: '',
+        title: 'Skip',
+        titleProvided: true,
+        type: 'enum',
+        value: undefined,
+        defval: undefined,
+      },
+      {
+        id: 'OnlyId',
+        varName: '',
+        title: 'OnlyId',
+        titleProvided: false,
+        type: 'int',
+        value: 3,
+        defval: undefined,
+      },
     ]);
     expect(inputWidget({ title: 'On', type: 'bool', value: true })).toEqual({ kind: 'check' });
     expect(inputWidget({ title: 'Src', type: 'source', value: 'close' }).kind).toBe('select');

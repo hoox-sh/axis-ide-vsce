@@ -1,17 +1,24 @@
 // Copyright (C) 2026 jango_blockchained
-//
-// This file is part of AXIS IDE (hoox-sh.axis-ide).
-//
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 /**
  * Input-declaration parser for the lightweight inspection path.
  * Finds `input.*(...)` declarations so the chart Inputs pane can render and
  * the host can pass overrides back through — without executing the script.
+ *
+ * P0-A: all 14 official Pine v6 input functions, named args in any order,
+ * per-function positional order, and the presentation fields the modal needs.
+ * `active` is not evaluated; it needs a resolved engine boolean.
  */
 
 export type PineInputDecl = {
+  /** Stable declaration id: index plus variable name when one exists. */
+  id: string;
+  /** Assignment target; empty for a bare `input.*()` call. */
+  varName: string;
   title: string;
+  /** True when `title` was supplied, including an explicit `""`. */
+  titleProvided: boolean;
   type: string;
   value: unknown;
   defval: unknown;
@@ -19,15 +26,91 @@ export type PineInputDecl = {
   min?: number;
   max?: number;
   step?: number;
+  group?: string;
+  inline?: string;
+  tooltip?: string;
+  /** `display.*` suffix: all, status_line, data_window, none, pane, price_scale, pine_screener. */
+  display?: string;
+  confirm?: boolean;
+  /** Not parsed; needs a resolved engine boolean. */
+  active?: boolean;
 };
-
 
 type Scalar = number | boolean | string;
 
-type InputBinding = PineInputDecl & {
-  binding?: string;
-  sourceToken?: string;
+type InputFunction =
+  | 'input'
+  | 'int'
+  | 'float'
+  | 'bool'
+  | 'string'
+  | 'text_area'
+  | 'timeframe'
+  | 'symbol'
+  | 'session'
+  | 'source'
+  | 'time'
+  | 'price'
+  | 'color'
+  | 'enum';
+
+const INPUT_FUNCTIONS: ReadonlySet<InputFunction> = new Set([
+  'input',
+  'int',
+  'float',
+  'bool',
+  'string',
+  'text_area',
+  'timeframe',
+  'symbol',
+  'session',
+  'source',
+  'time',
+  'price',
+  'color',
+  'enum',
+]);
+
+const DISPLAY_VALUES: ReadonlySet<string> = new Set([
+  'all',
+  'status_line',
+  'data_window',
+  'none',
+  'pane',
+  'price_scale',
+  'pine_screener',
+]);
+
+/** Positional parameter order per function. `input.source` puts `confirm` last. */
+const POSITIONAL: Record<InputFunction, readonly string[]> = {
+  input: ['defval', 'title', 'tooltip', 'inline', 'group', 'display', 'active'],
+  int: ['defval', 'title', 'minval', 'maxval', 'step', 'tooltip', 'inline', 'group', 'confirm', 'display', 'active'],
+  float: ['defval', 'title', 'minval', 'maxval', 'step', 'tooltip', 'inline', 'group', 'confirm', 'display', 'active'],
+  bool: ['defval', 'title', 'tooltip', 'inline', 'group', 'confirm', 'display', 'active'],
+  string: ['defval', 'title', 'options', 'tooltip', 'inline', 'group', 'confirm', 'display', 'active'],
+  text_area: ['defval', 'title', 'tooltip', 'group', 'confirm', 'display', 'active'],
+  timeframe: ['defval', 'title', 'options', 'tooltip', 'inline', 'group', 'confirm', 'display', 'active'],
+  symbol: ['defval', 'title', 'tooltip', 'inline', 'group', 'confirm', 'display', 'active'],
+  session: ['defval', 'title', 'options', 'tooltip', 'inline', 'group', 'confirm', 'display', 'active'],
+  source: ['defval', 'title', 'tooltip', 'inline', 'group', 'display', 'active', 'confirm'],
+  time: ['defval', 'title', 'tooltip', 'inline', 'group', 'confirm', 'display', 'active'],
+  price: ['defval', 'title', 'tooltip', 'inline', 'group', 'confirm', 'display', 'active'],
+  color: ['defval', 'title', 'tooltip', 'inline', 'group', 'confirm', 'display', 'active'],
+  enum: ['defval', 'title', 'options', 'tooltip', 'inline', 'group', 'confirm', 'display', 'active'],
 };
+
+/** `input.int` / `input.float` swap `options` for `minval,maxval,step` positionally. */
+const OPTIONS_POSITIONAL: readonly string[] = [
+  'defval',
+  'title',
+  'options',
+  'tooltip',
+  'inline',
+  'group',
+  'confirm',
+  'display',
+  'active',
+];
 
 function stripNoise(script: string): string {
   return String(script ?? '')
@@ -36,20 +119,6 @@ function stripNoise(script: string): string {
     .replace(/\/\/[^\n]*/g, '')
     .replace(/\/\*[\s\S]*?\*\//g, '');
 }
-
-const PINE_COLORS: Record<string, string> = {
-  aqua: '#6ee7f5',
-  blue: '#8b9cff',
-  green: '#3ddc97',
-  red: '#f07178',
-  orange: '#e8b84a',
-  yellow: '#e8b84a',
-  purple: '#c4b5fd',
-  white: '#e8eaee',
-  black: '#111111',
-  gray: '#9aa3b2',
-  grey: '#9aa3b2',
-};
 
 function unquote(raw: string): string {
   const text = raw.trim();
@@ -131,25 +200,105 @@ function splitArgs(inner: string): string[] {
   if (cur.trim()) args.push(cur.trim());
   return args;
 }
-function parseLiteral(kind: string, raw: string): Scalar {
+
+function parseInputFunction(name: string | undefined): InputFunction | null {
+  if (!name) return 'input';
+  const normalized = name === 'boolean' ? 'bool' : name === 'colour' ? 'color' : name;
+  return INPUT_FUNCTIONS.has(normalized as InputFunction)
+    ? (normalized as InputFunction)
+    : null;
+}
+
+function parseBoolLiteral(raw: string): boolean | undefined {
   const text = raw.trim();
-  if (kind === 'bool' || kind === 'boolean') return text === 'true';
-  if (kind === 'int') {
-    const n = Number(text);
-    return Number.isFinite(n) ? Math.trunc(n) : 0;
-  }
-  if (kind === 'float') {
-    const n = Number(text);
-    return Number.isFinite(n) ? n : 0;
-  }
-  if (kind === 'color' || kind === 'colour') {
-    if (/^#[0-9a-fA-F]{3,8}$/.test(text)) return text;
-    const named = /^color\.([A-Za-z_]\w*)$/.exec(text);
-    if (named?.[1] && PINE_COLORS[named[1].toLowerCase()]) return PINE_COLORS[named[1].toLowerCase()];
-    return unquote(text);
-  }
-  if (kind === 'source') return unquote(text);
+  if (text === 'true') return true;
+  if (text === 'false') return false;
+  return undefined;
+}
+
+function parseNumberLiteral(raw: string): number | undefined {
+  const text = raw.trim();
+  if (!text) return undefined;
+  const n = Number(text);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+/** Hex colors stay literal. Named Pine colors stay unresolved (honest text fallback). */
+function parseColorLiteral(raw: string): string {
+  const text = raw.trim();
+  if (/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(text)) return text;
+  if (/^color\.[A-Za-z_]\w*$/.test(text)) return text;
+  if (/^color\.new\s*\(/.test(text)) return text;
   return unquote(text);
+}
+
+function parseDefval(fn: Exclude<InputFunction, 'input'>, raw: string): Scalar {
+  const text = raw.trim();
+  switch (fn) {
+    case 'int':
+    case 'time': {
+      const n = parseNumberLiteral(text);
+      return n === undefined ? 0 : Math.trunc(n);
+    }
+    case 'float':
+    case 'price': {
+      const n = parseNumberLiteral(text);
+      return n === undefined ? 0 : n;
+    }
+    case 'bool':
+      return text === 'true';
+    case 'color':
+      return parseColorLiteral(text);
+    case 'source':
+      return unquote(text);
+    default:
+      return unquote(text);
+  }
+}
+
+/** `input()` has six overloads; infer the return type from the default literal. */
+function parseGenericDefval(raw: string): { type: string; value: Scalar } {
+  const text = raw.trim();
+  if (!text) return { type: 'string', value: '' };
+  if (isQuoted(text)) return { type: 'string', value: unquote(text) };
+  if (text === 'true' || text === 'false') return { type: 'bool', value: text === 'true' };
+  if (
+    /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(text) ||
+    /^color\./.test(text)
+  ) {
+    return { type: 'color', value: parseColorLiteral(text) };
+  }
+  if (/^[+-]?\d+$/.test(text)) {
+    const n = Number(text);
+    return Number.isFinite(n)
+      ? { type: 'int', value: Math.trunc(n) }
+      : { type: 'string', value: text };
+  }
+  if (/^[+-]?(?:(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+)$/.test(text)) {
+    const n = Number(text);
+    return Number.isFinite(n) ? { type: 'float', value: n } : { type: 'string', value: text };
+  }
+  // A const string would be quoted; an unquoted expression is a series float source.
+  return { type: 'source', value: unquote(text) };
+}
+
+function defaultDefval(fn: InputFunction, options: string[] | undefined): Scalar {
+  if (options && options.length > 0) {
+    const first = options[0]!;
+    if (fn === 'int') {
+      const n = Number(first);
+      return Number.isFinite(n) ? Math.trunc(n) : first;
+    }
+    if (fn === 'float') {
+      const n = Number(first);
+      return Number.isFinite(n) ? n : first;
+    }
+    return first;
+  }
+  if (fn === 'int' || fn === 'float' || fn === 'time' || fn === 'price') return 0;
+  if (fn === 'bool') return false;
+  if (fn === 'source') return 'close';
+  return '';
 }
 
 function parseNumberBound(raw: string): number | undefined {
@@ -169,89 +318,168 @@ function parseOptionsList(raw: string): string[] | undefined {
   return out.length > 0 ? out : undefined;
 }
 
-function parseInputCall(text: string): { input: InputBinding; end: number } | null {
-  const head = /^input\.(int|float|bool|boolean|string|source|enum|color|colour)\s*\(/.exec(text);
+function parseDisplay(raw: string): string | undefined {
+  const text = raw.trim();
+  const constant = /^display\.([A-Za-z_]\w*)$/.exec(text);
+  const candidate = constant?.[1] ?? unquote(text);
+  return DISPLAY_VALUES.has(candidate) ? candidate : undefined;
+}
+
+function positionalNames(fn: InputFunction, positionals: readonly string[]): readonly string[] {
+  if (
+    (fn === 'int' || fn === 'float') &&
+    (positionals[2] ?? '').trim().startsWith('[')
+  ) {
+    return OPTIONS_POSITIONAL;
+  }
+  return POSITIONAL[fn];
+}
+
+function declarationId(index: number, varName: string): string {
+  return varName ? `input-${index}-${varName}` : `input-${index}`;
+}
+
+function parseInputCall(
+  text: string,
+  varName: string,
+): { input: PineInputDecl; end: number } | null {
+  const head = /^input(?:\.([A-Za-z_]\w*))?\s*\(/.exec(text);
   if (!head) return null;
+  const fn = parseInputFunction(head[1]);
+  if (!fn) return null;
   const open = head[0].length - 1;
   const close = matchingParen(text, open);
   if (close < 0) return null;
-  const kind = head[1] === 'boolean' ? 'bool' : head[1] === 'colour' ? 'color' : head[1];
-  const args = splitArgs(text.slice(open + 1, close));
+  const rawArgs = splitArgs(text.slice(open + 1, close));
+  const entries = rawArgs.map((arg) => {
+    const named = /^([A-Za-z_]\w*)\s*=\s*(.+)$/.exec(arg);
+    return named ? { key: named[1]!, raw: named[2]!.trim() } : { key: null, raw: arg };
+  });
+  const positionals = entries.filter((entry) => entry.key === null).map((entry) => entry.raw);
+  const names = positionalNames(fn, positionals);
+
+  let defvalRaw: string | undefined;
   let title: string | undefined;
-  let defval: Scalar | undefined;
-  let sourceToken: string | undefined;
+  let titleProvided = false;
   let options: string[] | undefined;
   let min: number | undefined;
   let max: number | undefined;
   let step: number | undefined;
-  for (const arg of args) {
-    const named = /^([A-Za-z_]\w*)\s*=\s*(.+)$/.exec(arg);
-    if (named) {
-      const key = named[1];
-      const val = named[2].trim();
-      if (key === 'title') title = unquote(val);
-      else if (key === 'defval' || key === 'value') defval = parseLiteral(kind, val);
-      else if (key === 'options') options = parseOptionsList(val);
-      else if (key === 'minval' || key === 'min') min = parseNumberBound(val);
-      else if (key === 'maxval' || key === 'max') max = parseNumberBound(val);
-      else if (key === 'step') step = parseNumberBound(val);
+  let group: string | undefined;
+  let inline: string | undefined;
+  let tooltip: string | undefined;
+  let display: string | undefined;
+  let confirm: boolean | undefined;
+
+  const assign = (name: string, raw: string): void => {
+    switch (name) {
+      case 'defval':
+      case 'value':
+        defvalRaw = raw;
+        break;
+      case 'title':
+        title = unquote(raw);
+        titleProvided = true;
+        break;
+      case 'options':
+        options = parseOptionsList(raw);
+        break;
+      case 'minval':
+      case 'min':
+        min = parseNumberBound(raw);
+        break;
+      case 'maxval':
+      case 'max':
+        max = parseNumberBound(raw);
+        break;
+      case 'step':
+        step = parseNumberBound(raw);
+        break;
+      case 'group':
+        group = unquote(raw);
+        break;
+      case 'inline':
+        // input.text_area has no inline parameter.
+        if (fn !== 'text_area') inline = unquote(raw);
+        break;
+      case 'tooltip':
+        tooltip = unquote(raw);
+        break;
+      case 'display':
+        display = parseDisplay(raw);
+        break;
+      case 'confirm':
+        // input() has no confirm parameter.
+        if (fn !== 'input') confirm = parseBoolLiteral(raw);
+        break;
+      case 'active':
+        // Not carried: active needs a resolved engine boolean.
+        break;
+    }
+  };
+
+  let positionalIndex = 0;
+  for (const entry of entries) {
+    if (entry.key) {
+      assign(entry.key, entry.raw);
       continue;
     }
-    if (kind === 'source' && !sourceToken && /^[A-Za-z_]\w*$/.test(arg)) {
-      sourceToken = arg;
-      continue;
-    }
-    // Pine positional order is defval, then title. A quoted defval must not be taken as the title.
-    if (defval === undefined && kind !== 'source') {
-      defval = parseLiteral(kind, arg);
-      continue;
-    }
-    if (!title && isQuoted(arg)) title = unquote(arg);
+    const name = names[positionalIndex];
+    positionalIndex += 1;
+    if (name) assign(name, entry.raw);
   }
-  if (kind === 'source' && !sourceToken) sourceToken = 'close';
-  if (defval === undefined) {
-    if (kind === 'int' || kind === 'float') defval = 0;
-    else if (kind === 'bool') defval = false;
-    else if (kind === 'source') defval = sourceToken ?? 'close';
-    else if (options && options.length > 0) defval = options[0];
-    else defval = '';
-  }
-  const input: InputBinding = {
-    title: title?.trim() || 'input',
-    type: kind,
-    value: kind === 'source' ? (sourceToken ?? 'close') : defval,
-    defval: kind === 'source' ? (sourceToken ?? 'close') : defval,
-    sourceToken,
+
+  const resolved =
+    fn === 'input'
+      ? parseGenericDefval(defvalRaw ?? '')
+      : { type: fn, value: parseDefval(fn, defvalRaw ?? '') };
+  const value = defvalRaw === undefined ? defaultDefval(fn, options) : resolved.value;
+  if (!titleProvided) title = varName;
+
+  const input: PineInputDecl = {
+    id: '',
+    varName,
+    title: title ?? '',
+    titleProvided,
+    type: resolved.type,
+    value,
+    defval: value,
   };
   if (options && options.length > 0) input.options = options;
   if (min !== undefined) input.min = min;
   if (max !== undefined) input.max = max;
   if (step !== undefined && step > 0) input.step = step;
+  if (group !== undefined) input.group = group;
+  if (inline !== undefined) input.inline = inline;
+  if (tooltip !== undefined) input.tooltip = tooltip;
+  if (display !== undefined) input.display = display;
+  if (confirm !== undefined) input.confirm = confirm;
   return { input, end: close + 1 };
 }
 
-type CollectedInputs = InputBinding[];
-
 /** Collect `input.*` declarations, in source order. Never throws. */
-function collectInputs(body: string): CollectedInputs {
-  const inputs: InputBinding[] = [];
+function collectInputs(body: string): PineInputDecl[] {
+  const inputs: PineInputDecl[] = [];
   const lines = body.split('\n').map((line) => line.trim()).filter(Boolean);
   for (const line of lines) {
     const assign = /^([A-Za-z_]\w*)\s*(?::=|=)\s*(.+)$/.exec(line);
     if (assign?.[2]) {
-      const inline = parseInputCall(assign[2].trim());
+      const inline = parseInputCall(assign[2].trim(), assign[1]!);
       if (inline && inline.end === assign[2].trim().length) {
         inputs.push(inline.input);
         continue;
       }
     }
-    const bare = parseInputCall(line);
+    const bare = parseInputCall(line, '');
     if (bare && bare.end === line.length) inputs.push(bare.input);
   }
+  inputs.forEach((input, index) => {
+    input.id = declarationId(index, input.varName);
+  });
   return inputs;
 }
 
-function coerceOverride(decl: InputBinding, value: unknown): Scalar | undefined {
+function coerceOverride(decl: PineInputDecl, value: unknown): Scalar | undefined {
   if (decl.options && decl.options.length > 0) {
     const text =
       typeof value === 'string'
@@ -260,11 +488,11 @@ function coerceOverride(decl: InputBinding, value: unknown): Scalar | undefined 
           ? String(value)
           : undefined;
     if (text === undefined || !decl.options.includes(text)) return undefined;
-    if (decl.type === 'int') {
+    if (decl.type === 'int' || decl.type === 'time') {
       const n = Number(text);
       return Number.isFinite(n) ? Math.trunc(n) : undefined;
     }
-    if (decl.type === 'float') {
+    if (decl.type === 'float' || decl.type === 'price') {
       const n = Number(text);
       return Number.isFinite(n) ? n : undefined;
     }
@@ -275,13 +503,19 @@ function coerceOverride(decl: InputBinding, value: unknown): Scalar | undefined 
     if (value === 'true' || value === 'false') return value === 'true';
     return undefined;
   }
-  if (decl.type === 'int' || decl.type === 'float') {
+  if (decl.type === 'int' || decl.type === 'time') {
     if (typeof value === 'number' && Number.isFinite(value)) {
-      return decl.type === 'int' ? Math.trunc(value) : value;
+      return Math.trunc(value);
     }
     if (typeof value === 'string' && value.trim() && Number.isFinite(Number(value))) {
-      const n = Number(value);
-      return decl.type === 'int' ? Math.trunc(n) : n;
+      return Math.trunc(Number(value));
+    }
+    return undefined;
+  }
+  if (decl.type === 'float' || decl.type === 'price') {
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value === 'string' && value.trim() && Number.isFinite(Number(value))) {
+      return Number(value);
     }
     return undefined;
   }
@@ -290,7 +524,7 @@ function coerceOverride(decl: InputBinding, value: unknown): Scalar | undefined 
   return undefined;
 }
 
-function applyOverrides(decls: InputBinding[], overrides?: Record<string, unknown>): void {
+function applyOverrides(decls: PineInputDecl[], overrides?: Record<string, unknown>): void {
   if (!overrides) return;
   for (const decl of decls) {
     if (!(decl.title in overrides)) continue;
@@ -300,10 +534,13 @@ function applyOverrides(decls: InputBinding[], overrides?: Record<string, unknow
   }
 }
 
-function toPublicInputs(inputs: InputBinding[]): PineInputDecl[] {
+function toPublicInputs(inputs: PineInputDecl[]): PineInputDecl[] {
   return inputs.map((input) => {
     const pub: PineInputDecl = {
+      id: input.id,
+      varName: input.varName,
       title: input.title,
+      titleProvided: input.titleProvided,
       type: input.type,
       value: input.value,
       defval: input.defval,
@@ -312,12 +549,21 @@ function toPublicInputs(inputs: InputBinding[]): PineInputDecl[] {
     if (typeof input.min === 'number') pub.min = input.min;
     if (typeof input.max === 'number') pub.max = input.max;
     if (typeof input.step === 'number') pub.step = input.step;
+    if (input.group !== undefined) pub.group = input.group;
+    if (input.inline !== undefined) pub.inline = input.inline;
+    if (input.tooltip !== undefined) pub.tooltip = input.tooltip;
+    if (input.display !== undefined) pub.display = input.display;
+    if (input.confirm !== undefined) pub.confirm = input.confirm;
+    if (input.active !== undefined) pub.active = input.active;
     return pub;
   });
 }
 
 /** Input declarations for the chart form. Empty when the script has none. */
-export function declarePineInputs(script: string, overrides?: Record<string, unknown>): PineInputDecl[] {
+export function declarePineInputs(
+  script: string,
+  overrides?: Record<string, unknown>,
+): PineInputDecl[] {
   try {
     const decls = collectInputs(stripNoise(script));
     applyOverrides(decls, overrides);

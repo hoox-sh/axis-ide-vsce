@@ -23,12 +23,17 @@ import {
   CHART_SCHEMA,
   CHART_VIEW_TYPE,
   defaultChartDocument,
-  mergeScriptInputs,
+  isIdKeyedInputKey,
+  migrateStoredInputs,
   normalizeChartDocument,
   parseChartDocument,
+  readStoredInputs,
   scriptInputsFromDoc,
   serializeChartDocument,
+  translateStoredInputs,
+  writeScriptInputs,
 } from './chart-document';
+import { declarePineInputs } from '../run/pine-inputs';
 
 describe('chart document helpers', () => {
   test('viewType and schema constants', () => {
@@ -205,25 +210,108 @@ describe('chart document helpers', () => {
     expect(scriptInputsFromDoc(hostile)).toBeUndefined();
   });
 
-  test('mergeScriptInputs writes title→value onto first script', () => {
-    const created = mergeScriptInputs(defaultChartDocument(), { Length: 14 });
-    expect(created.scripts[0]).toMatchObject({ id: 'script', inputs: { Length: 14 } });
-    const merged = mergeScriptInputs(
-      { ...defaultChartDocument(), scripts: [{ id: 's', uri: './s.pyne', inputs: { Length: 9 } }] },
-      { Length: 21, On: true },
+  test('writeScriptInputs replaces the stored map verbatim on the first script', () => {
+    const created = writeScriptInputs(defaultChartDocument(), { 'input-0-length': 14 });
+    expect(created.scripts[0]).toMatchObject({ id: 'script', inputs: { 'input-0-length': 14 } });
+    // Replacement (not merge): stale keys from the stored map are gone.
+    const merged = writeScriptInputs(
+      {
+        ...defaultChartDocument(),
+        scripts: [{ id: 's', uri: './s.pyne', inputs: { 'input-0-length': 9, Legacy: 'gone' } }],
+      },
+      { 'input-0-length': 21, 'input-1-source': 'open' },
     );
     expect(merged.scripts[0]).toEqual({
       id: 's',
       uri: './s.pyne',
-      inputs: { Length: 21, On: true },
+      inputs: { 'input-0-length': 21, 'input-1-source': 'open' },
     });
-    const noMap = mergeScriptInputs(
+    const tidied = writeScriptInputs(
       { ...defaultChartDocument(), scripts: [{ id: 's', uri: './s.pyne', inputs: 3 }] },
-      { Fast: 5 },
+      { 'input-0-fast': 5 },
     );
-    expect(noMap.scripts[0]).toMatchObject({ id: 's', inputs: { Fast: 5 } });
+    expect(tidied.scripts[0]).toMatchObject({ id: 's', inputs: { 'input-0-fast': 5 } });
     const json = serializeChartDocument(created);
-    expect(json).toContain('"Length": 14');
+    expect(json).toContain('"input-0-length": 14');
+  });
+
+  test('id-keyed write round-trips through readStoredInputs with declarations', () => {
+    const decls = declarePineInputs(
+      ['length = input.int(14, "Length")', 'src = input.source(close, "Source")'].join('\n'),
+    );
+    expect(decls.map((d) => d.id)).toEqual(['input-0-length', 'input-1-src']);
+    const written = writeScriptInputs(defaultChartDocument(), {
+      'input-0-length': 21,
+      'input-1-src': 'open',
+    });
+    expect(readStoredInputs(written, decls)).toEqual({ Length: 21, Source: 'open' });
+    // Same map without declarations passes through untouched.
+    expect(readStoredInputs(written)).toEqual({ 'input-0-length': 21, 'input-1-src': 'open' });
+  });
+
+  test('legacy title-keyed storage reads through unchanged without declarations', () => {
+    const doc = {
+      ...defaultChartDocument(),
+      scripts: [{ id: 's', uri: './s.pyne', inputs: { Length: 21, On: true } }],
+    };
+    expect(readStoredInputs(doc)).toEqual({ Length: 21, On: true });
+    expect(scriptInputsFromDoc(doc)).toEqual({ Length: 21, On: true });
+  });
+
+  test('legacy title-keyed storage is adopted when declarations are known', () => {
+    const decls = declarePineInputs('length = input.int(14, "Length")');
+    const doc = {
+      ...defaultChartDocument(),
+      scripts: [{ id: 's', uri: './s.pyne', inputs: { Length: 21 } }],
+    };
+    const migrated = migrateStoredInputs(doc.scripts[0]?.inputs as Record<string, unknown>, decls);
+    expect(migrated).toEqual({ 'input-0-length': 21 });
+    expect(readStoredInputs(doc, decls)).toEqual({ Length: 21 });
+  });
+
+  test('declaration without varName falls back to input-<index>', () => {
+    const decls = declarePineInputs('input.int(7, "Bare")');
+    expect(decls[0]?.id).toBe('input-0');
+    const doc = {
+      ...defaultChartDocument(),
+      scripts: [{ id: 's', uri: './s.pyne', inputs: { 'input-0': 7 } }],
+    };
+    expect(readStoredInputs(doc, decls)).toEqual({ Bare: 7 });
+  });
+
+  test('duplicate titles: first declaration wins, later one warns', () => {
+    const decls = declarePineInputs(
+      ['first = input.int(1, "Same")', 'second = input.int(2, "Same")'].join('\n'),
+    );
+    const warnings: string[] = [];
+    const out = translateStoredInputs(
+      { 'input-0-first': 10, 'input-1-second': 20 },
+      decls,
+      (message) => warnings.push(message),
+    );
+    expect(out).toEqual({ Same: 10 });
+    expect(warnings.some((w) => w.includes('"Same"'))).toBe(true);
+  });
+
+  test('stale id-like keys are dropped with a warning; unknown plain keys pass through', () => {
+    const decls = declarePineInputs('length = input.int(1, "Length")');
+    const warnings: string[] = [];
+    const out = translateStoredInputs(
+      { 'input-9-gone': 5, 'legacy Custom': 'keep' },
+      decls,
+      (message) => warnings.push(message),
+    );
+    expect(out).toEqual({ 'legacy Custom': 'keep' });
+    expect(warnings.some((w) => w.includes('input-9-gone'))).toBe(true);
+  });
+
+  test('isIdKeyedInputKey matches the declaration id format only', () => {
+    expect(isIdKeyedInputKey('input-0')).toBe(true);
+    expect(isIdKeyedInputKey('input-12-fooBar')).toBe(true);
+    expect(isIdKeyedInputKey('input-')).toBe(false);
+    expect(isIdKeyedInputKey('input-1-Foo Bar')).toBe(false);
+    expect(isIdKeyedInputKey('input-1-foo1')).toBe(true);
+    expect(isIdKeyedInputKey('Length')).toBe(false);
   });
 
   test('parseChartDocument catches hostile object getters', () => {

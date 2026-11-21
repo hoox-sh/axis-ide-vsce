@@ -46,7 +46,7 @@ export type ChartMessageHandle =
   | { kind: 'setTool'; tool: string }
   | { kind: 'commit'; drawing: CommittedTrendlineDrawing }
   | { kind: 'requestReload' }
-  | { kind: 'applyInputs'; inputs: Record<string, unknown> }
+  | { kind: 'applyInputs'; inputs: Array<{ id: string; value: unknown }> }
   | { kind: 'viewport'; from: number; to: number }
   | { kind: 'barBreakpoint'; barIndex: number }
   | { kind: 'selectTrade'; barIndex: number };
@@ -147,7 +147,9 @@ export function handleChartWebviewMessage(
       return { kind: 'requestReload' };
     }
     if (decoded.envelope.type === VIEW_TO_HOST.ChartApplyInputs) {
-      const payload = decoded.envelope.payload as { inputs: Record<string, unknown> };
+      const payload = decoded.envelope.payload as {
+        inputs: Array<{ id: string; value: unknown }>;
+      };
       return { kind: 'applyInputs', inputs: payload.inputs };
     }
     if (decoded.envelope.type === VIEW_TO_HOST.ChartViewport) {

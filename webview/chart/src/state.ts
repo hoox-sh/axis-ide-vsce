@@ -161,7 +161,13 @@ export interface StrategyView {
 }
 
 export interface ChartInputDef {
+  /** Stable declaration id: index plus variable name when one exists. */
+  id: string;
+  /** Assignment target; empty for a bare `input.*()` call. */
+  varName: string;
   title: string;
+  /** True when `title` was supplied, including an explicit `""`. */
+  titleProvided: boolean;
   type: string;
   value: unknown;
   defval?: unknown;
@@ -170,6 +176,14 @@ export interface ChartInputDef {
   min?: number;
   max?: number;
   step?: number;
+  group?: string;
+  inline?: string;
+  tooltip?: string;
+  /** `display.*` suffix: all, status_line, data_window, none, pane, price_scale, pine_screener. */
+  display?: string;
+  confirm?: boolean;
+  /** Not parsed; needs a resolved engine boolean. */
+  active?: boolean;
 }
 
 export type InputWidget =
@@ -207,7 +221,7 @@ function withCurrent(options: readonly string[], value: unknown): string[] {
   return [...options, text];
 }
 
-/** `#rgb` / `#rrggbb` for `<input type="color">`. Anything else is not a color widget. */
+/** `#rgb` / `#rrggbb` / `#rrggbbaa` for the color control. Anything else is not a color widget. */
 export function inputColorValue(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const text = value.trim();
@@ -218,11 +232,15 @@ export function inputColorValue(value: unknown): string | undefined {
   }
   const full = /^#([0-9a-fA-F]{6})$/.exec(text);
   if (full?.[1]) return `#${full[1].toLowerCase()}`;
+  const alpha = /^#([0-9a-fA-F]{8})$/.exec(text);
+  if (alpha?.[1]) return `#${alpha[1].toLowerCase()}`;
   return undefined;
 }
 
 /** Which control the input pane should paint for one declaration. */
-export function inputWidget(def: ChartInputDef): InputWidget {
+export function inputWidget(
+  def: Pick<ChartInputDef, 'type' | 'value' | 'options' | 'min' | 'max' | 'step'>,
+): InputWidget {
   const type = def.type.toLowerCase();
   const options = def.options ?? [];
   if (type === 'bool' || type === 'boolean') return { kind: 'check' };
@@ -250,6 +268,245 @@ export function inputWidget(def: ChartInputDef): InputWidget {
     };
   }
   return { kind: 'text' };
+}
+
+/* ------------------------------------------------------------------------
+ * Inputs modal: grouping, inline rows, color helpers, validation (P0-B).
+ * Pure functions — no DOM. Used by the webview renderer and unit tests.
+ * ---------------------------------------------------------------------- */
+
+export interface InputSection {
+  /** Group heading text; `''` for the ungrouped leading section. */
+  group: string;
+  defs: ChartInputDef[];
+}
+
+/**
+ * Group declarations into render sections.
+ *
+ * One section per distinct non-empty `group` string (case-sensitive), in order
+ * of first appearance; inputs inside a section keep declaration order.
+ * Ungrouped inputs (missing/empty/whitespace-only `group`) form a leading
+ * unheaded section, also in declaration order. When no definition carries a
+ * group, the result is a single section with `group: ''` — callers may render
+ * it as flat rows (current visual).
+ */
+export function groupInputs(defs: readonly ChartInputDef[]): InputSection[] {
+  const ungrouped: ChartInputDef[] = [];
+  const byGroup = new Map<string, ChartInputDef[]>();
+  for (const def of defs) {
+    const raw = typeof def.group === 'string' ? def.group : '';
+    const key = raw.trim() === '' ? '' : raw;
+    if (key === '') {
+      ungrouped.push(def);
+      continue;
+    }
+    const bucket = byGroup.get(key);
+    if (bucket) bucket.push(def);
+    else byGroup.set(key, [def]);
+  }
+  const sections: InputSection[] = [];
+  if (ungrouped.length > 0) sections.push({ group: '', defs: ungrouped });
+  for (const [group, groupDefs] of byGroup) sections.push({ group, defs: groupDefs });
+  return sections;
+}
+
+/**
+ * Indices of declarations whose non-empty `title` collides with another
+ * declaration's. The engine-facing title→value map keeps the first
+ * declaration for a duplicated title, so every declaration in a colliding set
+ * is flagged so the UI can mark the rows. Empty titles are excluded — they
+ * are not engine-addressable and never collide.
+ */
+export function duplicateTitleIndices(defs: readonly ChartInputDef[]): Set<number> {
+  const byTitle = new Map<string, number[]>();
+  defs.forEach((def, index) => {
+    const title = typeof def.title === 'string' ? def.title : '';
+    if (title === '') return;
+    const bucket = byTitle.get(title);
+    if (bucket) bucket.push(index);
+    else byTitle.set(title, [index]);
+  });
+  const out = new Set<number>();
+  for (const indices of byTitle.values()) {
+    if (indices.length < 2) continue;
+    for (const index of indices) out.add(index);
+  }
+  return out;
+}
+
+/**
+ * Split one section's definitions into display rows. A non-empty `inline`
+ * string merges declarations onto one row (case-sensitive). The row's
+ * position is fixed by the first declaration carrying the key; declarations
+ * keep declaration order inside the row. `inline` of `''`/undefined never
+ * groups. A row of one renders as a normal row.
+ */
+export function inlineRows(defs: readonly ChartInputDef[]): ChartInputDef[][] {
+  const rows: ChartInputDef[][] = [];
+  const rowByInline = new Map<string, number>();
+  for (const def of defs) {
+    const key = typeof def.inline === 'string' && def.inline !== '' ? def.inline : undefined;
+    if (key === undefined) {
+      rows.push([def]);
+      continue;
+    }
+    const existing = rowByInline.get(key);
+    if (existing !== undefined) {
+      rows[existing]?.push(def);
+    } else {
+      rowByInline.set(key, rows.length);
+      rows.push([def]);
+    }
+  }
+  return rows;
+}
+
+/** Split a 3/6/8-digit hex color into its 6-digit body and alpha byte (default `ff`). */
+export function splitHexColor(value: string): { hex: string; alpha: string } | null {
+  const normalized = inputColorValue(value);
+  if (!normalized) return null;
+  if (normalized.length === 7) return { hex: normalized, alpha: 'ff' };
+  return { hex: normalized.slice(0, 7), alpha: normalized.slice(7) };
+}
+
+/** Pine-style transparency (0 = opaque, 100 = fully transparent) for an alpha byte. */
+export function alphaHexToTransparency(alpha: string): number {
+  const byte = Number.parseInt(alpha, 16);
+  if (!Number.isFinite(byte)) return 0;
+  return Math.round(((255 - byte) / 255) * 100);
+}
+
+/** Alpha hex byte for a 0–100 transparency percentage (clamped; NaN → opaque). */
+export function transparencyToAlphaHex(transparency: number): string {
+  const t = Number.isFinite(transparency) ? Math.min(100, Math.max(0, transparency)) : 0;
+  return Math.round(((100 - t) * 255) / 100)
+    .toString(16)
+    .padStart(2, '0');
+}
+
+/** Compose the stored `#rrggbbaa` value from a 6-digit hex and a transparency percentage. */
+export function composeColorValue(hex: string, transparency: number): string | null {
+  const base = inputColorValue(hex);
+  if (!base) return null;
+  return `${base.slice(0, 7)}${transparencyToAlphaHex(transparency)}`;
+}
+
+export type InputValidationCode =
+  | 'invalid-declaration'
+  | 'number'
+  | 'integer'
+  | 'min'
+  | 'max'
+  | 'step'
+  | 'options'
+  | 'session'
+  | 'length'
+  | 'time';
+
+export interface InputValidationError {
+  code: InputValidationCode;
+  message: string;
+}
+
+const MAX_STRING_LENGTH = 40_960;
+const SESSION_RE = /^([01]\d|2[0-3])[0-5]\d-([01]\d|2[0-3])[0-5]\d$/;
+
+/** True when the declaration itself is broken: a `defval` outside its own `options`. */
+export function isInvalidDeclaration(def: Pick<ChartInputDef, 'options' | 'defval'>): boolean {
+  const options = Array.isArray(def.options) && def.options.length > 0 ? def.options : undefined;
+  return options !== undefined && def.defval !== undefined && !optionMatches(options, def.defval);
+}
+
+function optionMatches(options: readonly string[], value: unknown): boolean {
+  const text = value === null || value === undefined ? '' : String(value);
+  return options.some((option) => String(option) === text);
+}
+
+function toFiniteNumber(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+function rangeChecked(
+  def: Pick<ChartInputDef, 'min' | 'max' | 'step'>,
+  n: number,
+  err: (code: InputValidationCode, message: string) => InputValidationError,
+): InputValidationError | null {
+  if (def.min !== undefined && n < def.min) return err('min', `Minimum is ${def.min}.`);
+  if (def.max !== undefined && n > def.max) return err('max', `Maximum is ${def.max}.`);
+  if (def.step !== undefined && def.step > 0) {
+    const base = def.min ?? 0;
+    const ratio = (n - base) / def.step;
+    if (Math.abs(ratio - Math.round(ratio)) > 1e-9) return err('step', `Use steps of ${def.step}.`);
+  }
+  return null;
+}
+
+/**
+ * Validate one draft value against its declaration. Returns an error code and
+ * the exact user-facing message, or null when valid. Never coerces or clamps.
+ *
+ * Rules (spec §6.6): a declaration whose `defval` is not among its `options`
+ * is invalid regardless of the draft (read-only row). `options` are a closed
+ * list and take precedence over min/max/step (Pine forbids combining them).
+ */
+export function validateInput(def: ChartInputDef, value: unknown): InputValidationError | null {
+  const err = (code: InputValidationCode, message: string): InputValidationError => ({
+    code,
+    message,
+  });
+  const type = def.type.toLowerCase();
+  const options = Array.isArray(def.options) && def.options.length > 0 ? def.options : undefined;
+  if (isInvalidDeclaration(def)) {
+    return err('invalid-declaration', "This input's default is not valid for its options.");
+  }
+  if (options && type !== 'bool' && type !== 'boolean') {
+    return optionMatches(options, value)
+      ? null
+      : err('options', 'Choose one of the listed values.');
+  }
+  switch (type) {
+    case 'int':
+    case 'integer': {
+      const n = toFiniteNumber(value);
+      if (n === null) return err('number', 'Enter a number.');
+      if (!Number.isInteger(n)) return err('integer', 'Use a whole number.');
+      return rangeChecked(def, n, err);
+    }
+    case 'float':
+    case 'double':
+    case 'number':
+    case 'price': {
+      const n = toFiniteNumber(value);
+      if (n === null) return err('number', 'Enter a number.');
+      return rangeChecked(def, n, err);
+    }
+    case 'string':
+    case 'text_area': {
+      const text = typeof value === 'string' ? value : value == null ? '' : String(value);
+      if (text.length > MAX_STRING_LENGTH) return err('length', 'Limit is 40,960 characters.');
+      return null;
+    }
+    case 'session': {
+      const text = typeof value === 'string' ? value.trim() : '';
+      return SESSION_RE.test(text)
+        ? null
+        : err('session', 'Use hhmm-hhmm, for example 0600-1700.');
+    }
+    case 'time': {
+      if (toFiniteNumber(value) === null) return err('time', 'Enter a valid date and time.');
+      return null;
+    }
+    default:
+      return null;
+  }
 }
 
 export interface ChartViewState {
@@ -701,16 +958,41 @@ export function normalizeEngineDrawings(raw: unknown): EngineDrawing[] {
   }
 }
 
+function inputDisplay(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const text = raw.trim();
+  if (!text) return undefined;
+  return text.startsWith('display.') ? text.slice('display.'.length) : text;
+}
+
+function inputId(index: number, varName: string): string {
+  return varName ? `input-${index}-${varName}` : `input-${index}`;
+}
+
 export function normalizeInputs(raw: unknown): ChartInputDef[] {
   try {
     const out: ChartInputDef[] = [];
     if (Array.isArray(raw)) {
-      for (const entry of raw) {
-        if (!isPlainObject(entry)) continue;
-        const title = String(entry.title ?? entry.id ?? '').trim();
-        if (!title) continue;
+      raw.forEach((entry, index) => {
+        if (!isPlainObject(entry)) return;
+        const varName = String(entry.varName ?? entry.var_name ?? '').trim();
+        const hasTitle = typeof entry.title === 'string';
+        const title =
+          typeof entry.title === 'string'
+            ? entry.title
+            : varName || String(entry.id ?? '');
+        const titleProvided =
+          typeof entry.titleProvided === 'boolean'
+            ? entry.titleProvided
+            : typeof entry.title_provided === 'boolean'
+              ? entry.title_provided
+              : hasTitle;
+        const rawId = typeof entry.id === 'string' ? entry.id.trim() : '';
         const def: ChartInputDef = {
+          id: rawId || inputId(index, varName),
+          varName,
           title,
+          titleProvided,
           type: String(entry.type ?? 'any'),
           value: entry.value ?? entry.defval ?? entry.default,
           defval: entry.defval ?? entry.default,
@@ -723,14 +1005,36 @@ export function normalizeInputs(raw: unknown): ChartInputDef[] {
         if (min !== undefined) def.min = min;
         if (max !== undefined) def.max = max;
         if (step !== undefined && step > 0) def.step = step;
+        if (typeof entry.group === 'string') def.group = entry.group;
+        if (typeof entry.inline === 'string') def.inline = entry.inline;
+        if (typeof entry.tooltip === 'string') def.tooltip = entry.tooltip;
+        const display = inputDisplay(entry.display);
+        if (display) def.display = display;
+        if (typeof entry.confirm === 'boolean') def.confirm = entry.confirm;
+        if (typeof entry.active === 'boolean') def.active = entry.active;
         out.push(def);
-      }
+      });
       return out;
     }
     if (isPlainObject(raw)) {
+      let index = 0;
       for (const [title, value] of Object.entries(raw)) {
-        if (!title.trim()) continue;
-        out.push({ title, type: typeof value, value });
+        const type =
+          value === null || value === undefined
+            ? 'any'
+            : typeof value === 'number' && Number.isInteger(value)
+              ? 'int'
+              : typeof value;
+        out.push({
+          id: inputId(index, ''),
+          varName: '',
+          title,
+          titleProvided: true,
+          type,
+          value,
+          defval: value,
+        });
+        index += 1;
       }
     }
     return out;

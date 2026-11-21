@@ -46,6 +46,45 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
+/** Apply-inputs bounds: mirrors the engine's tolerable payload size. */
+const APPLY_INPUTS_MAX_ENTRIES = 200;
+const APPLY_INPUT_ID_MAX = 200;
+const APPLY_INPUT_KEY_MAX = 200;
+const APPLY_INPUT_STRING_MAX = 40960;
+const APPLY_INPUT_MAX_DEPTH = 8;
+const APPLY_INPUT_MAX_NODES = 1000;
+
+/**
+ * JSON-safe check for a submitted `value`: null/boolean/finite number/string,
+ * or arrays/plain objects of those — bounded in entry count, depth, total
+ * nodes, and string length. Anything else (undefined, functions, NaN,
+ * class instances) is rejected.
+ */
+function isJsonSafeValue(value: unknown, depth: number, budget: { nodes: number }): boolean {
+  if (budget.nodes <= 0) return false;
+  budget.nodes -= 1;
+  if (value === null) return true;
+  const t = typeof value;
+  if (t === 'boolean') return true;
+  if (t === 'number') return Number.isFinite(value as number);
+  if (t === 'string') return (value as string).length <= APPLY_INPUT_STRING_MAX;
+  if (depth >= APPLY_INPUT_MAX_DEPTH) return false;
+  if (Array.isArray(value)) {
+    if (value.length > APPLY_INPUTS_MAX_ENTRIES) return false;
+    return value.every((item) => isJsonSafeValue(item, depth + 1, budget));
+  }
+  if (isPlainObject(value)) {
+    const keys = Object.keys(value);
+    if (keys.length > APPLY_INPUTS_MAX_ENTRIES) return false;
+    for (const key of keys) {
+      if (key.length > APPLY_INPUT_KEY_MAX) return false;
+      if (!isJsonSafeValue(value[key], depth + 1, budget)) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
 const CHART_PLUGIN_KEYS = ['source', 'stream', 'engine', 'storage'] as const;
 
 /**
@@ -345,15 +384,63 @@ function validatePayload(
           error: err(PROTOCOL_ERROR_CODES.BAD_PAYLOAD, 'chart.applyInputs payload must be an object'),
         };
       }
-      if (!isPlainObject(payload.inputs)) {
+      if (!Array.isArray(payload.inputs)) {
         return {
           error: err(
             PROTOCOL_ERROR_CODES.BAD_PAYLOAD,
-            'chart.applyInputs.inputs must be an object',
+            'chart.applyInputs.inputs must be an array of { id, value } entries',
           ),
         };
       }
-      return { error: null, payload };
+      if (payload.inputs.length > APPLY_INPUTS_MAX_ENTRIES) {
+        return {
+          error: err(
+            PROTOCOL_ERROR_CODES.BAD_PAYLOAD,
+            `chart.applyInputs.inputs must contain at most ${APPLY_INPUTS_MAX_ENTRIES} entries`,
+          ),
+        };
+      }
+      const cleaned: Array<{ id: string; value: unknown }> = [];
+      for (const entry of payload.inputs) {
+        if (!isPlainObject(entry)) {
+          return {
+            error: err(
+              PROTOCOL_ERROR_CODES.BAD_PAYLOAD,
+              'chart.applyInputs.inputs entries must be plain objects',
+            ),
+          };
+        }
+        if (
+          typeof entry.id !== 'string' ||
+          entry.id.trim().length === 0 ||
+          entry.id.length > APPLY_INPUT_ID_MAX
+        ) {
+          return {
+            error: err(
+              PROTOCOL_ERROR_CODES.BAD_PAYLOAD,
+              `chart.applyInputs.inputs id must be a non-empty string of at most ${APPLY_INPUT_ID_MAX} characters`,
+            ),
+          };
+        }
+        if (!Object.prototype.hasOwnProperty.call(entry, 'value')) {
+          return {
+            error: err(
+              PROTOCOL_ERROR_CODES.BAD_PAYLOAD,
+              'chart.applyInputs.inputs entries must carry a value',
+            ),
+          };
+        }
+        if (!isJsonSafeValue(entry.value, 0, { nodes: APPLY_INPUT_MAX_NODES })) {
+          return {
+            error: err(
+              PROTOCOL_ERROR_CODES.BAD_PAYLOAD,
+              'chart.applyInputs.inputs value must be JSON-safe (string/number/boolean/null/plain object/array) and bounded',
+            ),
+          };
+        }
+        cleaned.push({ id: entry.id, value: entry.value });
+      }
+      return { error: null, payload: { inputs: cleaned } };
     }
     case VIEW_TO_HOST.ResultsFocus: {
       if (!isPlainObject(payload)) {

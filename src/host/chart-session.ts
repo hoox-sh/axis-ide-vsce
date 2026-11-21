@@ -27,6 +27,7 @@ import {
   defaultChartCssVars,
 } from '../editors/chart-messages';
 import { scriptInputsFromDoc, type AxisChartDocV1 } from '../editors/chart-document';
+import { declarePineInputs } from '../run/pine-inputs';
 import type { ChartFullPayload, ChartInitPayload } from '../protocol';
 import {
   MOCK_BARS_DEFAULT,
@@ -78,6 +79,11 @@ export interface ChartSessionOptions {
   cssVars?: Record<string, string>;
   /** Override seq for tests (default {@link CHART_HANDSHAKE_SEQ}). */
   seq?: number;
+  /**
+   * Pine source for the script. When given, stored inputs are translated
+   * against the parsed declarations (id-keyed storage → engine title→value).
+   */
+  scriptSource?: string;
   // plugins removed in lightweight core (no HUD chips / library)
 }
 
@@ -95,13 +101,14 @@ export function buildChartSession(opts: ChartSessionOptions): ChartSessionSnapsh
   const useMockBars = opts.useMockBars !== false;
   const seriesKey = buildSeriesKey(opts.doc);
   const drawings = Array.isArray(opts.doc.drawings) ? opts.doc.drawings : [];
+  const decls = opts.scriptSource !== undefined ? declarePineInputs(opts.scriptSource) : undefined;
   const init = buildChartInitStub({
     theme: opts.doc.theme,
     panes: opts.doc.panes,
     seriesKey,
     cssVars: opts.cssVars ?? defaultChartCssVars(),
     drawings,
-    inputs: scriptInputsFromDoc(opts.doc),
+    inputs: scriptInputsFromDoc(opts.doc, decls),
     // plugins omitted (lightweight)
   });
   const seq =
