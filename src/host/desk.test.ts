@@ -27,8 +27,10 @@ import {
   deskCommandIds,
   deskCsp,
   deskWebviewOptions,
+  deskBarsNodes,
   deskCurrentBars,
   deskDataLabel,
+  deskEngineNodes,
   deskFromChartDoc,
   deskHeadline,
   deskRunLabel,
@@ -218,17 +220,32 @@ describe('desk labels', () => {
     expect(engineDeskLabel('pyodide')).toBe('Pyodide');
     expect(engineDeskLabel('server')).toBe('Server');
     expect(engineDeskLabel('auto')).toBe('Server');
-    expect(deskHeadline({ ...emptyDesk(), chartOpen: true })).toBe('Chart');
+    expect(deskHeadline({ ...emptyDesk(), chartOpen: true })).toBe('Chart open');
     expect(deskHeadline({ ...emptyDesk(), symbol: 'X' })).toBe('X');
     expect(deskRunLabel('running')).toBe('Running');
     expect(deskRunLabel('error')).toBe('Run failed');
     expect(deskRunLabel('stopped')).toBe('Stopped');
-    expect(deskRunLabel('ok')).toBe('Ran');
-    expect(deskRunLabel('idle')).toBe('Ready');
+    expect(deskRunLabel('ok')).toBe('Run ok');
+    expect(deskRunLabel('idle')).toBe('Idle');
     expect(fileBaseName('')).toBe('');
     expect(fileBaseName('sma.pine')).toBe('sma.pine');
     expect(fileBaseName('/work/examples/sma.pine')).toBe('sma.pine');
     expect(fileBaseName('C:\\work\\sma.pine')).toBe('sma.pine');
+  });
+
+  test('action labels and node titles fit the narrow panel', () => {
+    for (const group of DESK_ACTIONS) {
+      for (const action of group.actions) {
+        expect(action.label.length).toBeLessThanOrEqual(22);
+      }
+    }
+    for (const node of [...deskBarsNodes(emptyDesk()), ...deskEngineNodes(emptyDesk())]) {
+      expect(node.title.length).toBeLessThanOrEqual(10);
+    }
+    const labels = DESK_ACTIONS.flatMap((group) => group.actions.map((action) => action.label));
+    expect(labels).toContain('Inspect Trade');
+    expect(labels).toContain('Install Local');
+    expect(labels).toContain('Profiler');
   });
 });
 
@@ -273,9 +290,10 @@ describe('desk html', () => {
     expect(deskCsp('a/b')).toContain("style-src 'nonce-ab'");
     expect(deskCsp('')).toContain("style-src 'nonce-axis'");
     expect(html).toContain('data-run="running"');
-    expect(html).toContain('sma.pine');
+    expect(html).toContain('Script · sma.pine');
     expect(html).toContain('Engine · Local');
-    expect(html).toContain('1h · binance · Sample');
+    expect(html).toContain('1h · Sample');
+    expect(html).not.toContain('binance');
     expect(html).toContain('class="btn__icon"');
     expect(html).toContain('class="pill__icon"');
     expect(html).toContain('stroke="currentColor"');
@@ -283,6 +301,8 @@ describe('desk html', () => {
     expect(html).toContain('class="btn__label">Open Chart</span>');
     expect(html).toContain('class="grid grid--primary"');
     expect(html).toContain('outline: 2px solid var(--desk-focus)');
+    expect(html).toContain('repeat(2, minmax(0, 1fr))');
+    expect(html).toContain('@media (prefers-reduced-motion: reduce)');
     expect(html).toContain('<header class="session">');
     expect(html).not.toContain('class="session session--empty"');
     const hrefs = [...html.matchAll(/href="command:([^"]+)"/g)].map((match) => match[1]);
@@ -306,11 +326,45 @@ describe('desk html', () => {
       engineLabel: '<Local>',
     }, 'desk');
     expect(html).toContain('No chart');
-    expect(html).toContain('Open a Pine script, then Open Chart.');
+    expect(html).toContain('Open a Pine script, then Open Chart. Bars: Bybit.');
     expect(html).toContain('Engine · &lt;Local&gt;');
     expect(html).toContain('class="session session--empty"');
     expect(html).toContain('class="meta meta--empty"');
     expect(html).not.toContain('<p class="script">');
+  });
+
+  test('a script that is already open gets its own empty-state sentence', () => {
+    const html = renderDeskHtml({ ...emptyDesk(), scriptName: 'sma.pine' }, 'desk');
+    expect(html).toContain('Open Chart for this script. Bars: Bybit.');
+    expect(html).not.toContain('Open a Pine script');
+    expect(html).toContain('Script · sma.pine');
+    expect(html).toContain('class="meta meta--empty"');
+  });
+
+  test('auto mode is stated on the engine line', () => {
+    const auto = renderDeskHtml(
+      {
+        ...emptyDesk(),
+        chartOpen: true,
+        symbol: 'BTC/USDT',
+        engineLabel: 'Local',
+        modeAuto: true,
+      },
+      'desk',
+    );
+    expect(auto).toContain('Engine · Local (auto)');
+    const manual = renderDeskHtml(
+      {
+        ...emptyDesk(),
+        chartOpen: true,
+        symbol: 'BTC/USDT',
+        engineLabel: 'Local',
+        modeAuto: false,
+      },
+      'desk',
+    );
+    expect(manual).toContain('Engine · Local');
+    expect(manual).not.toContain('(auto)');
   });
 
   test('a symbol with a quote still shows the data line and a blank engine falls back', () => {
@@ -326,7 +380,7 @@ describe('desk html', () => {
     expect(html).toContain('Sample');
     expect(html).toContain('Engine · Server');
     expect(html).toContain('data-run="ok"');
-    expect(html).toContain('>Ran<');
+    expect(html).toContain('>Run ok<');
   });
 });
 
@@ -361,14 +415,14 @@ describe('desk engine flowchart', () => {
       previous = at;
       expect(html).toContain(
         id === 'server'
-          ? 'hosted PYNE, no key'
+          ? 'hosted PYNE, sends script'
           : id === 'local'
             ? 'script stays on this machine'
             : id === 'pro'
-              ? 'hosted PYNE with a key'
+              ? 'hosted PYNE, key, sends script'
               : id === 'pyodide'
                 ? 'in the editor, subset'
-                : 'worker evaluate host',
+                : 'worker host, not wired',
       );
     }
     expect(flowWiring(html, 'server')).toBe('current');
@@ -379,7 +433,7 @@ describe('desk engine flowchart', () => {
     expectOneCurrent(html, 'server');
     expect(html).toContain('>Current<');
     expect(html).toContain('>Ready<');
-    expect(html).toContain('>Setup<');
+    expect(html).toContain('>Needs setup<');
     expect(html).not.toContain('class="flow__auto"');
     expect(deskWiringLabel(emptyDesk())).toBe('Server');
   });
@@ -442,7 +496,7 @@ describe('desk engine flowchart', () => {
       },
       'desk',
     );
-    expect(auto).toContain('<p class="flow__auto">Auto</p>');
+    expect(auto).toContain('<p class="flow__auto">Auto mode</p>');
     expect(flowWiring(auto, 'local')).toBe('current');
     expect(flowWiring(auto, 'server')).toBe('available');
     expectOneCurrent(auto, 'local');
@@ -532,16 +586,16 @@ describe('desk bars dataflow', () => {
       previous = at;
       expect(html).not.toContain(`data-source="${id}" data-wiring="needs-setup"`);
     }
-    expect(html).toContain('file bars on the chart');
-    expect(html).toContain('built-in candles');
-    expect(html).toContain('public candles, pair form');
-    expect(html).toContain('public spot klines, pair form');
+    expect(html).toContain('bars from a file');
+    expect(html).toContain('built-in, no network');
+    expect(html).toContain('public candles');
+    expect(html).not.toMatch(/pair form|klines/);
     expect(html).not.toMatch(/sidecar|ccxt|venue-sample-fallback|Local feed|Fallback/);
     expect(html).toContain('>Ready<');
     expect(html).toContain('role="list"');
     expect(dataWiring(html, 'bybit')).toBe('current');
     expectFedBy(html, 'bybit');
-    expect(html).toContain('Bybit · every engine');
+    expect(html).toContain('Bybit feeds every engine');
     expectOneCurrent(html, 'server');
     expect(
       deskCurrentBars({
@@ -569,7 +623,7 @@ describe('desk bars dataflow', () => {
     expect(dataWiring(html, 'coinbase')).toBe('available');
     expect(dataWiring(html, 'bybit')).toBe('available');
     expectFedBy(html, 'csv');
-    expect(html).toContain('CSV · every engine');
+    expect(html).toContain('CSV feeds every engine');
     expect(
       deskDataLabel({
         barsPath: ' fixtures/sample-bars.csv ',
@@ -591,7 +645,7 @@ describe('desk bars dataflow', () => {
     expect(dataWiring(html, 'coinbase')).toBe('available');
     expect(dataWiring(html, 'bybit')).toBe('available');
     expectFedBy(html, 'mock');
-    expect(html).toContain('Sample · every engine');
+    expect(html).toContain('Sample feeds every engine');
     expectOneCurrent(html, 'server');
   });
 
@@ -604,7 +658,7 @@ describe('desk bars dataflow', () => {
     expect(dataWiring(coinbase, 'bybit')).toBe('available');
     expect(dataWiring(coinbase, 'mock')).toBe('available');
     expectFedBy(coinbase, 'coinbase');
-    expect(coinbase).toContain('Coinbase · every engine');
+    expect(coinbase).toContain('Coinbase feeds every engine');
     expect(coinbase).not.toMatch(/sidecar|ccxt|venue-sample-fallback/);
     const engines = coinbase.match(/data-fed-by="coinbase"/g) ?? [];
     expect(engines.length).toBeGreaterThanOrEqual(5);
@@ -676,7 +730,7 @@ describe('desk flowchart choices', () => {
 
     const local = nodeHtml(html, 'data-engine', 'local');
     expect(local).toContain('href="command:axis.engine.setup"');
-    expect(local).toContain('>Setup<');
+    expect(local).toContain('>Needs setup<');
     expect(local).not.toContain(DESK_SELECT_COMMAND);
 
     expect(nodeHtml(html, 'data-engine', 'pro')).toContain(`href="${deskSelectHref('pro')}"`);

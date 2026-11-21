@@ -93,7 +93,7 @@ export const DESK_ACTIONS: readonly DeskActionGroup[] = [
     actions: [
       { label: 'Start Bar Debug', command: 'axis.debug.start' },
       { label: 'Step Bar', command: 'axis.debug.stepBar' },
-      { label: 'Inspect Selected Trade', command: 'axis.inspectTrade' },
+      { label: 'Inspect Trade', command: 'axis.inspectTrade' },
       { label: 'Bar Breakpoint', command: 'axis.debug.toggleBarBreakpoint' },
       { label: 'Run Output', command: 'axis.showRunOutput' },
     ],
@@ -104,7 +104,7 @@ export const DESK_ACTIONS: readonly DeskActionGroup[] = [
     actions: [
       { label: 'Compare Engines', command: 'axis.compareEngines' },
       { label: 'Engine Menu', command: 'axis.engine.menu' },
-      { label: 'Install Local Engine', command: 'axis.engine.setup' },
+      { label: 'Install Local', command: 'axis.engine.setup' },
     ],
   },
   {
@@ -112,7 +112,7 @@ export const DESK_ACTIONS: readonly DeskActionGroup[] = [
     title: 'More',
     actions: [
       { label: 'Walkthrough', command: 'axis.openWalkthroughFixture' },
-      { label: 'Last Profile', command: 'axis.profiler.show' },
+      { label: 'Profiler', command: 'axis.profiler.show' },
       { label: 'Pro Key', command: 'axis.secrets.setProKey' },
       { label: 'Worker Key', command: 'axis.secrets.setWorkerKey' },
       { label: 'Clear Secrets', command: 'axis.secrets.clear' },
@@ -250,7 +250,7 @@ export function deskDataLabel(state: DeskBarsInput): string {
 export function deskHeadline(snap: DeskSnapshot): string {
   const symbol = snap.symbol.trim();
   if (symbol) return symbol;
-  return snap.chartOpen ? 'Chart' : 'No chart';
+  return snap.chartOpen ? 'Chart open' : 'No chart';
 }
 
 function pairLabel(snap: DeskSnapshot): string {
@@ -297,9 +297,9 @@ export function deskRunLabel(run: DeskRunState): string {
     case 'stopped':
       return 'Stopped';
     case 'ok':
-      return 'Ran';
+      return 'Run ok';
     default:
-      return 'Ready';
+      return 'Idle';
   }
 }
 
@@ -400,19 +400,21 @@ export function deskCsp(nonce: string): string {
 }
 
 function metaLine(snap: DeskSnapshot): string {
-  const parts = [snap.interval.trim(), snap.exchange.trim(), deskDataLabel(snap)].filter(
-    (part) => part.length > 0,
-  );
+  const data = deskDataLabel(snap);
   if (!snap.chartOpen && !snap.symbol.trim()) {
-    return 'Open a Pine script, then Open Chart. Ctrl+Enter or Cmd+Enter runs it.';
+    return snap.scriptName.trim()
+      ? `Open Chart for this script. Bars: ${data}.`
+      : `Open a Pine script, then Open Chart. Bars: ${data}.`;
   }
+  const parts = [snap.interval.trim(), data].filter((part) => part.length > 0);
   return parts.join(' · ');
 }
 
 function actionLink(action: DeskAction): string {
   const klass = action.primary ? 'btn primary' : 'btn';
-  const iconId = deskActionIcon(action.command) ?? 'menu';
-  const icon = axisIconSvg(iconId, { size: 14, className: 'btn__icon' });
+  const icon = action.primary
+    ? axisIconSvg(deskActionIcon(action.command) ?? 'menu', { size: 14, className: 'btn__icon' })
+    : '';
   return `<a class="${klass}" href="command:${escapeHtml(action.command)}">${icon}<span class="btn__label">${escapeHtml(action.label)}</span></a>`;
 }
 
@@ -428,7 +430,7 @@ function groupHtml(group: DeskActionGroup): string {
   if (secondary.length > 0) {
     blocks.push(`<div class="grid">${secondary.map((action) => actionLink(action)).join('')}</div>`);
   }
-  return `<section class="group" aria-label="${escapeHtml(group.title)}"><h2>${escapeHtml(group.title)}</h2>${blocks.join('')}</section>`;
+  return `<section class="group"><h2>${escapeHtml(group.title)}</h2>${blocks.join('')}</section>`;
 }
 
 export type DeskEngineId = 'server' | 'local' | 'pro' | 'pyodide' | 'edge';
@@ -440,7 +442,7 @@ export type DeskFlowNode = {
   title: string;
   opportunity: string;
   wiring: DeskWiringState;
-  stateLabel: 'Current' | 'Ready' | 'Setup';
+  stateLabel: 'Current' | 'Ready' | 'Needs setup';
 };
 
 export type DeskEngineNode = DeskFlowNode & { id: DeskEngineId };
@@ -450,16 +452,16 @@ const DESK_FLOW_NODES: readonly {
   title: string;
   opportunity: string;
 }[] = [
-  { id: 'server', title: 'Server', opportunity: 'hosted PYNE, no key' },
+  { id: 'server', title: 'Server', opportunity: 'hosted PYNE, sends script' },
   { id: 'local', title: 'Local', opportunity: 'script stays on this machine' },
-  { id: 'pro', title: 'Pro', opportunity: 'hosted PYNE with a key' },
+  { id: 'pro', title: 'Pro', opportunity: 'hosted PYNE, key, sends script' },
   { id: 'pyodide', title: 'Pyodide', opportunity: 'in the editor, subset' },
-  { id: 'edge', title: 'Edge', opportunity: 'worker evaluate host' },
+  { id: 'edge', title: 'Edge', opportunity: 'worker host, not wired' },
 ];
 
 function wiringWord(state: DeskWiringState): DeskEngineNode['stateLabel'] {
   if (state === 'current') return 'Current';
-  if (state === 'needs-setup') return 'Setup';
+  if (state === 'needs-setup') return 'Needs setup';
   return 'Ready';
 }
 
@@ -519,10 +521,10 @@ const DESK_BARS_NODES: readonly {
   title: string;
   opportunity: string;
 }[] = [
-  { id: 'csv', title: 'CSV', opportunity: 'file bars on the chart' },
-  { id: 'mock', title: 'Sample', opportunity: 'built-in candles' },
-  { id: 'coinbase', title: 'Coinbase', opportunity: 'public candles, pair form' },
-  { id: 'bybit', title: 'Bybit', opportunity: 'public spot klines, pair form' },
+  { id: 'csv', title: 'CSV', opportunity: 'bars from a file' },
+  { id: 'mock', title: 'Sample', opportunity: 'built-in, no network' },
+  { id: 'coinbase', title: 'Coinbase', opportunity: 'public candles' },
+  { id: 'bybit', title: 'Bybit', opportunity: 'public candles' },
 ];
 
 /**
@@ -568,14 +570,14 @@ function deskFlowHtml(snap: DeskSnapshot): string {
   const facts = normalizeDeskEngineFacts(snap);
   const barsId = deskCurrentBars(snap);
   const barsTitle = DESK_BARS_NODES.find((node) => node.id === barsId)?.title ?? 'Sample';
-  const auto = facts.modeAuto ? '<p class="flow__auto">Auto</p>' : '';
+  const auto = facts.modeAuto ? '<p class="flow__auto">Auto mode</p>' : '';
   const dataItems = deskBarsNodes(snap)
     .map((node) => flowNode(node, 'data-source', facts))
     .join('');
   const engineItems = deskEngineNodes(facts)
     .map((node) => flowNode(node, 'data-engine', facts, barsId))
     .join('');
-  const share = `<div class="flow__share" data-flow="shared" data-fed-by="${barsId}"><span class="flow__share-rail" aria-hidden="true"></span><p class="flow__share-label">${escapeHtml(barsTitle)} · every engine</p></div>`;
+  const share = `<div class="flow__share" data-flow="shared" data-fed-by="${barsId}"><span class="flow__share-rail" aria-hidden="true"></span><p class="flow__share-label">${escapeHtml(barsTitle)} feeds every engine</p></div>`;
   return `<section class="flow" aria-labelledby="desk-flow-title"><h2 id="desk-flow-title">Flow</h2><h3 id="desk-data-title">Data</h3><ol class="flow__nodes" role="list" aria-labelledby="desk-data-title">${dataItems}</ol>${share}<h3 id="desk-engine-title">Engines</h3>${auto}<ol class="flow__nodes" role="list" aria-labelledby="desk-engine-title">${engineItems}</ol></section>`;
 }
 
@@ -589,9 +591,10 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
   const meta = escapeHtml(metaLine(snap));
   const script = snap.scriptName.trim();
   const scriptHtml = script
-    ? `<p class="script">${escapeHtml(script)}</p>`
+    ? `<p class="script">Script · ${escapeHtml(script)}</p>`
     : '';
   const engine = escapeHtml(snap.engineLabel.trim() || 'Server');
+  const auto = snap.modeAuto === true ? ' (auto)' : '';
   const run = escapeHtml(deskRunLabel(snap.run));
   const runIcon = axisIconSvg(deskRunIcon(snap.run), {
     size: 12,
@@ -669,16 +672,12 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     text-decoration: none;
   }
   .flow__hit { border-radius: var(--desk-radius); }
-  .flow__hit:hover { background-color: var(--desk-btn-sec-hover); }
   .flow__hit:active { background-color: var(--desk-btn-sec-bg); }
   .flow__hit:focus-visible {
     outline: 2px solid var(--desk-focus);
     outline-offset: 2px;
   }
   .flow__plain { cursor: default; }
-  @media (pointer: coarse) {
-    .flow__hit { min-block-size: 44px; }
-  }
   .flow__rail {
     position: relative;
     display: flex;
@@ -781,7 +780,7 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     overflow-wrap: anywhere;
     text-wrap: pretty;
     font-size: var(--desk-label);
-    font-weight: 600;
+    font-weight: 500;
     letter-spacing: 0.04em;
     text-transform: uppercase;
     color: var(--desk-dim);
@@ -811,6 +810,7 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
   }
   h1 {
     margin: 0;
+    min-width: 0;
     font-size: 18px;
     font-weight: 600;
     letter-spacing: -0.01em;
@@ -879,11 +879,11 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
   .flow > h3:first-of-type { margin-block-start: 0; }
   .grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
   }
   .grid--primary {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
     margin-bottom: 6px;
   }
@@ -892,6 +892,7 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     align-items: center;
     justify-content: flex-start;
     gap: 8px;
+    min-width: 0;
     min-height: var(--desk-control-h);
     padding: 4px 10px;
     border-radius: var(--desk-radius);
@@ -910,19 +911,34 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     height: 14px;
     flex: 0 0 auto;
   }
-  .btn__label { min-width: 0; }
+  .btn__label {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
   .btn.primary {
     background: var(--desk-btn-bg);
     color: var(--desk-btn-fg);
     border-color: transparent;
     font-weight: 600;
   }
-  .btn:hover { background: var(--desk-btn-sec-hover); }
-  .btn.primary:hover { background: var(--desk-btn-hover); }
   .btn:active { transform: translateY(0.5px); opacity: 0.92; }
   .btn:focus-visible {
     outline: 2px solid var(--desk-focus);
     outline-offset: 2px;
+  }
+  @media (hover: hover) {
+    .flow__hit:hover { background-color: var(--desk-btn-sec-hover); }
+    .btn:hover { background: var(--desk-btn-sec-hover); }
+    .btn.primary:hover { background: var(--desk-btn-hover); }
+  }
+  @media (pointer: coarse) {
+    .flow__hit { min-block-size: 44px; }
+    .btn { min-block-size: 40px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .btn { transition: none; }
+    .btn:active { transform: none; }
   }
   .hint {
     margin: 8px 0 0;
@@ -936,6 +952,10 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     .btn, .pill, .meta--empty, .session, .hint, .flow {
       border-color: CanvasText;
     }
+    .btn.primary {
+      border-color: ButtonText;
+      border-width: 2px;
+    }
     .flow__rail::before,
     .flow__share-rail::before,
     .flow__share-rail::after { border-color: CanvasText; }
@@ -947,6 +967,7 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     .flow__node[data-wiring="current"] .flow__state {
       color: Highlight;
     }
+    .btn:hover,
     .flow__hit:hover,
     .flow__hit:active { outline: 1px solid Highlight; }
     .btn:focus-visible,
@@ -965,10 +986,10 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     </div>
     <p class="${metaClass}">${meta}</p>
     ${scriptHtml}
-    <p class="engine">Engine · ${engine}</p>
+    <p class="engine">Engine · ${engine}${auto}</p>
   </header>
   ${groups}
-  <p class="hint">Ctrl+Enter or Cmd+Enter runs the open script. Click the status-bar symbol to show this panel.</p>
+  <p class="hint">Ctrl+Enter or Cmd+Enter runs the open script. Stop cancels a run.</p>
 `;
   return buildHtmlDoc({
     title: 'AXIS',
