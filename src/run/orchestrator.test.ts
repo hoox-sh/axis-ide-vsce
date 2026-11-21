@@ -952,21 +952,24 @@ describe('RunOrchestrator', () => {
     expect(scalarInputs).toBe(3);
   });
 
-  test('pyodide load failure falls back to the local subset', async () => {
+  test('pyodide load failure returns the error with an actionable hint (no synthetic fallback)', async () => {
     const orch = new RunOrchestrator();
     const { deps, charts, lines } = makeDeps();
     deps.pyodideAllowed = true;
     deps.runPyodide = async () =>
-      mapEngineResponse({ status: 'error', error: 'cdn down', error_kind: 'load' });
+      mapEngineResponse({ status: 'error', error: 'wasm boot failed', error_kind: 'load' });
     const outcome = await orch.run(
       baseReq({ engineId: 'pyodide', script: 'indicator("t")\nplot(close)\n' }),
       deps,
     );
-    expect(outcome.ok).toBe(true);
-    expect(lines.some((l) => l.includes('engine=local-subset uploaded=0'))).toBe(true);
-    const full = charts.find((m) => m.type === 'chart.full');
-    const plots = (full?.payload as { plots?: Record<string, number[]> } | undefined)?.plots;
-    expect(plots?.close).toEqual([100]);
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) {
+      expect(outcome.error ?? '').toContain('wasm boot failed');
+      expect(outcome.error ?? '').toContain('hosted engine');
+    }
+    // No synthetic chart.full is emitted for fallbacks that no longer exist.
+    expect(charts.some((m) => m.type === 'chart.full')).toBe(false);
+    expect(lines.some((l) => l.includes('local-subset'))).toBe(false);
   });
 
   test('pyodide engine without flag is disabled without fetch', async () => {

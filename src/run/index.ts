@@ -119,7 +119,7 @@ export {
   type PyodideRuntime,
   type PyodideRunRequest,
 } from './pyodide-calculator';
-export { declarePineInputs, evaluateMinimalSubset, type PineInputDecl } from './pyodide-subset';
+export { declarePineInputs, type PineInputDecl } from './pine-inputs';
 export {
   callPyodideRunScript,
   installPynescriptRuntime,

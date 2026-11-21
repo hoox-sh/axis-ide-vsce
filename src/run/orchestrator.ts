@@ -30,12 +30,11 @@ import {
   type EngineRunResult,
   type FetchLike,
   type RunMode,
-  mapEngineResponse,
   postEngineRun,
 } from './engine-http';
 import { scanPineLookahead } from '../host/lookahead';
 import { formatPyodideRunBanner } from '../host/pyodide-profile';
-import { declarePineInputs, evaluateMinimalSubset } from './pyodide-subset';
+import { declarePineInputs } from './pine-inputs';
 import { chartFullFromRunResult, withLookahead } from './run-envelope';
 import { scrubSecrets } from './scrub';
 import { type Profiler } from './profiler';
@@ -312,16 +311,15 @@ export class RunOrchestrator {
           result.status === 'error' &&
           (result.errorKind === 'load' || result.errorKind === 'wheel')
         ) {
-          const subset = evaluateMinimalSubset(req.script, req.bars, req.inputs);
-          if (subset.status === 'success') {
-            safeLog(
-              deps.output,
-              `pyodide unavailable (${result.errorKind}); engine=local-subset uploaded=0`,
-            );
-            const mapped = mapEngineResponse(subset, { ms: result.meta.ms });
-            mapped.meta.fallback = 'local-subset';
-            result = mapped;
-          }
+          // No synthetic local fallback — the hosted engine (default, always
+          // available at pynescript.online) or a locally installed engine are
+          // the supported paths when Pyodide cannot boot.
+          const hint =
+            'The in-editor runtime could not start. The hosted engine is the default — check the endpoint setting, or install the local engine (axis.engine.setup).';
+          result = {
+            ...result,
+            error: result.error ? `${result.error} ${hint}` : hint,
+          };
         }
         dumpEngineLogs(deps.output, result.logs);
         return this.finishRun(req, deps, my, started, result, signal);
@@ -489,15 +487,11 @@ export class RunOrchestrator {
 
     const runId = `run-${my}`;
     if (req.engineId === 'pyodide') {
-      if (result.meta?.fallback === 'local-subset') {
-        safeLog(deps.output, 'engine=local-subset uploaded=0');
-      } else {
-        const wheel =
-          typeof result.meta?.wheel === 'string' && result.meta.wheel.trim()
-            ? result.meta.wheel.trim()
-            : 'hoox_pyne';
-        safeLog(deps.output, formatPyodideRunBanner(wheel));
-      }
+      const wheel =
+        typeof result.meta?.wheel === 'string' && result.meta.wheel.trim()
+          ? result.meta.wheel.trim()
+          : 'hoox_pyne';
+      safeLog(deps.output, formatPyodideRunBanner(wheel));
     }
     safeLog(deps.output, `run ok epoch=${my} ms=${Math.round(ms)} runId=${runId} seq=${nextSeq}`);
     return { ok: true, epoch: my, runId, result, seq: nextSeq };

@@ -91,7 +91,7 @@ export type PyodideCalculator = {
   reset(): void;
 };
 
-/** CDN + Wasm boot budget. A hang must become a load error so the local subset can run. */
+/** CDN + Wasm boot budget. A hang becomes a load error, not an infinite wait. */
 export const PYODIDE_LOAD_TIMEOUT_MS = 45_000;
 
 function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
