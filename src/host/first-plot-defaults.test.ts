@@ -49,12 +49,16 @@ describe('first-plot packaged defaults', () => {
     expect(props['axis.datafeed.url']).toBeUndefined();
   });
 
-  test('settings copy points live bars at the sidebar flowchart', () => {
+  test('settings copy states the default and the effect of each toggle', () => {
     const props = packageConfigProps();
     const mockMd = props['axis.chart.useMockBars']?.markdownDescription ?? '';
     const exchangeMd = props['axis.datafeed.exchange']?.markdownDescription ?? '';
-    expect(mockMd).toBe('The sidebar flowchart sets this.');
-    expect(exchangeMd).toBe('The sidebar flowchart sets this.');
+    expect(mockMd).toBe(
+      'Default `true`: chart and run use built-in Sample candles (no network). Set `false` to load bars from the CSV at `barsPath` when the chart file sets one, otherwise live public candles from `axis.datafeed.exchange`. Venue failures error the chart/run; they never silently fall back to Sample. Toggle via the sidebar flowchart or Pick Data.',
+    );
+    expect(exchangeMd).toBe(
+      'Venue for live bars, used when `axis.chart.useMockBars` is `false` and the chart file sets no `barsPath` CSV. `bybit` (default): Bybit v5 public spot klines (`BTC/USDT` → `BTCUSDT`). `coinbase`: Coinbase Exchange public candles (`BTC/USD` → `BTC-USD`); 4h is not offered. Pair-form symbols. The sidebar flowchart sets this.',
+    );
     expect(mockMd).not.toMatch(/ccxt|sidecar|binance|local feed/i);
     expect(exchangeMd).not.toMatch(/ccxt|sidecar|binance|local feed/i);
   });

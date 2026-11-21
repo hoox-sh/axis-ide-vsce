@@ -153,10 +153,12 @@ describe('package.json datafeed source', () => {
     );
     expect(props['axis.datafeed.source']).toBeUndefined();
     expect(props['axis.chart.useMockBars']).toMatchObject({
-      markdownDescription: 'The sidebar flowchart sets this.',
+      markdownDescription:
+        'Default `true`: chart and run use built-in Sample candles (no network). Set `false` to load bars from the CSV at `barsPath` when the chart file sets one, otherwise live public candles from `axis.datafeed.exchange`. Venue failures error the chart/run; they never silently fall back to Sample. Toggle via the sidebar flowchart or Pick Data.',
     });
     expect(props['axis.datafeed.exchange']).toMatchObject({
-      markdownDescription: 'The sidebar flowchart sets this.',
+      markdownDescription:
+        'Venue for live bars, used when `axis.chart.useMockBars` is `false` and the chart file sets no `barsPath` CSV. `bybit` (default): Bybit v5 public spot klines (`BTC/USDT` → `BTCUSDT`). `coinbase`: Coinbase Exchange public candles (`BTC/USD` → `BTC-USD`); 4h is not offered. Pair-form symbols. The sidebar flowchart sets this.',
     });
   });
 });
