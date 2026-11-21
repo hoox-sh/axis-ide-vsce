@@ -1377,16 +1377,311 @@ function renderDebugCursor(): void {
   if (tag) tag.textContent = text;
 }
 
+// --- Drawing tools flyout -------------------------------------------------
+// Popover-based menu per modern-web-guidance `menu`: popover=auto on the
+// menu, `command`/`commandfor` invoker on the trigger (feature-detected, with
+// a click fallback), focusgroup keyboard support (with a roving-focus
+// fallback when `focusGroup` is unavailable), items are menuitemradio.
+const DRAWING_MENU_ID = 'chart-drawing-tools';
+const DRAWING_TRIGGER_ID = 'tool-drawing-menu';
+const HOVER_OPEN_DELAY_MS = 150;
+const HOVER_CLOSE_DELAY_MS = 300;
+
+const drawingHoverCapable =
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(hover: hover) and (pointer: fine)')
+    : undefined;
+
+let drawingHoverOpenTimer: number | null = null;
+let drawingHoverCloseTimer: number | null = null;
+let drawingMenuEnterOnOpen = false;
+let defaultDrawingTriggerIcon: string | null = null;
+
+function drawingMenuElements(): { trigger: HTMLElement | null; menu: HTMLElement | null } {
+  const trigger = document.getElementById(DRAWING_TRIGGER_ID);
+  const menu = document.getElementById(DRAWING_MENU_ID);
+  return { trigger, menu };
+}
+
+function drawingPopoverSupported(menu: HTMLElement): boolean {
+  return typeof (menu as HTMLElement & { showPopover?: unknown }).showPopover === 'function';
+}
+
+function isDrawingMenuOpen(): boolean {
+  const { menu } = drawingMenuElements();
+  if (!menu) return false;
+  if (menu.classList.contains('is-open')) return true;
+  return typeof menu.matches === 'function' && menu.matches(':popover-open');
+}
+
+function setDrawingMenuExpanded(open: boolean): void {
+  const { trigger } = drawingMenuElements();
+  trigger?.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+function drawingMenuItems(): HTMLButtonElement[] {
+  const { menu } = drawingMenuElements();
+  if (!menu) return [];
+  return Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')).filter(
+    (item) => !item.disabled && item.getAttribute('aria-disabled') !== 'true',
+  );
+}
+
+function focusFirstDrawingMenuItem(): void {
+  drawingMenuItems()[0]?.focus({ preventScroll: true });
+}
+
+const anchorPositioningSupported =
+  typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('position-area', 'block-end');
+
+function positionDrawingMenuFallback(): void {
+  const { trigger, menu } = drawingMenuElements();
+  if (!trigger || !menu) return;
+  const margin = 8;
+  const rect = trigger.getBoundingClientRect();
+  const menuWidth = menu.offsetWidth || 224;
+  const menuHeight = menu.offsetHeight || 280;
+  const left = Math.min(Math.max(margin, rect.left), Math.max(margin, window.innerWidth - menuWidth - margin));
+  let top = rect.bottom + 4;
+  if (top + menuHeight > window.innerHeight - margin && rect.top - menuHeight - 4 >= margin) {
+    top = rect.top - menuHeight - 4;
+  }
+  menu.style.left = `${Math.round(left)}px`;
+  menu.style.top = `${Math.round(top)}px`;
+}
+
+function openDrawingMenu(focusFirst: boolean): void {
+  const { trigger, menu } = drawingMenuElements();
+  if (!trigger || !menu || isDrawingMenuOpen()) return;
+  if (drawingPopoverSupported(menu)) {
+    try {
+      // `source` gives the popover an implicit anchor for CSS anchor positioning.
+      (menu as HTMLElement & { showPopover: (opts?: { source?: HTMLElement }) => void }).showPopover({
+        source: trigger,
+      });
+    } catch {
+      try {
+        (menu as HTMLElement & { showPopover: () => void }).showPopover();
+      } catch {
+        menu.classList.add('is-open');
+        setDrawingMenuExpanded(true);
+      }
+    }
+  } else {
+    menu.classList.add('is-open');
+    setDrawingMenuExpanded(true);
+  }
+  if (!anchorPositioningSupported || menu.classList.contains('is-open')) {
+    positionDrawingMenuFallback();
+  }
+  if (focusFirst) focusFirstDrawingMenuItem();
+}
+
+function closeDrawingMenu(): void {
+  const { menu } = drawingMenuElements();
+  if (!menu) return;
+  if (drawingPopoverSupported(menu) && menu.matches(':popover-open')) {
+    (menu as HTMLElement & { hidePopover: () => void }).hidePopover();
+    return;
+  }
+  if (menu.classList.contains('is-open')) {
+    menu.classList.remove('is-open');
+    setDrawingMenuExpanded(false);
+  }
+}
+
+function clearDrawingHoverTimers(): void {
+  if (drawingHoverOpenTimer !== null) {
+    window.clearTimeout(drawingHoverOpenTimer);
+    drawingHoverOpenTimer = null;
+  }
+  if (drawingHoverCloseTimer !== null) {
+    window.clearTimeout(drawingHoverCloseTimer);
+    drawingHoverCloseTimer = null;
+  }
+}
+
+function scheduleDrawingMenuClose(): void {
+  if (drawingHoverCloseTimer !== null) window.clearTimeout(drawingHoverCloseTimer);
+  drawingHoverCloseTimer = window.setTimeout(() => {
+    drawingHoverCloseTimer = null;
+    closeDrawingMenu();
+  }, HOVER_CLOSE_DELAY_MS);
+}
+
+/** Sync the trigger icon/pressed state and the menu items' radio state. */
 function syncToolButton(): void {
+  const active = placer.tool;
   for (const btn of Array.from(document.querySelectorAll<HTMLElement>('#chart-toolbar [data-tool]'))) {
-    const active = (btn.getAttribute('data-tool') ?? '') === placer.tool;
-    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-    btn.classList.toggle('is-active', active);
+    const isActive = (btn.getAttribute('data-tool') ?? '') === active;
+    btn.setAttribute('aria-checked', isActive ? 'true' : 'false');
+    btn.classList.toggle('is-active', isActive);
+  }
+  const trigger = document.getElementById(DRAWING_TRIGGER_ID);
+  if (trigger) {
+    trigger.classList.toggle('is-active', Boolean(active));
+    const slot = trigger.querySelector('.chart-toolbar__icon');
+    if (slot) {
+      if (defaultDrawingTriggerIcon === null) defaultDrawingTriggerIcon = slot.outerHTML;
+      let next = defaultDrawingTriggerIcon;
+      if (active) {
+        const safe = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(active) : active;
+        const icon = document.querySelector(`#${DRAWING_MENU_ID} [data-tool="${safe}"] .chart-drawing-menu__icon`);
+        if (icon) {
+          const clone = icon.cloneNode(true) as HTMLElement;
+          clone.setAttribute('class', 'chart-toolbar__icon');
+          next = clone.outerHTML;
+        }
+      }
+      if (slot.outerHTML !== next) slot.outerHTML = next;
+    }
   }
   const shell = document.getElementById('chart-shell');
   if (shell) {
-    shell.setAttribute('data-axis-tool', placer.tool ?? '');
+    shell.setAttribute('data-axis-tool', active ?? '');
   }
+}
+
+/** Wire the drawing-tools flyout: invoker fallback, hover intent, keyboard fallback, focus management. */
+function initDrawingMenu(): void {
+  const { trigger, menu } = drawingMenuElements();
+  if (!trigger || !menu) return;
+
+  // Older webviews lack invoker commands: emulate the toggle with a click handler.
+  if (!('commandForElement' in HTMLButtonElement.prototype)) {
+    trigger.addEventListener('click', (event) => {
+      event.preventDefault();
+      if (isDrawingMenuOpen()) {
+        closeDrawingMenu();
+      } else {
+        const keyboard = event.detail === 0;
+        openDrawingMenu(keyboard || drawingMenuEnterOnOpen);
+      }
+    });
+  }
+
+  // Keep aria-expanded truthful for both native invokers and the fallback path.
+  menu.addEventListener('toggle', (event) => {
+    const open = (event as Event & { newState?: string }).newState === 'open';
+    setDrawingMenuExpanded(open);
+    if (open && drawingMenuEnterOnOpen) {
+      drawingMenuEnterOnOpen = false;
+      focusFirstDrawingMenuItem();
+    }
+  });
+
+  trigger.addEventListener('pointerdown', () => {
+    drawingMenuEnterOnOpen = false;
+  });
+
+  trigger.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      drawingMenuEnterOnOpen = true;
+      if (isDrawingMenuOpen()) {
+        const items = drawingMenuItems();
+        const target = event.key === 'ArrowDown' ? items[0] : items[items.length - 1];
+        target?.focus({ preventScroll: true });
+      } else {
+        openDrawingMenu(true);
+      }
+      return;
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      // Native command invokers fire on click; mark so `toggle` focuses the first item.
+      drawingMenuEnterOnOpen = true;
+    }
+  });
+
+  // Escape: close one level, restore focus to the trigger, and stop the global
+  // Escape handler from also cancelling an armed drawing tool.
+  menu.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeDrawingMenu();
+      trigger.focus({ preventScroll: true });
+      return;
+    }
+    // Tab leaves the menu system: close it and let focus move naturally.
+    if (event.key === 'Tab') closeDrawingMenu();
+  });
+
+  // focusgroup fallback for browsers without native focusgroup support.
+  if (!('focusGroup' in HTMLElement.prototype)) {
+    for (const group of Array.from(menu.querySelectorAll<HTMLElement>('[focusgroup]'))) {
+      group.setAttribute('role', 'menu');
+      group.addEventListener('keydown', (event) => {
+        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+        const items = drawingMenuItems();
+        if (items.length === 0) return;
+        const current = items.indexOf(document.activeElement as HTMLButtonElement);
+        if (current < 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        let next = current;
+        if (event.key === 'Home') next = 0;
+        else if (event.key === 'End') next = items.length - 1;
+        else if (event.key === 'ArrowDown') next = (current + 1) % items.length;
+        else next = (current - 1 + items.length) % items.length;
+        items[next]?.focus({ preventScroll: true });
+      }, true);
+    }
+  }
+
+  // Hover intent: open after a short hover on the trigger, close shortly after
+  // the pointer leaves trigger and menu. Never the only way in (click/keyboard work).
+  if (drawingHoverCapable?.matches) {
+    trigger.addEventListener('pointerenter', () => {
+      if (drawingHoverCloseTimer !== null) {
+        window.clearTimeout(drawingHoverCloseTimer);
+        drawingHoverCloseTimer = null;
+      }
+      if (isDrawingMenuOpen() || drawingHoverOpenTimer !== null) return;
+      drawingHoverOpenTimer = window.setTimeout(() => {
+        drawingHoverOpenTimer = null;
+        openDrawingMenu(false);
+      }, HOVER_OPEN_DELAY_MS);
+    });
+    trigger.addEventListener('pointerleave', () => {
+      if (drawingHoverOpenTimer !== null) {
+        window.clearTimeout(drawingHoverOpenTimer);
+        drawingHoverOpenTimer = null;
+      }
+      scheduleDrawingMenuClose();
+    });
+    menu.addEventListener('pointerenter', () => {
+      if (drawingHoverCloseTimer !== null) {
+        window.clearTimeout(drawingHoverCloseTimer);
+        drawingHoverCloseTimer = null;
+      }
+    });
+    menu.addEventListener('pointerleave', () => scheduleDrawingMenuClose());
+    // Pointer over an item focuses it (without a visible ring), per menu guidance.
+    menu.addEventListener('pointerover', (event) => {
+      const item = (event.target as HTMLElement | null)?.closest?.('[role="menuitemradio"]');
+      if (item instanceof HTMLElement && document.activeElement !== item) {
+        item.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
+      }
+    });
+  }
+
+  // Close when focus lands outside the menu system (e.g. Tab to the next toolbar control).
+  document.addEventListener('focusin', (event) => {
+    if (!isDrawingMenuOpen()) return;
+    const target = event.target as Node | null;
+    if (target && (menu.contains(target) || trigger === target || trigger.contains(target))) return;
+    closeDrawingMenu();
+  });
+
+  // Fallback path (no popover API): close on outside pointer presses.
+  document.addEventListener('pointerdown', (event) => {
+    if (!isDrawingMenuOpen()) return;
+    if (drawingPopoverSupported(menu)) return; // native light-dismiss handles it
+    const target = event.target as Node | null;
+    if (target && (menu.contains(target) || trigger.contains(target))) return;
+    closeDrawingMenu();
+  });
 }
 
 function onHostMessage(event: MessageEvent): void {
@@ -1527,6 +1822,13 @@ function onToolbarClick(event: Event): void {
     return;
   }
   syncToolButton();
+  // Choosing a tool from the flyout closes it and returns focus to the trigger.
+  if (btn.closest(`#${DRAWING_MENU_ID}`)) {
+    const keyboard = typeof (event as MouseEvent).detail === 'number' && (event as MouseEvent).detail === 0;
+    closeDrawingMenu();
+    const { trigger } = drawingMenuElements();
+    trigger?.focus({ preventScroll: true, focusVisible: keyboard } as FocusOptions);
+  }
   // Drawing tools are local-only UI state (placer + data-axis-tool).
   // The host only acts on drawing.setTool for OPEN_CHART_SOURCE_TOOL ('open-source');
   // tool posts are intentionally NOT sent to avoid a silent no-op.
@@ -1716,12 +2018,20 @@ function main(): void {
     { once: true },
   );
 
+  initDrawingMenu();
   const toolbar = document.getElementById('chart-toolbar');
   toolbar?.addEventListener('click', onToolbarClick);
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || disposed) return;
     if (textInputEl) {
       cancelTextInput();
+      return;
+    }
+    if (isDrawingMenuOpen()) {
+      // Escape closes the flyout (and restores focus to the trigger); it must
+      // not also cancel an armed drawing tool.
+      closeDrawingMenu();
+      drawingMenuElements().trigger?.focus({ preventScroll: true });
       return;
     }
     if (placer.tool) {

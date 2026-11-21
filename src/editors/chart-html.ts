@@ -117,14 +117,25 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
           <path d="m 1148.68,892.158 91.71,-0.025 84.61,84.679 -0.01,91.668 c -30.37,0.36 -61.52,0.06 -91.94,0.09 l -84.38,-84.377 z"/>
         </g>
       </svg>
-      <button type="button" id="tool-trendline" class="chart-toolbar__btn" data-tool="trendline" aria-pressed="false" title="Trendline (two clicks)" aria-label="Trendline">${axisIconLabel('trendline', 'Trendline', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
-      <button type="button" id="tool-ray" class="chart-toolbar__btn" data-tool="ray" aria-pressed="false" title="Ray (two clicks, extends past second point)" aria-label="Ray">${axisIconLabel('ray', 'Ray', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
-      <button type="button" id="tool-rect" class="chart-toolbar__btn" data-tool="rect" aria-pressed="false" title="Rectangle (two clicks)" aria-label="Rectangle">${axisIconLabel('rect', 'Rect', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
-      <button type="button" id="tool-hline" class="chart-toolbar__btn" data-tool="hline" aria-pressed="false" title="Horizontal line (one click)" aria-label="Horizontal line">${axisIconLabel('hline', 'H-Line', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
-      <button type="button" id="tool-vline" class="chart-toolbar__btn" data-tool="vline" aria-pressed="false" title="Vertical line (one click)" aria-label="Vertical line">${axisIconLabel('vline', 'V-Line', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
-      <button type="button" id="tool-arrow" class="chart-toolbar__btn" data-tool="arrow" aria-pressed="false" title="Arrow (two clicks)" aria-label="Arrow">${axisIconLabel('arrow', 'Arrow', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
-      <button type="button" id="tool-ellipse" class="chart-toolbar__btn" data-tool="ellipse" aria-pressed="false" title="Ellipse (two clicks)" aria-label="Ellipse">${axisIconLabel('ellipse', 'Ellipse', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
-      <button type="button" id="tool-text" class="chart-toolbar__btn" data-tool="text" aria-pressed="false" title="Text label (one click)" aria-label="Text label">${axisIconLabel('text', 'Text', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
+      <!-- Drawing tools: one trigger, opens a popover menu of the eight tools.
+           Menu pattern per modern-web-guidance guide id "menu": popover=auto + command
+           invoker, focusgroup (with role fallback in JS), aria-expanded/aria-controls on
+           the trigger, menuitemradio items (one tool active at a time). -->
+      <button type="button" id="tool-drawing-menu" class="chart-toolbar__btn chart-drawing-menu__trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="chart-drawing-tools" title="Drawing tools" aria-label="Drawing tools" commandfor="chart-drawing-tools" command="toggle-popover">${axisIconLabel('trendline', 'Draw', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
+      <div id="chart-drawing-tools" class="chart-drawing-menu" popover="auto">
+        <div class="chart-drawing-menu__menu" focusgroup="menu nomemory" aria-labelledby="tool-drawing-menu">
+          <div role="group" aria-label="Drawing tool">
+            <button type="button" id="tool-trendline" class="chart-drawing-menu__item" data-tool="trendline" role="menuitemradio" aria-checked="false" title="Trendline (two clicks)" aria-label="Trendline">${axisIconLabel('trendline', 'Trendline', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>
+            <button type="button" id="tool-ray" class="chart-drawing-menu__item" data-tool="ray" role="menuitemradio" aria-checked="false" title="Ray (two clicks, extends past second point)" aria-label="Ray">${axisIconLabel('ray', 'Ray', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>
+            <button type="button" id="tool-rect" class="chart-drawing-menu__item" data-tool="rect" role="menuitemradio" aria-checked="false" title="Rectangle (two clicks)" aria-label="Rectangle">${axisIconLabel('rect', 'Rect', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>
+            <button type="button" id="tool-hline" class="chart-drawing-menu__item" data-tool="hline" role="menuitemradio" aria-checked="false" title="Horizontal line (one click)" aria-label="Horizontal line">${axisIconLabel('hline', 'H-Line', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>
+            <button type="button" id="tool-vline" class="chart-drawing-menu__item" data-tool="vline" role="menuitemradio" aria-checked="false" title="Vertical line (one click)" aria-label="Vertical line">${axisIconLabel('vline', 'V-Line', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>
+            <button type="button" id="tool-arrow" class="chart-drawing-menu__item" data-tool="arrow" role="menuitemradio" aria-checked="false" title="Arrow (two clicks)" aria-label="Arrow">${axisIconLabel('arrow', 'Arrow', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>
+            <button type="button" id="tool-ellipse" class="chart-drawing-menu__item" data-tool="ellipse" role="menuitemradio" aria-checked="false" title="Ellipse (two clicks)" aria-label="Ellipse">${axisIconLabel('ellipse', 'Ellipse', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>
+            <button type="button" id="tool-text" class="chart-drawing-menu__item" data-tool="text" role="menuitemradio" aria-checked="false" title="Text label (one click)" aria-label="Text label">${axisIconLabel('text', 'Text', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>
+          </div>
+        </div>
+      </div>
       <button type="button" id="tool-layers" class="chart-toolbar__btn" data-chrome="layers" aria-pressed="false" title="Layers" aria-label="Layers">${axisIconLabel('layers', 'Layers', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
       <button type="button" id="tool-data" class="chart-toolbar__btn" data-chrome="data" aria-pressed="false" title="Data window" aria-label="Data window">${axisIconLabel('data', 'Data', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
       <button type="button" id="tool-legend" class="chart-toolbar__btn" data-chrome="legend" aria-pressed="true" title="Legend" aria-label="Legend">${axisIconLabel('legend', 'Legend', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>

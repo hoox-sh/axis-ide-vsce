@@ -96,6 +96,7 @@ describe('chart CSP HTML builder', () => {
     expect(html).toContain('data-chrome="pane-oscillator"');
     expect(html).toContain('id="chart-inputs"');
     expect(html).toContain('id="chart-inputs-apply"');
+    expect(html).toContain('id="tool-drawing-menu"');
     expect(html).toContain('class="axis-icon__label">Apply</span>');
     expect(html).toContain('class="chart-toolbar__icon"');
     expect(html).toContain('stroke="currentColor"');
@@ -131,6 +132,37 @@ describe('chart CSP HTML builder', () => {
     expect(html).toContain('class="vscode-dark"');
     expect(htmlHasInlineScript(html)).toBe(false);
     expect(html.includes('<script>')).toBe(false);
+  });
+
+  test('drawing tools render as one flyout popover menu trigger', () => {
+    const html = buildChartWebviewHtml({
+      cspSource: CSP_SOURCE,
+      scriptUri: `${CSP_SOURCE}/main.js`,
+      styleUri: `${CSP_SOURCE}/main.css`,
+      bodyClass: 'vscode-dark',
+    });
+    // One trigger, no inline tool buttons.
+    expect(html).toContain('id="tool-drawing-menu"');
+    expect(html).toContain('aria-haspopup="menu"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('aria-controls="chart-drawing-tools"');
+    expect(html).toContain('commandfor="chart-drawing-tools"');
+    expect(html).toContain('command="toggle-popover"');
+    // Popover immediately after trigger (menu pattern), named by the trigger.
+    expect(html).toMatch(
+      /id="tool-drawing-menu"[\s\S]*?<div id="chart-drawing-tools" class="chart-drawing-menu" popover="auto">/,
+    );
+    expect(html).toContain('focusgroup="menu nomemory"');
+    expect(html).toContain('aria-labelledby="tool-drawing-menu"');
+    // All eight tools inside the flyout as menuitemradio with stable ids/data-tool.
+    for (const tool of ['trendline', 'ray', 'rect', 'hline', 'vline', 'arrow', 'ellipse', 'text']) {
+      expect(html).toContain(`data-tool="${tool}"`);
+      expect(html).toContain(`id="tool-${tool}"`);
+    }
+    expect(html.match(/role="menuitemradio"/g)?.length).toBe(8);
+    expect(html.match(/aria-checked="false"/g)?.length).toBeGreaterThanOrEqual(8);
+    // The eight loose toolbar buttons are gone (kept only inside the popover).
+    expect(html).not.toContain('class="chart-toolbar__btn" data-tool=');
   });
 
   test('default CSP directives omit Pyodide widen', () => {
