@@ -19,13 +19,13 @@
 /**
  * Closed-trade math for the chart strategy report.
  *
- * An exit pairs with the one open entry that shares its id, or with the
- * only open entry. A `close_all` exit closes EVERY open leg (Pine
- * semantics) — one round trip per leg. An exit whose qty is smaller than
- * its matched leg closes that slice (partial close) and leaves the
- * remainder open; a larger exit qty is ambiguous. Two entries sharing an
- * id, an exit with several candidate legs, orphan exits, and over-closes
- * leave the whole sequence unpaired — we never guess a fill.
+ * Pairing is FIFO: an exit matches the oldest leg with the same id,
+ * otherwise the oldest open leg. When the exit carries a qty it consumes
+ * legs in order until satisfied (partial leg included); an exit with no
+ * qty closes the oldest matching leg outright. A `close_all` exit closes
+ * EVERY open leg (Pine semantics). Only an over-close (exit qty beyond
+ * every open leg) or an exit with nothing open is ambiguous, and voids
+ * the pairing — we never fabricate a fill.
  *
  * Net profit is stats.netProfit, else a same-unit sum of closes, else
  * last equity minus first. Max drawdown is the equity peak-to-trough
@@ -217,33 +217,69 @@ function pairRoundTrips(trades: readonly MetricTrade[]): { ambiguous: boolean; t
       }
       continue;
     }
-    let index: number | null = null;
-    const matches: number[] = [];
+    // FIFO candidate legs: id matches first (oldest first), else all legs.
+    let candidates: number[] = [];
     for (let i = 0; i < open.length; i++) {
       const leg = open[i];
-      if (leg && leg.id === trade.id) matches.push(i);
+      if (leg && leg.id === trade.id) candidates.push(i);
     }
-    if (matches.length > 1) return { ambiguous: true, trips: [] };
-    const matched = matches[0];
-    if (matches.length === 1 && matched !== undefined) index = matched;
-    else if (open.length === 1) index = 0;
-    else return { ambiguous: true, trips: [] };
-    const leg = open[index];
-    if (!leg) return { ambiguous: true, trips: [] };
-    const legQty = usableQty(leg.qty);
+    if (candidates.length === 0) {
+      candidates = open.map((_, i) => i);
+    }
+    if (candidates.length === 0) return { ambiguous: true, trips: [] };
+
     const exitQty = usableQty(trade.qty);
-    if (legQty !== null && exitQty !== null && exitQty > legQty) {
+    if (exitQty === null) {
+      // No qty on the exit: close the oldest candidate leg outright.
+      const index = candidates[0]!;
+      const leg = open[index];
+      if (!leg) return { ambiguous: true, trips: [] };
+      open.splice(index, 1);
+      trips.push(makeTrip(leg, trade));
+      continue;
+    }
+
+    // FIFO fill: consume candidate legs oldest-first until the exit qty is met.
+    let remaining = exitQty;
+    const closes: Array<{ index: number; qty: number | null }> = [];
+    for (const index of candidates) {
+      if (remaining <= 0) break;
+      const leg = open[index];
+      if (!leg) continue;
+      const legQty = usableQty(leg.qty);
+      if (legQty === null) {
+        // Unknown leg size — treat the exit as satisfied by this leg.
+        closes.push({ index, qty: null });
+        remaining = 0;
+        break;
+      }
+      if (legQty <= remaining) {
+        closes.push({ index, qty: legQty });
+        remaining -= legQty;
+      } else {
+        closes.push({ index, qty: remaining });
+        remaining = 0;
+      }
+    }
+    if (remaining > 0) {
       // Exiting more than is open — the report refuses to guess.
       return { ambiguous: true, trips: [] };
     }
-    if (legQty !== null && exitQty !== null && exitQty < legQty) {
-      // Partial close: book the slice, remainder stays open.
-      trips.push(makeTrip({ ...leg, qty: exitQty }, trade));
-      open[index] = { ...leg, qty: legQty - exitQty };
-      continue;
+    // Apply from the back so indices stay valid; order across trips is stable.
+    closes.sort((a, b) => b.index - a.index);
+    for (const { index, qty } of closes) {
+      const leg = open[index];
+      if (!leg) continue;
+      const legQty = usableQty(leg.qty);
+      if (legQty !== null && qty !== null && qty < legQty) {
+        trips.push(makeTrip({ ...leg, qty }, trade));
+        open[index] = { ...leg, qty: legQty - qty };
+      } else {
+        const full = qty ?? leg.qty;
+        trips.push(makeTrip({ ...leg, qty: full }, trade));
+        open.splice(index, 1);
+      }
     }
-    open.splice(index, 1);
-    trips.push(makeTrip(leg, trade));
   }
   return { ambiguous: false, trips };
 }

@@ -242,10 +242,11 @@ describe('strategy report metrics', () => {
       ],
       stats: { trades: 3, entries: 2, exits: 1, netProfit: 50 },
     });
-    expect(pyramid.ambiguous).toBe(true);
-    expect(pyramid.roundTrips).toEqual([]);
-    expect(pyramid.closedTrades).toBeNull();
-    expect(pyramid.winRate).toBeNull();
+    // FIFO: the exit fills the oldest matching leg; the other stays open.
+    expect(pyramid.ambiguous).toBe(false);
+    expect(pyramid.closedTrades).toBe(1);
+    expect(pyramid.roundTrips[0]?.entryPrice).toBe(1);
+    expect(pyramid.roundTrips[0]?.result).toBe(2);
     expect(pyramid.netProfit).toBe(50);
     expect(pyramid.netProfitSource).toBe('stats');
 
@@ -256,8 +257,10 @@ describe('strategy report metrics', () => {
         leg('Z', 'exit', { direction: 'long', price: 2, qty: 1 }),
       ],
     });
-    expect(crossed.ambiguous).toBe(true);
-    expect(crossed.closedTrades).toBeNull();
+    // No id match → FIFO: pairs the oldest open leg (A), not ambiguous.
+    expect(crossed.ambiguous).toBe(false);
+    expect(crossed.closedTrades).toBe(1);
+    expect(crossed.roundTrips[0]?.id).toBe('A');
 
     const orphan = buildStrategyReport({
       trades: [leg('L', 'exit', { direction: 'long', price: 2, qty: 1 })],
