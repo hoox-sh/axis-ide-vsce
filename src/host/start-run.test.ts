@@ -84,6 +84,8 @@ describe('start screen', () => {
 
   test('each card has its own setup steps', () => {
     expect(stepsFor('hosted').map((step) => step.id)).toEqual(['save', 'pyne', 'reach']);
+    expect(stepsFor('hosted')[1]?.label).toBe('Use the same host for the editor check');
+    expect(stepsFor('hosted').map((step) => step.label).join(' ')).not.toMatch(/smoke/i);
     expect(stepsFor('local').map((step) => step.id)).toEqual([
       'python',
       'runtime',
@@ -127,9 +129,10 @@ describe('start screen', () => {
     }
     expect(pick).toContain('class="card__icon"');
     expect(pick).toContain('stroke="currentColor"');
-    expect(pick).toContain('aria-label="Hosted"');
-    expect(pick).toContain('aria-label="This computer"');
-    expect(pick).toContain('aria-label="In the editor"');
+    expect(pick).toContain('aria-hidden="true"');
+    expect(pick).not.toContain('aria-label="Hosted"');
+    expect(pick).not.toContain('aria-label="This computer"');
+    expect(pick).not.toContain('aria-label="In the editor"');
     expect(pick).toContain('viewBox="0 0 16 16"');
     expect(pick).toContain('outline-offset: 3px');
     expect(pick).toContain('--start-focus');

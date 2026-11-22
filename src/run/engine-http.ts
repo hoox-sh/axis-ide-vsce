@@ -467,6 +467,7 @@ function forceHttpError(
  */
 export async function postEngineRun(req: EngineHttpRequest): Promise<EngineRunResult> {
   const t0 = Date.now();
+  let deadline: AbortSignal | undefined;
   try {
     const endpoint = trimEndpoint(req.endpoint);
     if (!endpoint) {
@@ -509,7 +510,8 @@ export async function postEngineRun(req: EngineHttpRequest): Promise<EngineRunRe
       typeof req.timeoutMs === 'number' && Number.isFinite(req.timeoutMs)
         ? req.timeoutMs
         : ENGINE_RUN_TIMEOUT_MS;
-    const signal = combineAbortSignals(req.signal, AbortSignal.timeout(timeoutMs));
+    deadline = AbortSignal.timeout(timeoutMs);
+    const signal = combineAbortSignals(req.signal, deadline);
 
     const postOnce = async (
       payload: Record<string, unknown>,
@@ -555,16 +557,24 @@ export async function postEngineRun(req: EngineHttpRequest): Promise<EngineRunRe
   } catch (e) {
     const ms = Date.now() - t0;
     const msg = errorMessage(e);
-    const aborted =
-      (e instanceof Error && (e.name === 'AbortError' || e.name === 'TimeoutError')) ||
-      /aborted|timeout/i.test(msg);
+    const name = e instanceof Error ? e.name : '';
+    // Caller Stop is "Aborted". The deadline is its own sentence. A message
+    // that merely contains "timeout" stays the thrown text (RL-7).
+    let error = msg;
+    if (req.signal?.aborted) {
+      error = 'Aborted';
+    } else if (name === 'TimeoutError' || deadline?.aborted) {
+      error = 'Engine timed out';
+    } else if (name === 'AbortError') {
+      error = 'Aborted';
+    }
     return {
       status: 'error',
       plots: [],
       series: {},
       events: [],
-      error: aborted ? 'Aborted' : msg,
-      diagnostics: [{ message: aborted ? 'Aborted' : msg, severity: 'error' }],
+      error,
+      diagnostics: [{ message: error, severity: 'error' }],
       meta: { ms, transport: 'rest' },
     };
   }

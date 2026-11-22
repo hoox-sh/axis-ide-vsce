@@ -56,6 +56,7 @@ import {
   lmToolJsonResult,
   normalizePickDataSource,
   pickDataIsInteractive,
+  dataPickDocFields,
   planConfigUpdates,
   planPickDataSettings,
   prepareLmTool,
@@ -66,12 +67,8 @@ import {
   type LmToolName,
   type SecretPresenceSnapshot,
 } from '../host/lm-tools';
-import {
-  defaultChartDocument,
-  parseChartDocument,
-  serializeChartDocument,
-} from '../editors/chart-document';
-import { applyChartDocumentQuiet } from '../editors/chart-editor';
+import { serializeChartDocument } from '../editors/chart-document';
+import { applyChartDocumentQuiet, resolveChartDocForPick } from '../editors/chart-editor';
 import { isCsvBarsPath, toStoredBarsPath } from '../host/csv-bars';
 import { PINE_LANGUAGE_ID, isPineFilePath, chartPathForPine, chartSaveLocationFromConfig } from '../host/open-chart';
 import { listLastChartFulls } from '../run/chart-bus';
@@ -164,15 +161,17 @@ async function applyStructuredPickData(input: Record<string, unknown>): Promise<
   const resolved = await resolveChartPath();
   if (!resolved.ok) return { ok: false, error: resolved.error };
 
-  let chartJson: string | null = null;
+  const chartUri = Uri.file(resolved.chartPath);
+  let diskText: string | null = null;
   try {
-    const bytes = await workspace.fs.readFile(Uri.file(resolved.chartPath));
-    chartJson = new TextDecoder().decode(bytes);
+    const bytes = await workspace.fs.readFile(chartUri);
+    diskText = new TextDecoder().decode(bytes);
   } catch {
-    chartJson = null;
+    diskText = null;
   }
-  const parsed = parseChartDocument(chartJson ?? '');
-  const chartDoc = parsed.ok ? parsed.doc : defaultChartDocument();
+  const picked = resolveChartDocForPick(chartUri, diskText);
+  if (!picked.ok) return { ok: false, error: picked.error };
+  const chartDoc = picked.doc;
 
   const symbol =
     typeof input.symbol === 'string' && input.symbol.trim()
@@ -212,13 +211,15 @@ async function applyStructuredPickData(input: Record<string, unknown>): Promise<
   }
 
   const venuePick = source === 'coinbase' || source === 'bybit' ? source : undefined;
-  const nextDoc = applyDataPickToDoc(chartDoc, {
-    symbol,
-    interval,
-    exchange: venuePick ?? exchange,
-    barsPath,
-  });
-  const chartUri = Uri.file(resolved.chartPath);
+  const nextDoc = applyDataPickToDoc(
+    chartDoc,
+    dataPickDocFields({
+      symbol,
+      interval,
+      barsPath,
+      venuePick,
+    }),
+  );
   await workspace.fs.writeFile(
     chartUri,
     new TextEncoder().encode(serializeChartDocument(nextDoc)),

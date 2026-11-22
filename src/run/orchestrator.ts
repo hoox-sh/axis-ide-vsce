@@ -127,6 +127,11 @@ export interface RunDeps {
     mode: RunMode;
     signal?: AbortSignal;
     inputs?: Record<string, unknown>;
+    /** Worker-style timeframe. Omitted when unset. */
+    timeframe?: string;
+    /** Inclusive window. Omitted when unset. */
+    fromBar?: number;
+    toBar?: number;
   }) => Promise<EngineRunResult>;
   /** When `engineId === 'local'`, managed `pyne-backend` sidecar. */
   runLocal?: (req: LocalRunRequest) => Promise<EngineRunResult>;
@@ -303,6 +308,9 @@ export class RunOrchestrator {
           mode: req.mode || 'auto',
           signal,
           inputs: req.inputs,
+          timeframe: req.timeframe,
+          fromBar: req.fromBar,
+          toBar: req.toBar,
         });
         if (
           result.status === 'error' &&

@@ -49,7 +49,7 @@ export type StartApplyDeps = {
 };
 
 export const READY_MESSAGE =
-  'Ready. Get bars with AXIS: Pick Data (Sample candles or CSV) or open examples/, then open a Pine script and press Ctrl+Enter (Cmd+Enter on a Mac). Sample candles are on by default.';
+  'Ready. Get bars with AXIS: Pick Data (Sample candles or CSV) or open examples/, then open a Pine script and press Ctrl+Enter (Cmd+Enter on a Mac). Sample applies when the chart has no barsPath.';
 export const HOSTED_UNREACHABLE_MESSAGE =
   'The hosted engine did not answer. The choice is saved. Try again when the network is up.';
 export const LOCAL_FAILED_MESSAGE =

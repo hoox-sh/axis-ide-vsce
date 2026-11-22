@@ -172,7 +172,12 @@ describe('desk labels', () => {
     expect(deskStatusTooltip({ ...snap, engineLabel: '  ', scriptName: '' })).toContain(
       'Engine Server.',
     );
-    expect(deskStatusTooltip({ ...snap, symbol: '', chartOpen: true })).toContain('No chart open');
+    expect(deskStatusTooltip({ ...snap, symbol: '', chartOpen: true })).toBe(
+      'AXIS chart. Chart open · — · CSV. Script orb.pine. Engine Pyodide. Click to open the AXIS side panel.',
+    );
+    expect(deskStatusTooltip({ ...snap, symbol: '  ', chartOpen: false })).toContain(
+      'No chart open',
+    );
   });
 
   test('data, engine, headline, and run labels', () => {
@@ -297,6 +302,7 @@ describe('desk html', () => {
     expect(html).toContain('class="btn__icon"');
     expect(html).toContain('class="pill__icon"');
     expect(html).toContain('stroke="currentColor"');
+    expect(html).toContain('href="command:axis.stopRun"');
     expect(html).toContain('class="btn__label">Run Script</span>');
     expect(html).toContain('class="btn__label">Open Chart</span>');
     expect(html).toContain('class="grid grid--primary"');
@@ -330,6 +336,7 @@ describe('desk html', () => {
     expect(running).toContain('.hoox { color: CanvasText; }');
     // Idle desk renders the static mark with data-run="idle" and no animation hook.
     const idle = renderDeskHtml(emptyDesk(), 'desk');
+    expect(idle).not.toContain('command:axis.stopRun');
     expect(idle).toContain('<svg class="hoox" data-run="idle"');
     expect(idle).not.toContain('<svg class="hoox" data-run="running"');
   });
@@ -443,7 +450,10 @@ describe('desk engine flowchart', () => {
     expect(flowWiring(html, 'local')).toBe('needs-setup');
     expect(flowWiring(html, 'pro')).toBe('needs-setup');
     expect(flowWiring(html, 'pyodide')).toBe('available');
-    expect(flowWiring(html, 'edge')).toBe('available');
+    expect(flowWiring(html, 'edge')).toBe('unwired');
+    expect(html).toContain('>Not wired<');
+    const edgeLi = html.match(/<li class="flow__node" data-engine="edge"[\s\S]*?<\/li>/);
+    expect(edgeLi?.[0] ?? '').not.toContain('<a');
     expectOneCurrent(html, 'server');
     expect(html).toContain('>Current<');
     expect(html).toContain('>Ready<');

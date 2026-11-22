@@ -56,6 +56,13 @@ export interface AxisChartDocV1 {
   barsPath: string;
   /** Absolute Pine path the chart was created from (tmp-located charts resolve scripts against it). Empty = unset. */
   sourceFile?: string;
+  /**
+   * Unknown top-level JSON keys, in file order. Not a schema field:
+   * `serializeChartDocument` writes each key back and omits this property.
+   * A run that `JSON.stringify`s the doc and parses it again is restored
+   * from this bag (see `takeUnknownTopLevel`).
+   */
+  unknownTopLevel?: Array<[string, unknown]>;
 }
 
 export type ParseChartOk = { ok: true; doc: AxisChartDocV1 };
@@ -88,10 +95,34 @@ function asString(value: unknown, fallback: string): string {
 }
 
 function asHistoryBars(value: unknown, fallback: number): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
-  // ≤0 / sub-min → schema default (fallback), never persist an empty/negative window.
-  const n = Math.floor(value);
-  return n < HISTORY_BARS_MIN ? fallback : n;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed !== '') {
+      const n = Number(trimmed);
+      if (Number.isFinite(n)) return asHistoryBars(n, fallback);
+    }
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    // ≤0 / sub-min → schema default (fallback), never persist an empty/negative window.
+    const n = Math.floor(value);
+    return n < HISTORY_BARS_MIN ? fallback : n;
+  }
+  // Missing means "use the default". A present non-numeric value must not
+  // become 1500 silently.
+  if (value !== undefined) {
+    let shown: string = typeof value;
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+      shown = String(value);
+    } else {
+      try {
+        shown = JSON.stringify(value);
+      } catch {
+        shown = typeof value;
+      }
+    }
+    logWarn(`chart document: historyBars ${shown} is not a finite number; using ${fallback}`);
+  }
+  return fallback;
 }
 
 function asArray(value: unknown, fallback: unknown[]): unknown[] {
@@ -118,12 +149,56 @@ function normalizeSchema(value: unknown): string {
   return schema;
 }
 
+const KNOWN_CHART_KEYS = new Set([
+  'schema',
+  'symbol',
+  'exchange',
+  'market',
+  'interval',
+  'historyBars',
+  'chartType',
+  'theme',
+  'panes',
+  'scripts',
+  'drawings',
+  'engine',
+  'source',
+  'barsPath',
+  'sourceFile',
+]);
+
+function isUnknownPair(value: unknown): value is [string, unknown] {
+  return Array.isArray(value) && value.length >= 2 && typeof value[0] === 'string';
+}
+
+/** Unknown top-level keys in insertion order. Our own bag round-trips; known keys do not. */
+function takeUnknownTopLevel(raw: Record<string, unknown>): Array<[string, unknown]> | undefined {
+  const out: Array<[string, unknown]> = [];
+  const seen = new Set<string>();
+  const push = (key: string, value: unknown): void => {
+    if (KNOWN_CHART_KEYS.has(key) || key === 'unknownTopLevel' || seen.has(key)) return;
+    seen.add(key);
+    out.push([key, value]);
+  };
+  for (const [key, value] of Object.entries(raw)) {
+    if (key === 'unknownTopLevel' && Array.isArray(value)) {
+      for (const pair of value) {
+        if (isUnknownPair(pair)) push(pair[0], pair[1]);
+      }
+      continue;
+    }
+    if (!KNOWN_CHART_KEYS.has(key)) push(key, value);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 /**
  * Merge a plain JSON object into a full chart doc (loose `axis.chart.v1`).
- * Missing fields take defaults; unknown keys are dropped.
+ * Missing fields take defaults. Unknown top-level keys are kept in order.
  */
 export function normalizeChartDocument(raw: Record<string, unknown>): AxisChartDocV1 {
   const base = defaultChartDocument();
+  const unknownTopLevel = takeUnknownTopLevel(raw);
   return {
     schema: normalizeSchema(raw.schema),
     symbol: asString(raw.symbol, base.symbol),
@@ -140,6 +215,7 @@ export function normalizeChartDocument(raw: Record<string, unknown>): AxisChartD
     source: asString(raw.source, base.source),
     barsPath: asString(raw.barsPath, base.barsPath).trim(),
     sourceFile: asString(raw.sourceFile, base.sourceFile ?? '').trim(),
+    ...(unknownTopLevel ? { unknownTopLevel } : {}),
   };
 }
 
@@ -342,9 +418,9 @@ export function writeScriptInputs(
   return { ...doc, scripts };
 }
 
-/** Serialize a chart document (stable key order, trailing newline). */
+/** Serialize a chart document (stable key order, trailing newline). Unknown keys follow, in order. */
 export function serializeChartDocument(doc: AxisChartDocV1): string {
-  const payload: AxisChartDocV1 = {
+  const payload: Record<string, unknown> = {
     schema: doc.schema,
     symbol: doc.symbol,
     exchange: doc.exchange,
@@ -361,5 +437,9 @@ export function serializeChartDocument(doc: AxisChartDocV1): string {
     barsPath: doc.barsPath,
     sourceFile: doc.sourceFile ?? '',
   };
+  for (const [key, value] of doc.unknownTopLevel ?? []) {
+    if (KNOWN_CHART_KEYS.has(key) || key === 'unknownTopLevel' || key in payload) continue;
+    payload[key] = value;
+  }
   return `${JSON.stringify(payload, null, 2)}\n`;
 }

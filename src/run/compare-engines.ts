@@ -23,7 +23,7 @@
 
 import type { ChartFullPayload } from '../protocol';
 import type { OhlcvBar } from '../host/mock-bars';
-import type { EngineRunResult } from './engine-http';
+import type { EngineRunResult, RunMode } from './engine-http';
 import type { StrategyTrade } from './run-envelope';
 import { scrubSecrets } from './scrub';
 import { isPlainObject } from '../shared/guards';
@@ -47,6 +47,57 @@ export type ComparePairInput = {
 export type ComparePair =
   | { ok: true; primary: CompareEngineId; secondary: CompareEngineId }
   | { ok: false; error: string };
+
+/**
+ * In-editor compare leg. Copies the run window the local and server legs
+ * already send (`timeframe`, `fromBar`, `toBar`). Omitted when unset.
+ */
+export function pyodideCompareRunRequest(input: {
+  script: string;
+  bars: OhlcvBar[];
+  mode: RunMode;
+  signal?: AbortSignal;
+  inputs?: Record<string, unknown>;
+  timeframe?: string;
+  fromBar?: number;
+  toBar?: number;
+}): {
+  script: string;
+  bars: OhlcvBar[];
+  mode: RunMode;
+  signal?: AbortSignal;
+  inputs?: Record<string, unknown>;
+  timeframe?: string;
+  fromBar?: number;
+  toBar?: number;
+} {
+  const req: {
+    script: string;
+    bars: OhlcvBar[];
+    mode: RunMode;
+    signal?: AbortSignal;
+    inputs?: Record<string, unknown>;
+    timeframe?: string;
+    fromBar?: number;
+    toBar?: number;
+  } = {
+    script: input.script,
+    bars: input.bars,
+    mode: input.mode,
+    signal: input.signal,
+    inputs: input.inputs,
+  };
+  if (typeof input.timeframe === 'string' && input.timeframe.trim()) {
+    req.timeframe = input.timeframe;
+  }
+  if (typeof input.fromBar === 'number' && Number.isFinite(input.fromBar)) {
+    req.fromBar = input.fromBar;
+  }
+  if (typeof input.toBar === 'number' && Number.isFinite(input.toBar)) {
+    req.toBar = input.toBar;
+  }
+  return req;
+}
 
 /** Default pair: server vs pyodide, else server vs local. */
 export function pickComparePair(input: ComparePairInput): ComparePair {

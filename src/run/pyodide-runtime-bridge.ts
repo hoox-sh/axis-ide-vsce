@@ -81,37 +81,91 @@ export async function installPynescriptRuntime(
   }
 }
 
+export type PyodideRunWindow = {
+  /** Worker-style timeframe (`1h`, `1M`). Omitted when unset. */
+  timeframe?: string;
+  /** Inclusive bar index. Omitted when unset. */
+  fromBar?: number;
+  /** Inclusive bar index. Omitted when unset. */
+  toBar?: number;
+  /**
+   * When aborted before the runner returns, the call rejects and does not
+   * hand back a success string. A sync `runPython` cannot be cancelled
+   * mid-call; pass `run` or use `runPythonAsync`.
+   */
+  signal?: AbortSignal;
+  /** Test seam. Defaults to `runPythonAsync`, else a resolved `runPython`. */
+  run?: (code: string) => Promise<unknown>;
+};
+
+function jsonLoads(name: string): string {
+  return `__import__("json").loads(${name})`;
+}
+
+function finiteIndex(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  return Math.trunc(value);
+}
+
 /**
  * Invoke in-Python ``run_script`` via globals JSON (same pattern as AXIS PWA).
- * Returns the JSON string Runtime produced.
+ * Returns the JSON string Runtime produced. Optional window fields are keyword
+ * arguments (`timeframe`, `from_bar`, `to_bar`) so older 3-arg calls stay valid.
  */
-export function callPyodideRunScript(
+export async function callPyodideRunScript(
   py: PyodideBridgeRuntime,
   script: string,
   bars: unknown,
   mode: string,
   inputs?: Record<string, unknown>,
-): string {
+  window?: PyodideRunWindow,
+): Promise<string> {
   const keys = ['_axis_script_json', '_axis_bars_json', '_axis_mode_json'];
   const g = py.globals;
   if (!g || typeof g.set !== 'function') {
     throw new Error('Pyodide runtime missing globals.set');
   }
+  if (window?.signal?.aborted) {
+    throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+  }
   g.set('_axis_script_json', JSON.stringify(script ?? ''));
   g.set('_axis_bars_json', JSON.stringify(bars ?? []));
   g.set('_axis_mode_json', JSON.stringify(mode ?? 'interpret'));
   let call =
-    'run_script(__import__("json").loads(_axis_script_json), ' +
-    '__import__("json").loads(_axis_bars_json), ' +
-    '__import__("json").loads(_axis_mode_json)';
+    `run_script(${jsonLoads('_axis_script_json')}, ` +
+    `${jsonLoads('_axis_bars_json')}, ` +
+    `${jsonLoads('_axis_mode_json')}`;
   if (inputs !== undefined) {
     g.set('_axis_inputs_json', JSON.stringify(inputs));
     keys.push('_axis_inputs_json');
-    call += ', None, __import__("json").loads(_axis_inputs_json)';
+    call += `, None, ${jsonLoads('_axis_inputs_json')}`;
   }
+  const kwargs: string[] = [];
+  const timeframe = typeof window?.timeframe === 'string' ? window.timeframe.trim() : '';
+  if (timeframe) {
+    g.set('_axis_tf_json', JSON.stringify(timeframe));
+    keys.push('_axis_tf_json');
+    kwargs.push(`timeframe=${jsonLoads('_axis_tf_json')}`);
+  }
+  const fromBar = finiteIndex(window?.fromBar);
+  if (fromBar !== undefined) kwargs.push(`from_bar=${fromBar}`);
+  const toBar = finiteIndex(window?.toBar);
+  if (toBar !== undefined) kwargs.push(`to_bar=${toBar}`);
+  if (kwargs.length > 0) call += `, ${kwargs.join(', ')}`;
   call += ')';
+  const exec =
+    window?.run ??
+    (typeof py.runPythonAsync === 'function'
+      ? (code: string) => py.runPythonAsync!(code)
+      : (code: string) => Promise.resolve(py.runPython(code)));
   try {
-    return String(py.runPython(call));
+    const raw = await exec(call);
+    // A sync runner has already finished; an async one can lose the race
+    // with Stop. Either way a late abort is not a success string.
+    if (window?.signal?.aborted) {
+      throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+    }
+    return String(raw);
   } finally {
     for (const key of keys) {
       try {

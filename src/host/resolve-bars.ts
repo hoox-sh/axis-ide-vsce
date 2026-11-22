@@ -119,6 +119,9 @@ export async function resolveHistoryBars(
     const doc = req.doc;
     const barsPath = typeof doc.barsPath === 'string' ? doc.barsPath.trim() : '';
     if (barsPath) {
+      if (req.signal?.aborted) {
+        return { ok: false, error: 'Aborted', reason: 'aborted' };
+      }
       const roots = (req.pathRoots ?? []).filter(
         (r): r is string => typeof r === 'string' && Boolean(r.trim()),
       );
@@ -131,6 +134,9 @@ export async function resolveHistoryBars(
           return fs.readFile(p, 'utf8');
         });
       const csv = await loadOhlcvCsvFile(resolved.fsPath, read);
+      if (req.signal?.aborted) {
+        return { ok: false, error: 'Aborted', reason: 'aborted' };
+      }
       if (!csv.ok) return { ok: false, error: csv.error };
       return { ok: true, source: 'csv', bars: csv.bars, useMockBars: false };
     }

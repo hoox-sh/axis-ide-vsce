@@ -33,6 +33,7 @@ import {
   translateStoredInputs,
   writeScriptInputs,
 } from './chart-document';
+import { setLogSink } from '../host/logger';
 import { declarePineInputs } from '../run/pine-inputs';
 
 describe('chart document helpers', () => {
@@ -325,5 +326,51 @@ describe('chart document helpers', () => {
     const result = parseChartDocument(hostile);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toContain('parse failed');
+  });
+
+  test('round-trips unknown keys and coerces numeric historyBars', () => {
+    const parsed = parseChartDocument(
+      '{"schema":"axis.chart.v1","notes":"x","vendor":1,"historyBars":"500"}',
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.doc.historyBars).toBe(500);
+    expect(parsed.doc.unknownTopLevel).toEqual([
+      ['notes', 'x'],
+      ['vendor', 1],
+    ]);
+    const text = serializeChartDocument(parsed.doc);
+    expect(text).not.toContain('unknownTopLevel');
+    expect(text.indexOf('"notes"')).toBeLessThan(text.indexOf('"vendor"'));
+    const again = JSON.parse(text) as { notes: string; vendor: number; historyBars: number };
+    expect(again.notes).toBe('x');
+    expect(again.vendor).toBe(1);
+    expect(again.historyBars).toBe(500);
+    const viaRun = parseChartDocument(JSON.stringify(parsed.doc));
+    expect(viaRun.ok).toBe(true);
+    if (viaRun.ok) {
+      expect(viaRun.doc.unknownTopLevel).toEqual([
+        ['notes', 'x'],
+        ['vendor', 1],
+      ]);
+    }
+  });
+
+  test('non-numeric historyBars warns instead of silently becoming 1500', () => {
+    const warns: string[] = [];
+    setLogSink((level, message) => {
+      if (level === 'warn') warns.push(message);
+    });
+    try {
+      const bad = normalizeChartDocument({ historyBars: 'nope' });
+      expect(bad.historyBars).toBe(1500);
+      expect(warns.some((line) => line.includes('historyBars'))).toBe(true);
+      warns.length = 0;
+      const missing = normalizeChartDocument({ symbol: 'BTC/USDT' });
+      expect(missing.historyBars).toBe(1500);
+      expect(warns.length).toBe(0);
+    } finally {
+      setLogSink(null);
+    }
   });
 });

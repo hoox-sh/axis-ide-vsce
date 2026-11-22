@@ -32,13 +32,20 @@ describe('scanPineLookahead', () => {
     const src = `//@version=6
 indicator("x")
 a = request.security(syminfo.tickerid, "D", close)
+a2 = security(syminfo.tickerid, "D", close)
+a3 = request.security_lower_tf(syminfo.tickerid, "1", close)
 b = close
 c = barmerge.lookahead_on
 strategy("s", calc_on_every_tick=true)
 `;
     const r = scanPineLookahead(src);
     expect(r.tainted).toBe(true);
-    expect(r.hits.some((h) => h.kind === 'security')).toBe(true);
+    const securityHits = r.hits.filter((h) => h.kind === 'security');
+    expect(securityHits.length).toBeGreaterThanOrEqual(3);
+    expect(securityHits.some((h) => h.text.includes('security(') && !h.text.includes('request.'))).toBe(
+      true,
+    );
+    expect(securityHits.some((h) => h.text.includes('security_lower_tf'))).toBe(true);
     expect(r.hits.some((h) => h.kind === 'lookahead_on')).toBe(true);
     expect(r.hits.some((h) => h.kind === 'calc_on_every_tick')).toBe(true);
   });

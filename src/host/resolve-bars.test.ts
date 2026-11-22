@@ -59,6 +59,25 @@ function seams(): {
 }
 
 describe('resolveHistoryBars (shared chart/run source)', () => {
+  test('a pre-aborted signal does not read a barsPath CSV', async () => {
+    const ac = new AbortController();
+    ac.abort();
+    let reads = 0;
+    const result = await resolveHistoryBars({
+      doc: { ...DOC, barsPath: 'fixtures/sample-bars.csv' },
+      pathRoots: ['/ws'],
+      signal: ac.signal,
+      readText: () => {
+        reads += 1;
+        return 'time,open,high,low,close,volume\n1,1,1,1,1,1\n';
+      },
+    });
+    expect(reads).toBe(0);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toBe('aborted');
+  });
+
   test('CSV beats Sample and does not call either venue', async () => {
     const { coinbase, bybit, counts } = seams();
     const csv = 'time,open,high,low,close,volume\n1700000000,1,2,0.5,1.5,9\n';

@@ -308,10 +308,13 @@ export function deskStatusText(snap: DeskSnapshot): string {
 
 export function deskStatusTooltip(snap: DeskSnapshot): string {
   const symbol = snap.symbol.trim();
-  const where =
-    snap.chartOpen && symbol
-      ? `${symbol} · ${snap.interval.trim() || '—'} · ${deskDataLabel(snap)}`
-      : 'No chart open';
+  const interval = snap.interval.trim() || '—';
+  const data = deskDataLabel(snap);
+  const where = !snap.chartOpen
+    ? 'No chart open'
+    : symbol
+      ? `${symbol} · ${interval} · ${data}`
+      : `Chart open · ${interval} · ${data}`;
   const script = snap.scriptName.trim() ? ` Script ${snap.scriptName.trim()}.` : '';
   const engine = ` Engine ${snap.engineLabel.trim() || 'Server'}.`;
   return `AXIS chart. ${where}.${script}${engine} Click to open the AXIS side panel.`;
@@ -447,9 +450,15 @@ function actionLink(action: DeskAction): string {
   return `<a class="${klass}" href="command:${escapeHtml(action.command)}">${icon}<span class="btn__label">${escapeHtml(action.label)}</span></a>`;
 }
 
-function groupHtml(group: DeskActionGroup): string {
-  const primary = group.actions.filter((action) => action.primary);
-  const secondary = group.actions.filter((action) => !action.primary);
+function actionsFor(group: DeskActionGroup, run: DeskRunState): readonly DeskAction[] {
+  if (run === 'running') return group.actions;
+  return group.actions.filter((action) => action.command !== 'axis.stopRun');
+}
+
+function groupHtml(group: DeskActionGroup, run: DeskRunState): string {
+  const visible = actionsFor(group, run);
+  const primary = visible.filter((action) => action.primary);
+  const secondary = visible.filter((action) => !action.primary);
   const blocks: string[] = [];
   if (primary.length > 0) {
     blocks.push(
@@ -464,14 +473,14 @@ function groupHtml(group: DeskActionGroup): string {
 
 export type DeskEngineId = 'server' | 'local' | 'pro' | 'pyodide' | 'edge';
 
-export type DeskWiringState = 'current' | 'available' | 'needs-setup';
+export type DeskWiringState = 'current' | 'available' | 'needs-setup' | 'unwired';
 
 export type DeskFlowNode = {
   id: string;
   title: string;
   opportunity: string;
   wiring: DeskWiringState;
-  stateLabel: 'Current' | 'Ready' | 'Needs setup';
+  stateLabel: 'Current' | 'Ready' | 'Needs setup' | 'Not wired';
 };
 
 export type DeskEngineNode = DeskFlowNode & { id: DeskEngineId };
@@ -491,6 +500,7 @@ const DESK_FLOW_NODES: readonly {
 function wiringWord(state: DeskWiringState): DeskEngineNode['stateLabel'] {
   if (state === 'current') return 'Current';
   if (state === 'needs-setup') return 'Needs setup';
+  if (state === 'unwired') return 'Not wired';
   return 'Ready';
 }
 
@@ -512,6 +522,8 @@ function engineReady(id: DeskEngineId, facts: DeskEngineFacts): boolean {
       return facts.proKeyPresent;
     case 'pyodide':
       return facts.allowPyodide;
+    case 'edge':
+      return false;
     default:
       return true;
   }
@@ -524,9 +536,11 @@ export function deskEngineNodes(facts: DeskEngineFacts): DeskEngineNode[] {
     const wiring: DeskWiringState =
       node.id === current
         ? 'current'
-        : engineReady(node.id, normalized)
-          ? 'available'
-          : 'needs-setup';
+        : node.id === 'edge'
+          ? 'unwired'
+          : engineReady(node.id, normalized)
+            ? 'available'
+            : 'needs-setup';
     return { ...node, wiring, stateLabel: wiringWord(wiring) };
   });
 }
@@ -538,7 +552,7 @@ export function deskWiringLabel(facts: DeskEngineFacts): string {
 }
 
 function flowGlyph(wiring: DeskWiringState): string {
-  if (wiring === 'needs-setup') {
+  if (wiring === 'needs-setup' || wiring === 'unwired') {
     return '<svg class="flow__glyph" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="4.75" y="4.75" width="6.5" height="6.5" fill="transparent" stroke="currentColor" stroke-width="1.5"/></svg>';
   }
   const fill = wiring === 'current' ? 'currentColor' : 'transparent';
@@ -629,7 +643,7 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     size: 12,
     className: 'pill__icon',
   });
-  const groups = DESK_ACTIONS.map((group) => groupHtml(group)).join('');
+  const groups = DESK_ACTIONS.map((group) => groupHtml(group, snap.run)).join('');
   const sessionClass = emptySession ? 'session session--empty' : 'session';
   const metaClass = emptySession ? 'meta meta--empty' : 'meta';
   const css = `  :root {
@@ -774,6 +788,10 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
   .flow__node[data-wiring="current"] .flow__glyph,
   .flow__node[data-wiring="current"] .flow__state {
     color: var(--vscode-textLink-foreground, Highlight);
+  }
+  .flow__node[data-wiring="unwired"] .flow__glyph,
+  .flow__node[data-wiring="unwired"] .flow__state {
+    color: var(--vscode-disabledForeground, GrayText);
   }
   .flow__share {
     display: grid;
@@ -1048,7 +1066,7 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     <p class="engine">Engine · ${engine}${auto}</p>
   </header>
   ${groups}
-  <p class="hint">Ctrl+Enter or Cmd+Enter runs the open script. Stop cancels a run.</p>
+  <p class="hint">${snap.run === 'running' ? 'Ctrl+Enter or Cmd+Enter runs the open script. Stop cancels a run.' : 'Ctrl+Enter or Cmd+Enter runs the open script.'}</p>
 `;
   return buildHtmlDoc({
     title: 'AXIS',

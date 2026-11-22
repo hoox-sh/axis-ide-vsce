@@ -658,6 +658,37 @@ describe('postEngineRun', () => {
     expect(result.error).toContain('ECONNREFUSED');
   });
 
+  test('TimeoutError is Engine timed out, not Aborted', async () => {
+    const fetchImpl: FetchLike = async () => {
+      const err = new Error('The operation was aborted due to timeout');
+      err.name = 'TimeoutError';
+      throw err;
+    };
+    const result = await postEngineRun({
+      endpoint: DEFAULT_ENGINE_ENDPOINT,
+      script: 'x',
+      bars: SAMPLE_BARS,
+      mode: 'auto',
+      fetchImpl,
+    });
+    expect(result.error).toBe('Engine timed out');
+  });
+
+  test('a connection timeout message is not rewritten to Aborted', async () => {
+    const fetchImpl: FetchLike = async () => {
+      throw new Error('connection timeout');
+    };
+    const result = await postEngineRun({
+      endpoint: DEFAULT_ENGINE_ENDPOINT,
+      script: 'x',
+      bars: SAMPLE_BARS,
+      mode: 'auto',
+      fetchImpl,
+    });
+    expect(result.error).toBe('connection timeout');
+    expect(result.error).not.toBe('Aborted');
+  });
+
   test('AbortError maps to Aborted', async () => {
     const fetchImpl: FetchLike = async () => {
       const err = new Error('aborted');

@@ -52,6 +52,12 @@ export type PyodideRunRequest = {
   mode?: RunMode;
   signal?: AbortSignal;
   inputs?: Record<string, unknown>;
+  /** Worker-style timeframe. Optional so existing callers still typecheck. */
+  timeframe?: string;
+  /** Inclusive window start. Optional. */
+  fromBar?: number;
+  /** Inclusive window end. Optional. */
+  toBar?: number;
 };
 
 function smokeNumber(value: unknown): number | null {
@@ -126,9 +132,9 @@ export function createPyodideCalculator(opts: {
 
   const loadState = () => ({ wasmLoaded, runtimeReady, error });
 
-  async function boot(signal?: AbortSignal): Promise<void> {
+  /** Shared load. Must not close over a caller signal (RL-12). */
+  async function boot(): Promise<void> {
     if (runtime && wasmLoaded && runtimeReady) return;
-    if (signal?.aborted) throw new Error('Aborted');
     if (!runtime || !wasmLoaded) {
       const timeout = opts.loadTimeoutMs ?? PYODIDE_LOAD_TIMEOUT_MS;
       const py = await withTimeout(
@@ -136,7 +142,6 @@ export function createPyodideCalculator(opts: {
         timeout,
         `Pyodide load timed out after ${timeout}ms`,
       );
-      if (signal?.aborted) throw new Error('Aborted');
       await smokeOnePlusOne(py);
       runtime = py;
       wasmLoaded = true;
@@ -146,7 +151,6 @@ export function createPyodideCalculator(opts: {
     if (!py) throw new Error('Pyodide runtime missing after load');
     try {
       if (opts.install) await opts.install(py);
-      if (signal?.aborted) throw new Error('Aborted');
       const smoke = py.runPython(PYODIDE_RUNTIME_SMOKE);
       if (!pyodideRuntimeSmokeOk(smoke)) {
         throw new Error(PYODIDE_PINE_WHEEL_NEXT);
@@ -159,6 +163,10 @@ export function createPyodideCalculator(opts: {
     }
   }
 
+  function abortedStatus(): PyodideRuntimeStatus {
+    return { ...pyodideRuntimeStatus(true), ready: false, reason: 'Aborted' };
+  }
+
   async function ensureLoaded(allowed: boolean, signal?: AbortSignal): Promise<PyodideRuntimeStatus> {
     if (!allowed) {
       wasmLoaded = false;
@@ -167,18 +175,21 @@ export function createPyodideCalculator(opts: {
       error = undefined;
       return pyodideRuntimeStatus(false);
     }
-    if (wasmLoaded && runtimeReady && runtime) return pyodideRuntimeStatus(true, loadState());
-    try {
-      booting ??= boot(signal).finally(() => {
-        booting = null;
-      });
-      await booting;
-    } catch (e) {
-      wasmLoaded = false;
-      runtimeReady = false;
-      runtime = null;
-      error = errorMessage(e);
+    if (!(wasmLoaded && runtimeReady && runtime)) {
+      try {
+        booting ??= boot().finally(() => {
+          booting = null;
+        });
+        await booting;
+      } catch (e) {
+        wasmLoaded = false;
+        runtimeReady = false;
+        runtime = null;
+        error = errorMessage(e);
+      }
     }
+    // This waiter's signal only. A cancelled boot must not wipe a shared load.
+    if (signal?.aborted) return abortedStatus();
     return pyodideRuntimeStatus(true, loadState());
   }
 
@@ -204,30 +215,48 @@ export function createPyodideCalculator(opts: {
         );
       }
       const st = await ensureLoaded(true, req.signal);
-      if (!st.ready || !runtime) {
-        return mapEngineResponse(
-          { status: 'error', error: st.reason, error_kind: wasmLoaded ? 'wheel' : 'load' },
-          { ms: Date.now() - t0 },
-        );
-      }
       if (req.signal?.aborted) {
         return mapEngineResponse(
           { status: 'error', error: 'Aborted', error_kind: 'aborted' },
           { ms: Date.now() - t0 },
         );
       }
+      if (!st.ready || !runtime) {
+        return mapEngineResponse(
+          { status: 'error', error: st.reason, error_kind: wasmLoaded ? 'wheel' : 'load' },
+          { ms: Date.now() - t0 },
+        );
+      }
       try {
-        const json = callPyodideRunScript(
+        const json = await callPyodideRunScript(
           runtime,
           req.script,
           barsForPine(req.bars),
           req.mode || 'interpret',
           req.inputs,
+          {
+            timeframe: req.timeframe,
+            fromBar: req.fromBar,
+            toBar: req.toBar,
+            signal: req.signal,
+          },
         );
+        if (req.signal?.aborted) {
+          return mapEngineResponse(
+            { status: 'error', error: 'Aborted', error_kind: 'aborted' },
+            { ms: Date.now() - t0 },
+          );
+        }
         const mapped = mapEngineResponse(parseRuntimeJson(json), { ms: Date.now() - t0 });
         mapped.meta.wheel = pyodideWheelBannerName();
         return mapped;
       } catch (e) {
+        if (req.signal?.aborted || (e instanceof Error && e.name === 'AbortError')) {
+          return mapEngineResponse(
+            { status: 'error', error: 'Aborted', error_kind: 'aborted' },
+            { ms: Date.now() - t0 },
+          );
+        }
         const msg = errorMessage(e);
         return mapEngineResponse(
           { status: 'error', error: msg, error_kind: 'runtime' },

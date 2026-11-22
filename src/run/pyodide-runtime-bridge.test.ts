@@ -86,7 +86,7 @@ describe('pyodide runtime bridge', () => {
     ).rejects.toThrow(/micropip.install/);
   });
 
-  test('callPyodideRunScript uses globals JSON and optional inputs', () => {
+  test('callPyodideRunScript uses globals JSON and optional inputs', async () => {
     const keys: string[] = [];
     const deleted: string[] = [];
     let call = '';
@@ -104,17 +104,57 @@ describe('pyodide runtime bridge', () => {
         },
       },
     };
-    const out = callPyodideRunScript(py, 'plot(close)', [{ close: 1 }], 'interpret', { Length: 2 });
+    const out = await callPyodideRunScript(py, 'plot(close)', [{ close: 1 }], 'interpret', { Length: 2 });
     expect(out).toContain('success');
     expect(call).toContain('run_script');
     expect(keys).toContain('_axis_inputs_json');
     expect(deleted).toContain('_axis_script_json');
   });
 
-  test('callPyodideRunScript requires globals; delete throw is swallowed', () => {
-    expect(() =>
+  test('callPyodideRunScript puts timeframe and the bar window on the Python call', async () => {
+    let call = '';
+    const py: PyodideBridgeRuntime = {
+      runPython: (code) => {
+        call = code;
+        return '{}';
+      },
+      globals: { set: () => {}, delete: () => {} },
+    };
+    await callPyodideRunScript(py, 'x', [], 'interpret', undefined, {
+      timeframe: '1h',
+      fromBar: 2,
+      toBar: 9,
+    });
+    expect(call).toContain('run_script(');
+    expect(call).toContain('timeframe=');
+    expect(call).toContain('_axis_tf_json');
+    expect(call).toContain('from_bar=2');
+    expect(call).toContain('to_bar=9');
+  });
+
+  test('an aborted injected runner does not return the script result', async () => {
+    const ac = new AbortController();
+    let ran = false;
+    const py: PyodideBridgeRuntime = {
+      runPython: () => '{"status":"success"}',
+      globals: { set: () => {}, delete: () => {} },
+    };
+    const pending = callPyodideRunScript(py, 'x', [], 'interpret', undefined, {
+      signal: ac.signal,
+      run: async () => {
+        ran = true;
+        ac.abort();
+        return '{"status":"success"}';
+      },
+    });
+    await expect(pending).rejects.toThrow(/Aborted/);
+    expect(ran).toBe(true);
+  });
+
+  test('callPyodideRunScript requires globals; delete throw is swallowed', async () => {
+    await expect(
       callPyodideRunScript({ runPython: () => '' }, 'x', [], 'interpret'),
-    ).toThrow(/globals.set/);
+    ).rejects.toThrow(/globals.set/);
     const py: PyodideBridgeRuntime = {
       runPython: () => '{}',
       globals: {
@@ -124,7 +164,7 @@ describe('pyodide runtime bridge', () => {
         },
       },
     };
-    expect(callPyodideRunScript(py, 'x', [], 'auto')).toBe('{}');
+    expect(await callPyodideRunScript(py, 'x', [], 'auto')).toBe('{}');
   });
 
   test('install uses sync runPython when async missing', async () => {

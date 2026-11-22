@@ -47,23 +47,71 @@ import { DEFAULT_ENGINE_ENDPOINT, mapToWorkerTimeframe } from './engine-http';
 import type { RunMode } from './orchestrator';
 import { errorMessage } from '../shared/guards';
 
-/** Last `chart.viewport` from the webview (logical from/to). */
-let lastViewport: { from: number; to: number } | undefined;
+type ViewportSlot = { from: number; to: number; barCount?: number };
 
-/** Record visible range reported by the chart webview. Never throws. */
-export function recordChartViewport(from: number, to: number): void {
+/**
+ * Visible range per series key. A process-global slot leaked one chart's
+ * zoom onto every later run (RL-1). Missing key is not stored.
+ */
+const viewports = new Map<string, ViewportSlot>();
+
+/**
+ * Record visible range for one series. `seriesKey` is required to store;
+ * a call without it is ignored so an unkeyed report cannot stick globally.
+ * `barCount` is the length the range was measured against; a later resolve
+ * with a different length drops the slot. Never throws.
+ */
+export function recordChartViewport(
+  from: number,
+  to: number,
+  seriesKey?: string,
+  barCount?: number,
+): void {
   if (!Number.isFinite(from) || !Number.isFinite(to)) return;
-  lastViewport = { from, to };
+  const key = typeof seriesKey === 'string' ? seriesKey.trim() : '';
+  if (!key) return;
+  const slot: ViewportSlot = { from, to };
+  if (typeof barCount === 'number' && Number.isFinite(barCount) && barCount > 0) {
+    slot.barCount = Math.floor(barCount);
+  }
+  viewports.set(key, slot);
 }
 
-/** Copy of last reported viewport, if any. */
-export function lastChartViewport(): { from: number; to: number } | undefined {
-  return lastViewport ? { from: lastViewport.from, to: lastViewport.to } : undefined;
+/** Copy of the viewport stored for `seriesKey`, if any. Unknown key → none. */
+export function lastChartViewport(seriesKey?: string): { from: number; to: number } | undefined {
+  const key = typeof seriesKey === 'string' ? seriesKey.trim() : '';
+  if (!key) return undefined;
+  const slot = viewports.get(key);
+  return slot ? { from: slot.from, to: slot.to } : undefined;
 }
 
-/** Test-only: drop cached viewport. */
+/** Test-only: drop cached viewports. */
 export function resetChartViewportForTests(): void {
-  lastViewport = undefined;
+  viewports.clear();
+}
+
+/**
+ * Viewport for this series, or undefined (caller uses the full window).
+ * Drops the slot when the recorded bar count differs, or when the range
+ * lies outside the current length (the count changed and was not recorded).
+ */
+function viewportForSeries(
+  seriesKey: string,
+  barCount: number,
+): { from: number; to: number } | undefined {
+  const slot = viewports.get(seriesKey);
+  if (!slot) return undefined;
+  if (slot.barCount !== undefined && slot.barCount !== barCount) {
+    viewports.delete(seriesKey);
+    return undefined;
+  }
+  const lo = Math.floor(Math.min(slot.from, slot.to));
+  const hi = Math.floor(Math.max(slot.from, slot.to));
+  if (lo >= barCount || hi >= barCount) {
+    viewports.delete(seriesKey);
+    return undefined;
+  }
+  return { from: slot.from, to: slot.to };
 }
 
 /**
@@ -183,7 +231,11 @@ export function runWindowFields(
 function finishRunContext(ctx: ResolvedRunContext, scriptSource?: string): ResolvedRunContext {
   return {
     ...withDocInputs(ctx, scriptSource),
-    ...runWindowFields(ctx.doc.interval, ctx.bars.length, lastViewport),
+    ...runWindowFields(
+      ctx.doc.interval,
+      ctx.bars.length,
+      viewportForSeries(ctx.seriesKey, ctx.bars.length),
+    ),
   };
 }
 

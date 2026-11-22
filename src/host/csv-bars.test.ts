@@ -28,6 +28,17 @@ import {
 } from './csv-bars';
 
 describe('parseOhlcvCsv', () => {
+  test('millisecond stamps below 1e12 and current ms both become unix seconds', () => {
+    const early = parseOhlcvCsv('time,open,high,low,close,volume\n946684800000,1,1,1,1,1\n');
+    expect(early.ok).toBe(true);
+    if (!early.ok) return;
+    expect(early.bars[0]?.time).toBe(946684800);
+    const current = parseOhlcvCsv('time,open,high,low,close,volume\n1704067200000,1,1,1,1,1\n');
+    expect(current.ok).toBe(true);
+    if (!current.ok) return;
+    expect(current.bars[0]?.time).toBe(1704067200);
+  });
+
   test('header aliases, ms timestamps, and skip bad rows', () => {
     const r = parseOhlcvCsv(
       't,o,h,l,c,v\n1700000000000,1,2,0.5,1.5,9\nbad\n1700000060,2,3,1,2.5,4\n',

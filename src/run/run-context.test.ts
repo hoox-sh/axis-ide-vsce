@@ -100,13 +100,14 @@ describe('resolveRunContext', () => {
   });
 
   test('maps interval aliases and prefers recorded viewport over full window', async () => {
-    recordChartViewport(Number.NaN, 1);
-    expect(lastChartViewport()).toBeUndefined();
-    recordChartViewport(12.2, 40.8);
-    const snap = lastChartViewport();
+    const key = '|spot||1H';
+    recordChartViewport(Number.NaN, 1, key);
+    expect(lastChartViewport(key)).toBeUndefined();
+    recordChartViewport(12.2, 40.8, key, 80);
+    const snap = lastChartViewport(key);
     expect(snap).toEqual({ from: 12.2, to: 40.8 });
     if (snap) snap.from = 99;
-    expect(lastChartViewport()).toEqual({ from: 12.2, to: 40.8 });
+    expect(lastChartViewport(key)).toEqual({ from: 12.2, to: 40.8 });
     const json = JSON.stringify({
       schema: 'axis.chart.v1',
       interval: '1H',
@@ -115,11 +116,31 @@ describe('resolveRunContext', () => {
     const result = await resolveRunContext(json);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
+    expect(result.ctx.seriesKey).toBe(key);
     expect(result.ctx.timeframe).toBe('1h');
     expect(result.ctx.fromBar).toBe(12);
     expect(result.ctx.toBar).toBe(40);
     resetChartViewportForTests();
-    expect(lastChartViewport()).toBeUndefined();
+    expect(lastChartViewport(key)).toBeUndefined();
+  });
+
+  test('a viewport recorded for one series does not window a different symbol', async () => {
+    recordChartViewport(1400, 1499, '|spot||1H', 1500);
+    const result = await resolveRunContext(
+      JSON.stringify({
+        schema: 'axis.chart.v1',
+        symbol: 'ETH/USDT',
+        exchange: 'binance',
+        interval: '5m',
+        historyBars: 80,
+      }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.ctx.seriesKey).toBe('binance|spot|ETH/USDT|5m');
+    expect(result.ctx.bars.length).toBe(80);
+    expect(result.ctx.fromBar).toBe(0);
+    expect(result.ctx.toBar).toBe(79);
   });
 
   test('copies scripts[].inputs onto run context', async () => {

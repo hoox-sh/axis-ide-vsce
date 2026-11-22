@@ -142,11 +142,11 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
       <button type="button" id="tool-fullscreen" class="chart-toolbar__btn" data-chrome="fullscreen" aria-pressed="false" title="Fullscreen" aria-label="Fullscreen">${axisIconLabel('fullscreen', 'Full', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
       <button type="button" id="tool-open-source" class="chart-toolbar__btn" data-chrome="open-source" title="Open source" aria-label="Open source">${axisIconLabel('source', 'Source', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
       <button type="button" id="tool-live-safe" class="chart-toolbar__btn" data-chrome="live-safe" aria-pressed="false" hidden title="Hide plots when static lookahead grep fired (not a live-safe proof)" aria-label="Live-safe">${axisIconLabel('live-safe', 'Live-safe', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
-      <div id="chart-hud" class="chart-plugins" aria-label="Chart HUD">
+      <div id="chart-hud" class="chart-plugins">
         <span id="chart-plot-count" class="chart-plugins__chip" hidden></span>
         <span id="chart-window-chip" class="chart-plugins__chip" hidden></span>
         <span id="chart-alerts-chip" class="chart-plugins__chip" hidden></span>
-        <div id="chart-plugins" class="chart-plugins" hidden aria-label="Active plugins"></div>
+        <div id="chart-plugins" class="chart-plugins" hidden></div>
       </div>
       <span id="chart-run-status" class="chart-run-status" role="status" hidden></span>
       <div id="chart-debug" class="chart-debug" role="group" aria-label="Bar step">
@@ -167,7 +167,7 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
         <button type="button" id="chart-toggle-oscillator-pane" class="chart-toolbar__btn" data-chrome="pane-oscillator" aria-pressed="true" title="Collapse or expand the oscillator pane" aria-label="Oscillator pane">Osc</button>
       </div>
     </div>
-    <div id="chart-legend" class="chart-legend" aria-label="Legend">
+    <div id="chart-legend" class="chart-legend">
       <span id="chart-legend-title" class="chart-legend__title">AXIS</span>
       <ul id="chart-legend-plots" class="chart-legend__plots"></ul>
     </div>
@@ -207,6 +207,7 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
         <button type="button" id="chart-inputs-close" class="chart-modal__close" title="Close inputs" aria-label="Close inputs"><span aria-hidden="true">×</span></button>
       </header>
       <div id="chart-inputs-fields" class="chart-inputs__fields"></div>
+      <p id="chart-inputs-errors" class="chart-inputs__announcer" aria-live="polite"></p>
       <footer class="chart-modal__foot">
         <button type="button" id="chart-inputs-dismiss" class="chart-toolbar__btn" title="Dismiss inputs" aria-label="Dismiss inputs">Close</button>
         <button type="button" id="chart-inputs-apply" class="chart-toolbar__btn" title="Apply these values and run" aria-label="Apply these values and run">${axisIconLabel('apply', 'Apply', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>

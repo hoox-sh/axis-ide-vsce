@@ -54,6 +54,7 @@ import { recordChartViewport } from '../run/run-context';
 import {
   type AxisChartDocV1,
   CHART_VIEW_TYPE,
+  defaultChartDocument,
   parseChartDocument,
   serializeChartDocument,
 } from './chart-document';
@@ -94,6 +95,49 @@ export function applyChartDocumentQuiet(uri: Uri, next: AxisChartDocV1): boolean
   if (!doc) return false;
   doc.replaceQuiet(next);
   return true;
+}
+
+/** In-memory chart doc when this URI is open. Pick Data must start here, not from disk. */
+export function openChartDocumentData(uri: { toString(): string }): AxisChartDocV1 | undefined {
+  return openChartDocuments.get(uri.toString())?.documentData;
+}
+
+/**
+ * Chart body for Pick Data. An open document wins over disk (unsaved drawings
+ * and inputs). A missing file is a blank doc. Invalid JSON is an error — callers
+ * must not write defaults over it.
+ */
+export function resolveChartDocForPick(
+  uri: { toString(): string },
+  diskText: string | null,
+): { ok: true; doc: AxisChartDocV1 } | { ok: false; error: string } {
+  const open = openChartDocuments.get(uri.toString());
+  if (open) return { ok: true, doc: open.documentData };
+  if (diskText === null) return { ok: true, doc: defaultChartDocument() };
+  const parsed = parseChartDocument(diskText);
+  if (!parsed.ok) return { ok: false, error: parsed.error };
+  return { ok: true, doc: parsed.doc };
+}
+
+/** Basename for the desk script label. Non-Pine focus with no chart clears the sticky name. */
+export function deskScriptLabel(input: {
+  activePath: string;
+  activeIsPine: boolean;
+  chartOpen: boolean;
+  chartSourcePath: string;
+}): string {
+  const base = (filePath: string): string => {
+    const norm = String(filePath ?? '').replace(/\\/g, '/');
+    const slash = norm.lastIndexOf('/');
+    return slash >= 0 ? norm.slice(slash + 1) : norm;
+  };
+  if (input.activeIsPine && input.activePath && isPineFilePath(input.activePath)) {
+    return base(input.activePath);
+  }
+  if (!input.chartOpen) return '';
+  const source = input.chartSourcePath.trim();
+  if (source && isPineFilePath(source)) return base(source);
+  return '';
 }
 
 function themeBodyClass(kind: ColorThemeKind): string {
@@ -138,13 +182,29 @@ export class AxisChartDocument implements CustomDocument {
   readonly onDidRefresh = this._onDidRefresh.event;
 
   private _doc: AxisChartDocV1;
+  private _uri: Uri;
   private _disposed = false;
 
-  private constructor(
-    readonly uri: Uri,
-    doc: AxisChartDocV1,
-  ) {
+  private constructor(uri: Uri, doc: AxisChartDocV1) {
+    this._uri = uri;
     this._doc = doc;
+  }
+
+  get uri(): Uri {
+    return this._uri;
+  }
+
+  /**
+   * Point this document at `destination` after a successful Save As.
+   * Backup writes must not call this — they keep the live URI.
+   */
+  retarget(destination: Uri): void {
+    const prev = this._uri.toString();
+    const next = destination.toString();
+    if (prev === next) return;
+    if (openChartDocuments.get(prev) === this) openChartDocuments.delete(prev);
+    this._uri = destination;
+    openChartDocuments.set(next, this);
   }
 
   /**
@@ -400,19 +460,29 @@ function readChartHostSettings(): ChartHostSettings {
   };
 }
 
-/** Text of the active Pine editor, when there is one (freshest possible source). */
-function activePineText(): string | undefined {
+function pathsEqual(a: string, b: string): boolean {
+  const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  return norm(a) === norm(b);
+}
+
+/**
+ * Active Pine buffer only when it is this chart's resolved source.
+ * A different Pine editor must not validate or rerun on this chart.
+ */
+function activePineTextIfSource(
+  sourcePath: string | undefined,
+): { text: string; path: string } | undefined {
+  if (!sourcePath) return undefined;
   try {
     const active = window.activeTextEditor?.document;
     if (!active) return undefined;
     const fsPath = active.uri.scheme === 'file' ? active.uri.fsPath : '';
-    if (active.languageId === PINE_LANGUAGE_ID || (fsPath && isPineFilePath(fsPath))) {
-      return active.getText();
-    }
+    if (!fsPath || !isPineFilePath(fsPath) || !pathsEqual(fsPath, sourcePath)) return undefined;
+    if (active.languageId !== PINE_LANGUAGE_ID && !isPineFilePath(fsPath)) return undefined;
+    return { text: active.getText(), path: fsPath };
   } catch {
-    // fall through to disk resolution
+    return undefined;
   }
-  return undefined;
 }
 
 /** Chart document path on disk, when file-backed. */
@@ -420,35 +490,25 @@ function chartPathOf(document: AxisChartDocument): string | undefined {
   return document.uri.scheme === 'file' && document.uri.fsPath ? document.uri.fsPath : undefined;
 }
 
-/** Resolve the Pine source for a chart: active editor first, then disk. */
+/** Resolve the Pine source for a chart: matching buffer, else the chart file. */
 function scriptSourceFor(document: AxisChartDocument): string | undefined {
-  return (
-    activePineText() ??
-    resolveChartScriptSource(document.documentData, chartPathOf(document))?.text
-  );
+  const resolved = resolveChartScriptSource(document.documentData, chartPathOf(document));
+  return activePineTextIfSource(resolved?.path)?.text ?? resolved?.text;
 }
 
 /**
- * Script candidate for a chart-bound rerun (Apply inputs). Precedence matches
- * `scriptSourceFor` (active Pine editor, then the chart's own disk resolution)
- * but keeps the path so the run can attribute artifacts to the right file.
+ * Script candidate for a chart-bound rerun (Apply inputs).
+ * The active Pine buffer is used only when its path is the chart source path
+ * (unsaved edits on that file still apply). Otherwise the chart file is read.
  * Returns `undefined` when the chart has no readable script.
  */
 export function chartScriptCandidate(
   document: AxisChartDocument,
 ): { text: string; path?: string } | undefined {
-  const active = window.activeTextEditor?.document;
-  if (active) {
-    const fsPath = active.uri.scheme === 'file' ? active.uri.fsPath : '';
-    if (active.languageId === PINE_LANGUAGE_ID || (fsPath && isPineFilePath(fsPath))) {
-      try {
-        return { text: active.getText(), path: fsPath || undefined };
-      } catch {
-        // fall through to disk resolution
-      }
-    }
-  }
-  return resolveChartScriptSource(document.documentData, chartPathOf(document));
+  const resolved = resolveChartScriptSource(document.documentData, chartPathOf(document));
+  const active = activePineTextIfSource(resolved?.path);
+  if (active) return { text: active.text, path: active.path };
+  return resolved;
 }
 
 /** Read chart settings + document into a fresh session (no stale init closure). */
@@ -612,6 +672,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
   private readonly onApplyInputs:
     | ((inputs: Record<string, unknown>, document: AxisChartDocument) => void)
     | undefined;
+  private readonly onStopRun: (() => void) | undefined;
   private readonly onBarBreakpoint: ((barIndex: number) => void) | undefined;
   private readonly onSelectTrade: ((barIndex: number) => void) | undefined;
   private readonly profiler: Profiler | undefined;
@@ -622,6 +683,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
   ) {
     this.onRequestReload = opts?.onRequestReload;
     this.onApplyInputs = opts?.onApplyInputs;
+    this.onStopRun = opts?.onStopRun;
     this.onBarBreakpoint = opts?.onBarBreakpoint;
     this.onSelectTrade = opts?.onSelectTrade;
     this.profiler = opts?.profiler;
@@ -833,14 +895,23 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
       if (result.kind === 'setTool') {
         if (result.tool === OPEN_CHART_SOURCE_TOOL) {
           void openChartSource(document);
+        } else if (result.tool === CHART_STOP_RUN_TOOL) {
+          try {
+            this.onStopRun?.();
+          } catch {
+            // stop must not tear down the editor
+          }
         }
         return;
       }
       if (result.kind === 'requestReload') {
         try {
+          const session = sessionForDocument(document, this.context);
+          const key = this.openPanels.get(webviewPanel)?.seriesKey || session.seriesKey;
+          postChartReload(webviewPanel.webview, session, key);
           this.onRequestReload?.();
         } catch {
-          // resume stub must not tear down the editor
+          // resume must not tear down the editor
         }
         return;
       }
@@ -876,7 +947,14 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
         return;
       }
       if (result.kind === 'viewport') {
-        recordChartViewport(result.from, result.to);
+        const key = this.openPanels.get(webviewPanel)?.seriesKey || session.seriesKey;
+        const barCount = session.bars.length;
+        recordChartViewport(
+          result.from,
+          result.to,
+          key,
+          barCount > 0 ? barCount : undefined,
+        );
         return;
       }
       if (result.kind === 'barBreakpoint') {
@@ -964,7 +1042,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
     destination: Uri,
     cancellation: CancellationToken,
   ): Thenable<void> {
-    return document.saveAs(destination, cancellation);
+    return saveChartDocumentAs(document, destination, cancellation);
   }
 
   revertCustomDocument(
@@ -983,12 +1061,51 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
   }
 }
 
+/**
+ * Save As: write `destination`, then retarget the document.
+ * `AxisChartDocument.saveAs` stays a pure write so backup can use it.
+ */
+export async function saveChartDocumentAs(
+  document: AxisChartDocument,
+  destination: Uri,
+  cancellation: CancellationToken,
+): Promise<void> {
+  await document.saveAs(destination, cancellation);
+  document.retarget(destination);
+}
+
+/**
+ * `chart.requestReload`: re-post `chart.init` and one `chart.full`.
+ * The cached run for `seriesKey` wins; otherwise the session handshake full.
+ */
+export function postChartReload(
+  webview: { postMessage(message: unknown): void | Thenable<boolean> },
+  session: Pick<ReturnType<typeof buildChartSession>, 'init' | 'full' | 'seriesKey'>,
+  seriesKey: string,
+): void {
+  const key = seriesKey || session.seriesKey;
+  void webview.postMessage(encode(HOST_TO_VIEW.ChartInit, session.init));
+  const cached = key ? getLastChartFull(key) : undefined;
+  if (cached?.type === 'chart.full') {
+    void webview.postMessage(encode(HOST_TO_VIEW.ChartFull, cached.payload));
+    return;
+  }
+  if (session.full) {
+    void webview.postMessage(encode(HOST_TO_VIEW.ChartFull, session.full));
+  }
+}
+
+/** Webview `drawing.setTool` value — host runs the existing `axis.stopRun` command. */
+export const CHART_STOP_RUN_TOOL = 'axis.stopRun';
+
 /** Register `axis.chart` CustomEditorProvider (editable, not Readonly). */
 export type ChartEditorProviderOptions = {
-  /** Host handler for webview `chart.requestReload` (resume stub in lightweight). */
+  /** Optional extra hook after a `chart.requestReload` resume post. */
   onRequestReload?: () => void;
   /** Persist `scripts[].inputs` then re-run with title→value overrides (no Inputs studio). */
   onApplyInputs?: (inputs: Record<string, unknown>, document: AxisChartDocument) => void;
+  /** Chart Stop control. Caller must use the existing `axis.stopRun` abort, not a second path. */
+  onStopRun?: () => void;
   /** Chart-bar breakpoint from webview click (DAP, not a studio). */
   onBarBreakpoint?: (barIndex: number) => void;
   /** Strategy table row → seek DAP to that bar (click the lying trade). */

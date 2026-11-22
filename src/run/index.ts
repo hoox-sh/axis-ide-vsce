@@ -72,6 +72,7 @@ export {
   extractSeriesColumns,
   pickComparePair,
   pickPaintResult,
+  pyodideCompareRunRequest,
   summarizeCompareReport,
   toChartDivergence,
   withDivergence,

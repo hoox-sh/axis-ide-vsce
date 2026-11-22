@@ -884,6 +884,23 @@ describe('RunOrchestrator', () => {
     if (!outcome.ok) expect(outcome.reason).toBe('aborted');
   });
 
+  test('pyodide run forwards the request window', async () => {
+    let seen: { timeframe?: string; fromBar?: number; toBar?: number } | undefined;
+    const orch = new RunOrchestrator();
+    const { deps } = makeDeps();
+    deps.pyodideAllowed = true;
+    deps.runPyodide = async (req) => {
+      seen = req;
+      return mapEngineResponse({ status: 'success', plots: { close: [1] }, series: { close: [1] } });
+    };
+    const outcome = await orch.run(
+      baseReq({ engineId: 'pyodide', timeframe: '5m', fromBar: 2, toBar: 9 }),
+      deps,
+    );
+    expect(outcome.ok).toBe(true);
+    expect(seen).toMatchObject({ timeframe: '5m', fromBar: 2, toBar: 9 });
+  });
+
   test('pyodide run forwards inputs and fills declarations the engine omitted', async () => {
     let seen: Record<string, unknown> | undefined;
     const orch = new RunOrchestrator();

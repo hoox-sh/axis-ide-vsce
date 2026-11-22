@@ -170,6 +170,18 @@ describe('planInputApply', () => {
     'on = input.bool(true, "Enabled")',
   ].join('\n');
 
+  test('a bool string false is stored and titled as boolean false', () => {
+    const result = planInputApply({
+      script: SCRIPT,
+      submitted: [{ id: 'input-2-on', value: 'false' }],
+      stored: undefined,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.storedMap['input-2-on']).toBe(false);
+    expect(result.titleMap).toEqual({ Enabled: false });
+  });
+
   test('valid submission maps to id-keyed storage and a title map', () => {
     const result = planInputApply({
       script: SCRIPT,

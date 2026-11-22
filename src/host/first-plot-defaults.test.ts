@@ -54,10 +54,10 @@ describe('first-plot packaged defaults', () => {
     const mockMd = props['axis.chart.useMockBars']?.markdownDescription ?? '';
     const exchangeMd = props['axis.datafeed.exchange']?.markdownDescription ?? '';
     expect(mockMd).toBe(
-      'Default `true`: chart and run use built-in Sample candles (no network). Set `false` to load bars from the CSV at `barsPath` when the chart file sets one, otherwise live public candles from `axis.datafeed.exchange`. Venue failures error the chart/run; they never silently fall back to Sample. Toggle via the sidebar flowchart or Pick Data.',
+      'Default `true`: chart and run use built-in Sample candles (no network). Set `false` to load bars from the CSV at `barsPath` when the chart file sets one, otherwise live public candles from Coinbase or Bybit. A Coinbase or Bybit failure errors the chart/run; it never silently falls back to Sample. Toggle via the sidebar flowchart or Pick Data.',
     );
     expect(exchangeMd).toBe(
-      'Venue for live bars, used when `axis.chart.useMockBars` is `false` and the chart file sets no `barsPath` CSV. `bybit` (default): Bybit v5 public spot klines (`BTC/USDT` → `BTCUSDT`). `coinbase`: Coinbase Exchange public candles (`BTC/USD` → `BTC-USD`); 4h is not offered. Pair-form symbols. The sidebar flowchart sets this.',
+      'Coinbase or Bybit for live bars when Sample candles are off and the chart file sets no `barsPath` CSV. `bybit` (default): Bybit v5 public spot klines (`BTC/USDT` → `BTCUSDT`). `coinbase`: Coinbase Exchange public candles (`BTC/USD` → `BTC-USD`); 4h is not offered. Pair-form symbols. Pick Data sets this.',
     );
     expect(mockMd).not.toMatch(/ccxt|sidecar|binance|local feed/i);
     expect(exchangeMd).not.toMatch(/ccxt|sidecar|binance|local feed/i);

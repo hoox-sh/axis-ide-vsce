@@ -4,6 +4,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'bun:test';
 import type { EngineRunResult } from './engine-http';
 import {
@@ -13,6 +14,7 @@ import {
   extractSeriesColumns,
   pickComparePair,
   pickPaintResult,
+  pyodideCompareRunRequest,
   summarizeCompareReport,
   toChartDivergence,
   withDivergence,
@@ -53,6 +55,32 @@ describe('pickComparePair', () => {
     const r = pickComparePair({ allowPyodide: false, localReady: false });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toBe(COMPARE_NO_PAIR_ERROR);
+  });
+
+  test('compare pyodide call receives timeframe and the bar window', () => {
+    const req = pyodideCompareRunRequest({
+      script: 'plot(close)',
+      bars: [],
+      mode: 'auto',
+      timeframe: '15m',
+      fromBar: 4,
+      toBar: 18,
+    });
+    expect(req.timeframe).toBe('15m');
+    expect(req.fromBar).toBe(4);
+    expect(req.toBar).toBe(18);
+    const bare = pyodideCompareRunRequest({ script: 'plot(close)', bars: [], mode: 'auto' });
+    expect(bare.timeframe).toBeUndefined();
+    expect(bare.fromBar).toBeUndefined();
+    expect(bare.toBar).toBeUndefined();
+    const src = readFileSync(new URL('../extension.ts', import.meta.url), 'utf8');
+    const start = src.indexOf("engineId === 'pyodide'");
+    const end = src.indexOf("engineId === 'local'", start);
+    const leg = src.slice(start, end);
+    expect(leg).toContain('pyodideCompareRunRequest');
+    expect(leg).toContain('timeframe: ctx.timeframe');
+    expect(leg).toContain('fromBar: ctx.fromBar');
+    expect(leg).toContain('toBar: ctx.toBar');
   });
 });
 

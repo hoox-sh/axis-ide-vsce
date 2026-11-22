@@ -46,10 +46,16 @@ import {
 } from 'vscode';
 
 import { RUN_NO_PINE_MESSAGE, RUN_NO_CHART_SCRIPT_MESSAGE, RUN_OUTPUT_CHANNEL_NAME } from './constants';
-import { applyChartDocumentQuiet, chartScriptCandidate, registerChartEditorProvider } from './editors/chart-editor';
+import {
+  applyChartDocumentQuiet,
+  chartScriptCandidate,
+  deskScriptLabel,
+  openChartDocumentData,
+  registerChartEditorProvider,
+  resolveChartDocForPick,
+} from './editors/chart-editor';
 import {
   CHART_VIEW_TYPE,
-  defaultChartDocument,
   parseChartDocument,
   serializeChartDocument,
 } from './editors/chart-document';
@@ -59,7 +65,6 @@ import {
   deskStatusText,
   deskStatusTooltip,
   deskWiringLabel,
-  fileBaseName,
   type DeskChartState,
   type DeskEngineFacts,
 } from './host/desk';
@@ -85,6 +90,8 @@ import {
   planChartOpen,
   chartPathForPine,
   chartSaveLocationFromConfig,
+  dirOfPath,
+  resolveChartSourcePath,
   type ChartSaveLocation,
 } from './host/open-chart';
 import { RUN_RUNNING_CONTEXT } from './host/pine-lang';
@@ -103,7 +110,7 @@ import {
   workerKeyPromptCopy,
 } from './secrets';
 import { chooseEngine, type EngineMode } from './host/engine-choice';
-import { engineStatusView } from './host/engine-status';
+import { engineStatusBarTooltip, engineStatusView } from './host/engine-status';
 import { makeGenerationGuard } from './host/generation-guard';
 import { AXIS_ICON_MEDIA } from './host/icons';
 import { logInfo, logWarn, setLogSink } from './host/logger';
@@ -145,6 +152,7 @@ import {
   notifyChart,
   pickComparePair,
   pickPaintResult,
+  pyodideCompareRunRequest,
   postEngineRun,
   provisionLocalEngine,
   resolveLocalEnginePackage,
@@ -190,7 +198,11 @@ import {
   type StartStepState,
 } from './host/start-run';
 import { registerAxisLanguageModelTools } from './lm/register';
-import type { AxisSettingsSnapshot } from './host/lm-tools';
+import {
+  confirmChoiceAllowsRun,
+  dataPickDocFields,
+  type AxisSettingsSnapshot,
+} from './host/lm-tools';
 import { errorMessage } from './shared/guards';
 
 export const COMMANDS = {
@@ -439,19 +451,57 @@ function refreshEngineStatusBar(): void {
     return;
   }
   engineStatusBar.text = view.text;
-  engineStatusBar.tooltip = `${view.tooltip} — click for Start / Stop / Install`;
+  engineStatusBar.tooltip = engineStatusBarTooltip(view.tooltip);
   // HOOX mark via iconPath; run-state glyphs stay ThemeIcons in `text` (engine limit).
   const mark = mediaIconUri('media/axis-activity.svg');
   if (mark) (engineStatusBar as { iconPath?: Uri }).iconPath = mark;
   engineStatusBar.show();
 }
 
+function chartSourcePathForDesk(chartUri: Uri): string {
+  const data = openChartDocumentData(chartUri);
+  const pinned = data?.sourceFile?.trim() ?? '';
+  if (pinned && isPineFilePath(pinned)) return pinned;
+  const chartPath = chartUri.scheme === 'file' ? chartUri.fsPath : '';
+  if (!chartPath) return '';
+  return (
+    resolveChartSourcePath(chartPath, data?.scripts, pinned ? dirOfPath(pinned) : undefined) ?? ''
+  );
+}
+
+/** Same confirm modal as Run. Anything other than Run must not reach an engine POST. */
+async function allowConfirmedRun(
+  script: string,
+  inputs: Record<string, unknown> | undefined,
+): Promise<boolean> {
+  const gate = buildConfirmGatePlan(declarePineInputs(script), inputs);
+  let choice: string | undefined = 'Run';
+  if (gate.required) {
+    const detail = gate.rows.map((row) => `${row.title}: ${row.value}`).join('\n');
+    choice = await window.showWarningMessage(
+      'Confirm inputs before running',
+      { modal: true, detail },
+      'Cancel',
+      'Run',
+    );
+  }
+  return confirmChoiceAllowsRun(script, inputs, choice);
+}
+
 function currentScriptName(): string {
   try {
-    const fsPath = window.activeTextEditor?.document?.uri?.fsPath ?? '';
-    if (fsPath && isPineFilePath(fsPath)) deskScriptName = fileBaseName(fsPath);
+    const active = window.activeTextEditor?.document;
+    const fsPath = active?.uri?.scheme === 'file' ? String(active.uri.fsPath ?? '') : '';
+    const activeIsPine = Boolean(fsPath) && (active?.languageId === PINE_LANGUAGE_ID || isPineFilePath(fsPath));
+    const chartUri = findOpenChartUri();
+    deskScriptName = deskScriptLabel({
+      activePath: fsPath,
+      activeIsPine: Boolean(activeIsPine && isPineFilePath(fsPath)),
+      chartOpen: Boolean(chartUri),
+      chartSourcePath: chartUri ? chartSourcePathForDesk(chartUri) : '',
+    });
   } catch {
-    // keep the last script name
+    deskScriptName = '';
   }
   return deskScriptName;
 }
@@ -1194,19 +1244,10 @@ async function runScriptCore(opts: {
     // already passed confirmation in the webview and sends opts.inputs, so it
     // skips the modal. Anything other than 'Run' aborts before any engine call.
     if (opts.inputs === undefined) {
-      const gate = buildConfirmGatePlan(declarePineInputs(script), ctx.inputs);
-      if (gate.required) {
-        const detail = gate.rows.map((row) => `${row.title}: ${row.value}`).join('\n');
-        const choice = await window.showWarningMessage(
-          'Confirm inputs before running',
-          { modal: true, detail },
-          'Cancel',
-          'Run',
-        );
-        if (choice !== 'Run') {
-          publishRunChrome('stopped', myGen);
-          return { ok: false, mode: runMode, focus, reason: 'aborted', error: 'aborted' };
-        }
+      const allowed = await allowConfirmedRun(script, ctx.inputs);
+      if (!allowed) {
+        publishRunChrome('stopped', myGen);
+        return { ok: false, mode: runMode, focus, reason: 'aborted', error: 'aborted' };
       }
     }
 
@@ -1549,6 +1590,11 @@ async function compareEnginesCore(opts: {
     const ctx = resolved.ctx;
     const runMode: RunMode = ctx.mode || 'auto';
     const inputs = ctx.inputs;
+    const allowed = await allowConfirmedRun(script, inputs);
+    if (!allowed) {
+      publishRunChrome('stopped', myGen);
+      return { ok: false, reason: 'aborted', error: 'aborted' };
+    }
 
     output.appendLine(
       scrubSecrets(
@@ -1590,13 +1636,19 @@ async function compareEnginesCore(opts: {
             meta: { transport: 'rest' },
           };
         }
-        return pyodideCalc.run(true, {
-          script,
-          bars: ctx.bars,
-          mode: runMode,
-          signal,
-          inputs,
-        });
+        return pyodideCalc.run(
+          true,
+          pyodideCompareRunRequest({
+            script,
+            bars: ctx.bars,
+            mode: runMode,
+            signal,
+            inputs,
+            timeframe: ctx.timeframe,
+            fromBar: ctx.fromBar,
+            toBar: ctx.toBar,
+          }),
+        );
       }
       if (engineId === 'local') {
         if (!sidecarEndpoint) {
@@ -1945,15 +1997,21 @@ async function pickDataCommand(): Promise<string | undefined> {
       chartPath = chartPathNew;
     }
 
-    let chartJson: string | null = null;
+    const chartUri = Uri.file(chartPath);
+    let diskText: string | null = null;
     try {
-      const bytes = await workspace.fs.readFile(Uri.file(chartPath));
-      chartJson = new TextDecoder().decode(bytes);
+      const bytes = await workspace.fs.readFile(chartUri);
+      diskText = new TextDecoder().decode(bytes);
     } catch {
-      chartJson = null;
+      diskText = null;
     }
-    const parsed = parseChartDocument(chartJson ?? '');
-    const chartDoc = parsed.ok ? parsed.doc : defaultChartDocument();
+    const picked = resolveChartDocForPick(chartUri, diskText);
+    if (!picked.ok) {
+      const err = `AXIS: Pick Data failed: ${picked.error}`;
+      void window.showErrorMessage(err);
+      return err;
+    }
+    const chartDoc = picked.doc;
 
     const symbol = await window.showInputBox({
       title: DATA_PICK_COPY.symbolTitle,
@@ -1978,7 +2036,6 @@ async function pickDataCommand(): Promise<string | undefined> {
     if (deactivated || !tfPick || !isDataTimeframe(tfPick.label)) return 'cancelled';
     const tf = tfPick.label;
 
-    const settings = readEngineSettings();
     const workspaceRoot = workspace.workspaceFolders?.[0]?.uri.fsPath;
     const barsMode = await window.showQuickPick(
       dataSourceChoices({ barsPath: chartDoc.barsPath }),
@@ -1992,7 +2049,6 @@ async function pickDataCommand(): Promise<string | undefined> {
 
     let barsPath = '';
     const venuePick = venueIdForSource(barsMode.id);
-    let pickedExchange = venuePick ?? settings.datafeedExchange;
     if (barsMode.id === 'csv') {
       const found = await workspace.findFiles(
         '**/*.csv',
@@ -2035,13 +2091,15 @@ async function pickDataCommand(): Promise<string | undefined> {
       barsPath = toStoredBarsPath(abs, workspaceRoot);
     }
 
-    const nextDoc = applyDataPickToDoc(chartDoc, {
-      symbol,
-      interval: tf,
-      exchange: pickedExchange,
-      barsPath,
-    });
-    const chartUri = Uri.file(chartPath);
+    const nextDoc = applyDataPickToDoc(
+      chartDoc,
+      dataPickDocFields({
+        symbol,
+        interval: tf,
+        barsPath,
+        venuePick,
+      }),
+    );
     await workspace.fs.writeFile(
       chartUri,
       new TextEncoder().encode(serializeChartDocument(nextDoc)),
@@ -2193,6 +2251,9 @@ export function activate(context: ExtensionContext): void {
   // Register chart editor (core)
   context.subscriptions.push(
     registerChartEditorProvider(context, {
+      onStopRun: () => {
+        stopRunCommand();
+      },
       onApplyInputs: (titleMap, chartDoc) => {
         // Chart-bound rerun: the chart editor is focused, so the active-editor
         // path would find no Pine document. Resolve this chart's script and

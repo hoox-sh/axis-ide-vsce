@@ -103,8 +103,10 @@ export type ChartPlotLine = {
   location?: string;
   text?: string;
   char?: string;
-  /** Per-bar color (bgcolor / barcolor / shape). */
+  /** Per-bar color (line-like plots, bgcolor, barcolor, shape, OHLC). */
   colors?: (string | null)[];
+  /** Pine `style_linebr` / `style_areabr`: an internal `na` breaks the stroke. */
+  breakNa?: boolean;
   /** Pine `plot.linestyle_*` / `hline.style_*` (solid / dashed / dotted). */
   linestyle?: string;
   /** Pine `plot(..., offset=)` — bars to shift (positive = future). */
@@ -810,6 +812,8 @@ function finishPlot(
     if (border) plot.bordercolor = border;
     const title = metaString(meta, 'title')?.trim();
     if (title) plot.title = title;
+    const styleRaw = String(meta.style ?? '').toLowerCase();
+    if (styleRaw.includes('linebr') || styleRaw.includes('areabr')) plot.breakNa = true;
     const pane =
       parsePlotPaneHint(meta.pane) ??
       parsePlotPaneHint(meta.paneHint) ??
@@ -917,7 +921,15 @@ export function normalizePlotLines(
       if (!values && !colors) return;
       seen.add(key);
       const paintColors =
-        kind === 'bgcolor' || kind === 'barcolor' || kind === 'shape' || kind === 'plotbar' || kind === 'plotcandle'
+        kind === 'bgcolor' ||
+        kind === 'barcolor' ||
+        kind === 'shape' ||
+        kind === 'plotbar' ||
+        kind === 'plotcandle' ||
+        kind === 'line' ||
+        kind === 'step' ||
+        kind === 'histogram' ||
+        kind === 'area'
           ? colors
           : undefined;
       const plot = finishPlot(key, values ?? [], m, paintColors);
@@ -1152,13 +1164,28 @@ export function normalizeWindow(
   return out;
 }
 
+const barTimeSets = new WeakMap<readonly ChartBar[], Set<number>>();
+
+/** One linear scan per bars array. `plotTimeAt` must not call `some` per point. */
+function barTimeSet(bars: readonly ChartBar[]): Set<number> {
+  let set = barTimeSets.get(bars);
+  if (set) return set;
+  set = new Set<number>();
+  bars.some((bar) => {
+    set!.add(bar.time);
+    return false;
+  });
+  barTimeSets.set(bars, set);
+  return set;
+}
+
 /** Bar unix-seconds for overlay index `i` (engine `times` may be ms). */
 export function plotTimeAt(i: number, bars: ChartBar[], times?: number[]): number | null {
   if (times && times.length > 0) {
     if (i < 0 || i >= times.length) return null;
     let t = times[i] ?? 0;
     if (t > 1e11) t = Math.round(t / 1000);
-    if (bars.some((b) => b.time === t)) return t;
+    if (barTimeSet(bars).has(t)) return t;
     const bar = bars[i];
     return bar ? bar.time : null;
   }
@@ -1306,7 +1333,8 @@ export function normalizeLookahead(
 export function normalizeBar(raw: unknown): ChartBar | null {
   try {
     if (!isPlainObject(raw)) return null;
-    const time = num(raw.time) ?? num(raw.t);
+    const timeRaw = num(raw.time) ?? num(raw.t);
+    const time = timeRaw === null ? null : timeRaw > 1e11 ? Math.round(timeRaw / 1000) : timeRaw;
     const open = num(raw.open) ?? num(raw.o);
     const high = num(raw.high) ?? num(raw.h);
     const low = num(raw.low) ?? num(raw.l);
@@ -1338,7 +1366,14 @@ export function normalizeBars(raw: unknown): ChartBar[] {
       const bar = normalizeBar(entry);
       if (bar) out.push(bar);
     }
-    return out;
+    out.sort((a, b) => a.time - b.time);
+    const deduped: ChartBar[] = [];
+    for (const bar of out) {
+      const prev = deduped[deduped.length - 1];
+      if (prev && prev.time === bar.time) deduped[deduped.length - 1] = bar;
+      else deduped.push(bar);
+    }
+    return deduped;
   } catch {
     return [];
   }
@@ -1494,34 +1529,55 @@ export function applyChartHostMessage(
     if (type === 'chart.full') {
       const seq = num(payload.seq);
       const plotMeta = payload.plotMeta ?? payload.plot_meta;
+      const hasPlotPayload =
+        'plots' in payload ||
+        'series' in payload ||
+        'plotMeta' in payload ||
+        'plot_meta' in payload;
+      // A run paint carries plots, series, or strategy. Bars-only history omits them.
+      const runPaint = 'plots' in payload || 'series' in payload || 'strategy' in payload;
       const next: ChartViewState = {
         ...state,
         bars: normalizeBars(payload.bars),
-        plots: normalizePlotLines(payload.plots, payload.series, plotMeta),
+        plots: hasPlotPayload
+          ? normalizePlotLines(payload.plots, payload.series, plotMeta)
+          : state.plots,
         seq: seq === null ? state.seq : seq,
         // A paint (bars or run) means the venue/history path recovered.
         hostError: undefined,
       };
       // Only replace user drawings when the batch is user-tool shaped.
+      // A run that omits drawings, or an explicit [], drops the previous script drawings.
       if ('drawings' in payload && isUserDrawingBatch(payload.drawings)) {
         next.drawings = normalizeUserDrawings(payload.drawings);
+        if (Array.isArray(payload.drawings) && payload.drawings.length === 0) {
+          next.engineDrawings = [];
+        }
       } else if ('drawings' in payload) {
         next.engineDrawings = normalizeEngineDrawings(payload.drawings);
+      } else if (runPaint) {
+        next.engineDrawings = [];
       }
       if ('inputs' in payload) next.inputs = normalizeInputs(payload.inputs);
       // A run paint (plots/series/strategy) replaces the strategy report.
       // Bars-only history paints omit those keys and must not clear it.
-      if ('plots' in payload || 'series' in payload || 'strategy' in payload) {
+      if (runPaint) {
         next.strategy = 'strategy' in payload ? normalizeStrategy(payload.strategy) : undefined;
       }
       if ('times' in payload && Array.isArray(payload.times)) {
         next.times = payload.times
           .map((t) => num(t))
           .filter((t): t is number => t !== null);
+      } else if ('bars' in payload) {
+        // Replacing bars without times must not keep the previous run's timestamps.
+        next.times = undefined;
       }
       if ('window' in payload) next.window = normalizeWindow(payload.window);
+      else if (runPaint) next.window = undefined;
       if ('alerts' in payload) {
         next.alertsCount = Array.isArray(payload.alerts) ? payload.alerts.length : 0;
+      } else if (runPaint) {
+        next.alertsCount = 0;
       }
       if ('lookahead' in payload) {
         next.lookahead = normalizeLookahead(payload.lookahead);
@@ -1533,7 +1589,6 @@ export function applyChartHostMessage(
         next.divergence = undefined;
       }
       // Run paints replace the study. Bars-only history omits the keys and keeps them.
-      const runPaint = 'plots' in payload || 'series' in payload || 'strategy' in payload;
       if ('overlay' in payload || runPaint) {
         next.overlay = typeof payload.overlay === 'boolean' ? payload.overlay : undefined;
       }

@@ -117,6 +117,29 @@ describe('chart-bus', () => {
     expect(listed.map((e) => e.seriesKey).sort()).toEqual(['a|b|C|1m', 'x|y|Z|5m']);
   });
 
+  test('listLastChartFulls stays bounded as series keys grow', () => {
+    for (let i = 0; i < 40; i++) {
+      notifyChart({
+        type: 'chart.full',
+        payload: { bars: [{ time: i }], seq: i + 1 },
+        seriesKey: `ex|spot|SYM${i}|1m`,
+      });
+    }
+    const listed = listLastChartFulls();
+    expect(listed.length).toBeLessThanOrEqual(32);
+    expect(listed.length).toBe(32);
+    expect(listed.some((entry) => entry.seriesKey === 'ex|spot|SYM0|1m')).toBe(false);
+    expect(listed.some((entry) => entry.seriesKey === 'ex|spot|SYM39|1m')).toBe(true);
+    notifyChart({
+      type: 'chart.full',
+      payload: { bars: [{ time: 1 }], seq: 99 },
+      seriesKey: 'ex|spot|SYM10|1m',
+    });
+    const again = listLastChartFulls();
+    expect(again).toHaveLength(32);
+    expect(again[again.length - 1]?.seriesKey).toBe('ex|spot|SYM10|1m');
+  });
+
   test('fans out chart.delta without retaining for replay', () => {
     const seen: ChartNotifyMessage[] = [];
     subscribeChartNotify((m) => seen.push(m));

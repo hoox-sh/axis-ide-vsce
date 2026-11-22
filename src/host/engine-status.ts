@@ -19,7 +19,13 @@
 /** Status-bar presentation for the managed local engine. */
 
 import type { LocalEngineStatus } from '../run/local-engine';
+import { scrubSecrets } from '../run/scrub';
 import type { EngineMode } from './engine-choice';
+
+/** Status-bar tooltip. Same scrub as the Run output channel (Bearer / pyn_ / pn_). */
+export function engineStatusBarTooltip(tooltip: string): string {
+  return scrubSecrets(`${tooltip} — click for Start / Stop / Install`);
+}
 
 export type EngineStatusView = {
   show: boolean;

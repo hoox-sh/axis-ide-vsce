@@ -71,6 +71,11 @@ function mockRuntime(opts?: {
     },
     runPythonAsync: async (code: string) => {
       if (code === '1+1') return opts?.onePlusOne ?? 2;
+      if (code === PYODIDE_RUNTIME_SMOKE) return opts?.smoke ?? true;
+      if (code.startsWith('run_script(')) {
+        if (opts?.throwOnCall) throw new Error('globals missing');
+        return opts?.runJson ?? envelope();
+      }
       return code;
     },
     globals: {
@@ -308,6 +313,68 @@ describe('pyodide calculator session', () => {
     const r2 = await missing.run(true, { script: FIXTURE, bars: BARS });
     expect(r2.status).toBe('error');
     expect(r2.errorKind).toBe('runtime');
+  });
+
+  test('abort during the script call is not success', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let started = false;
+    const calc = createPyodideCalculator({
+      load: async () => ({
+        runPython: (code: string) => {
+          if (code === '1+1') return 2;
+          if (code === PYODIDE_RUNTIME_SMOKE) return true;
+          return envelope();
+        },
+        runPythonAsync: async (code: string) => {
+          if (code === '1+1') return 2;
+          if (!code.startsWith('run_script(')) return code;
+          started = true;
+          await gate;
+          return envelope();
+        },
+        globals: { set: () => {}, delete: () => {} },
+      }),
+    });
+    const ac = new AbortController();
+    const pending = calc.run(true, { script: FIXTURE, bars: BARS, signal: ac.signal });
+    for (let i = 0; i < 50 && !started; i += 1) await Promise.resolve();
+    expect(started).toBe(true);
+    ac.abort();
+    release();
+    const result = await pending;
+    expect(result.status).not.toBe('success');
+    expect(result.errorKind).toBe('aborted');
+  });
+
+  test('aborting the first boot does not fail the next run', async () => {
+    let started: () => void = () => {};
+    const startedP = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const calc = createPyodideCalculator({
+      load: async () => {
+        started();
+        await gate;
+        return mockRuntime();
+      },
+    });
+    const ac = new AbortController();
+    const first = calc.run(true, { script: FIXTURE, bars: BARS, signal: ac.signal });
+    await startedP;
+    ac.abort();
+    const second = calc.run(true, { script: FIXTURE, bars: BARS });
+    release();
+    const [a, b] = await Promise.all([first, second]);
+    expect(a.status).not.toBe('success');
+    expect(a.errorKind).toBe('aborted');
+    expect(b.status).toBe('success');
   });
 
   test('abort during install is wheel error; retry after wasm keeps one load', async () => {

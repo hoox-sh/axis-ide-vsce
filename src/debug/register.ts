@@ -24,6 +24,7 @@ import {
   DebugAdapterExecutable,
   DebugAdapterInlineImplementation,
   type DebugAdapter,
+  type DebugConfiguration,
   type DebugProtocolMessage,
   type ExtensionContext,
   debug,
@@ -40,8 +41,9 @@ export type AxisBarDebugAdapter = 'inline' | 'executable';
 
 /**
  * Trust-the-trade (strategy row → Variables) needs command-palette seek.
- * Prefer inline by default; executable remains for out-of-process DAP but
- * cannot seek/step from host commands.
+ * Inline is the default. Executable launch already accepts `bars` / `series` /
+ * `program`, and `next` steps one bar. Seek and bar-breakpoint toggles are
+ * in-process methods, not DAP commands — those stay on inline.
  */
 const DEFAULT_ADAPTER: AxisBarDebugAdapter = 'inline';
 
@@ -90,12 +92,32 @@ class InlineAxisBarAdapter implements DebugAdapter {
 
 const BAR_DEBUG_NAME = 'AXIS: Step bars';
 
+const NO_BARS_MESSAGE =
+  'AXIS: No bars to step. Run the script, then Start. Step moves one bar. This is not a source-line debugger.';
+
+function hasBars(): boolean {
+  return (lastBarDebugLaunch()?.bars.length ?? 0) > 0;
+}
+
 function noteIfNoBars(): void {
-  const count = lastBarDebugLaunch()?.bars.length ?? 0;
-  if (count > 0) return;
-  void window.showInformationMessage(
-    'AXIS: No bars to step. Run the script, then Start. Step moves one bar. This is not a source-line debugger.',
-  );
+  if (hasBars()) return;
+  void window.showInformationMessage(NO_BARS_MESSAGE);
+}
+
+/** Launch arguments the executable adapter already reads (`bars`, `series`, `program`). */
+function launchRequest(stopOnEntry: boolean): DebugConfiguration {
+  const last = lastBarDebugLaunch();
+  const config: DebugConfiguration = {
+    type: AXIS_BAR_DAP_TYPE,
+    name: BAR_DEBUG_NAME,
+    request: 'launch',
+    stopOnEntry,
+  };
+  if (!last) return config;
+  config.bars = last.bars;
+  if (last.series && Object.keys(last.series).length > 0) config.series = last.series;
+  if (last.program) config.program = last.program;
+  return config;
 }
 
 /** Register the `axis-bar` DAP descriptor + keep one live session for commands. */
@@ -104,7 +126,6 @@ export function registerAxisBarDebugger(
   opts?: { profiler?: Profiler },
 ): AxisBarDebugHandle {
   let live: AxisBarDebugSession | undefined;
-  const adapterMode = readDebugAdapter();
   const profiler = opts?.profiler;
 
   function ensureLive(): AxisBarDebugSession {
@@ -121,12 +142,11 @@ export function registerAxisBarDebugger(
 
   const factory = debug.registerDebugAdapterDescriptorFactory(AXIS_BAR_DAP_TYPE, {
     createDebugAdapterDescriptor() {
-      if (adapterMode === 'executable') {
-        // Real DAP: VS Code spawns the out-of-process adapter executable.
+      // Re-read `axis.debug.adapter` per session so a settings change applies without reload.
+      if (readDebugAdapter() === 'executable') {
         const adapterPath = context.asAbsolutePath('out/debug/adapter.js');
         return new DebugAdapterExecutable(process.execPath, [adapterPath]);
       }
-      // Inline fallback: DAP runs in the extension host process.
       return new DebugAdapterInlineImplementation(new InlineAxisBarAdapter(ensureLive()));
     },
   });
@@ -135,34 +155,27 @@ export function registerAxisBarDebugger(
     session: () => live,
     start: () => {
       noteIfNoBars();
-      return debug.startDebugging(undefined, {
-        type: AXIS_BAR_DAP_TYPE,
-        name: BAR_DEBUG_NAME,
-        request: 'launch',
-        stopOnEntry: true,
-      });
+      if (readDebugAdapter() === 'executable' && !hasBars()) return Promise.resolve(false);
+      return debug.startDebugging(undefined, launchRequest(true));
     },
     stepBar: () => {
-      if (adapterMode === 'executable') {
-        const running =
-          debug.activeDebugSession?.type === AXIS_BAR_DAP_TYPE;
-        if (!running) {
-          void debug.startDebugging(undefined, {
-            type: AXIS_BAR_DAP_TYPE,
-            name: BAR_DEBUG_NAME,
-            request: 'launch',
-            stopOnEntry: true,
-          });
+      if (readDebugAdapter() === 'executable') {
+        if (!hasBars()) {
+          noteIfNoBars();
+          return;
         }
-        void window.showInformationMessage(
-          'AXIS: Use the VS Code debug toolbar (step over) to step bars. Command-palette stepping requires inline adapter mode.',
-        );
+        const session = debug.activeDebugSession;
+        if (session?.type === AXIS_BAR_DAP_TYPE) {
+          void session.customRequest('next');
+          return;
+        }
+        void debug.startDebugging(undefined, launchRequest(true));
         return;
       }
       ensureLive().handle({ seq: Date.now(), type: 'request', command: 'next' });
     },
     toggleBarBreakpoint: (index: number) => {
-      if (adapterMode === 'executable') {
+      if (readDebugAdapter() === 'executable') {
         void window.showInformationMessage(
           'AXIS: Bar breakpoints require inline adapter mode. Set axis.debug.adapter to inline.',
         );
@@ -171,18 +184,11 @@ export function registerAxisBarDebugger(
       return ensureLive().toggleBarBreakpoint(index);
     },
     seekToBar: async (index: number) => {
-      if (adapterMode === 'executable') {
-        // Still paint the chart cursor so the row click feels responsive.
+      if (readDebugAdapter() === 'executable') {
         notifyChart({ type: 'chart.debugCursor', payload: { barIndex: Math.trunc(index) } });
-        const running =
-          debug.activeDebugSession?.type === AXIS_BAR_DAP_TYPE;
-        if (!running) {
-          await debug.startDebugging(undefined, {
-            type: AXIS_BAR_DAP_TYPE,
-            name: BAR_DEBUG_NAME,
-            request: 'launch',
-            stopOnEntry: false,
-          });
+        if (!hasBars()) {
+          noteIfNoBars();
+          return;
         }
         void window.showInformationMessage(
           'AXIS: Chart cursor updated. For Variables + seek, set axis.debug.adapter to inline (Trust-the-trade default).',
@@ -192,12 +198,7 @@ export function registerAxisBarDebugger(
       const sess = ensureLive();
       if (sess.barCount <= 0) {
         noteIfNoBars();
-        await debug.startDebugging(undefined, {
-          type: AXIS_BAR_DAP_TYPE,
-          name: BAR_DEBUG_NAME,
-          request: 'launch',
-          stopOnEntry: false,
-        });
+        await debug.startDebugging(undefined, launchRequest(false));
       }
       sess.seekToBar(index, 'trade');
     },

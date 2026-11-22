@@ -122,10 +122,53 @@ function isFillEcho(event: Record<string, unknown>): boolean {
   return FILL_ECHO.test(comment);
 }
 
-/** Indices (into the pre-filtered event list) that are fills, not placements. */
+function eventId(event: Record<string, unknown>): string {
+  return typeof event.id === 'string' ? event.id.trim() : '';
+}
+
+/** This exit's echo: same id (or `id:` prefix) or `fill:` + this comment. */
+function echoBelongsToExit(
+  echo: Record<string, unknown>,
+  exit: Record<string, unknown>,
+): boolean {
+  if (!isFillEcho(echo)) return false;
+  const exitId = eventId(exit);
+  const echoId = eventId(echo);
+  if (
+    exitId &&
+    echoId &&
+    (echoId === exitId || echoId.startsWith(`${exitId}:`) || exitId.startsWith(`${echoId}:`))
+  ) {
+    return true;
+  }
+  const exitComment = typeof exit.comment === 'string' ? exit.comment.trim() : '';
+  const echoComment = typeof echo.comment === 'string' ? echo.comment.trim() : '';
+  return Boolean(
+    exitComment && echoComment.toLowerCase() === `fill:${exitComment}`.toLowerCase(),
+  );
+}
+
+function nextNonCancel(
+  events: Record<string, unknown>[],
+  index: number,
+): Record<string, unknown> | undefined {
+  for (let j = index + 1; j < events.length; j++) {
+    const next = events[j];
+    if (!next) continue;
+    const nk = eventKind(next);
+    if (nk === 'cancel' || nk === 'cancel_all') continue;
+    return next;
+  }
+  return undefined;
+}
+
+/**
+ * Indices that are fills, not placements.
+ * Echo mode is per exit (its own following echo or same id), not list-wide.
+ * An exit with no echo of its own stays a fill even when some other order echoed.
+ */
 function markFillIndices(events: Record<string, unknown>[]): Set<number> {
   const fills = new Set<number>();
-  const hasEcho = events.some(isFillEcho);
   for (let i = 0; i < events.length; i++) {
     const event = events[i];
     if (!event) continue;
@@ -135,34 +178,35 @@ function markFillIndices(events: Record<string, unknown>[]): Set<number> {
       continue;
     }
     if (kind !== 'exit' && kind !== 'close' && kind !== 'close_all') continue;
-    if (!hasEcho) {
-      // Legacy payload without placement/fill duplication: every event is a fill.
+    let owns = false;
+    for (let j = i + 1; j < events.length; j++) {
+      const later = events[j];
+      if (later && echoBelongsToExit(later, event)) {
+        owns = true;
+        break;
+      }
+    }
+    if (!owns) {
       fills.add(i);
       continue;
     }
-    if (kind === 'close_all') continue; // marker only; the fills arrive as `close`
-    // Fill iff, scanning past cancel noise, the next event is a fill echo.
-    for (let j = i + 1; j < events.length; j++) {
-      const next = events[j];
-      if (!next) continue;
-      const nk = eventKind(next);
-      if (nk === 'cancel' || nk === 'cancel_all') continue;
-      if (isFillEcho(next)) fills.add(i);
-      break;
-    }
+    if (kind === 'close_all') continue;
+    const next = nextNonCancel(events, i);
+    if (next && isFillEcho(next)) fills.add(i);
   }
   return fills;
 }
 
 function priceFromEvent(entry: Record<string, unknown>): number | undefined {
-  const direct = num(entry.price) ?? num(entry.limit) ?? num(entry.stop);
-  if (direct !== null) return direct;
   const ohlc = entry.ohlc;
-  if (Array.isArray(ohlc) && ohlc.length >= 4) {
-    // Market fills execute at the open of the fill bar (engine fills pending
-    // orders at next-bar open), so prefer the open over the close.
+  // A fill that still carries the order's limit/stop prices at the fill open.
+  if (Array.isArray(ohlc) && ohlc.length >= 1) {
     const open = num(ohlc[0]);
     if (open !== null) return open;
+  }
+  const direct = num(entry.price) ?? num(entry.limit) ?? num(entry.stop);
+  if (direct !== null) return direct;
+  if (Array.isArray(ohlc) && ohlc.length >= 4) {
     const close = num(ohlc[3]);
     if (close !== null) return close;
   }

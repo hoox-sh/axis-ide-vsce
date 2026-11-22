@@ -156,6 +156,14 @@ export function validateInputValue(decl: PineInputDecl, value: unknown): string 
   }
 }
 
+/** `'true'` / `'false'` become booleans. Python `bool("false")` is True. */
+function coerceBoolString(decl: { type: string } | undefined, value: unknown): unknown {
+  if (!decl || (decl.type !== 'bool' && decl.type !== 'boolean')) return value;
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  return value;
+}
+
 /**
  * Validate + plan an apply. Pure: no I/O, no logging (warnings are returned).
  */
@@ -186,7 +194,9 @@ export function planInputApply(args: PlanInputApplyArgs): PlanInputApplyResult {
   }
 
   const submittedRecord: Record<string, unknown> = {};
-  for (const [id, value] of submittedMap) submittedRecord[id] = value;
+  for (const [id, value] of submittedMap) {
+    submittedRecord[id] = coerceBoolString(byId.get(id), value);
+  }
 
   const storedMap = migrateStoredInputs(stored, decls, submittedRecord);
   const titleMap = translateStoredInputs(storedMap, decls, (message) => {

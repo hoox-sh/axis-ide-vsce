@@ -7,8 +7,11 @@
 
 #chart-toolbar.chart-toolbar {
   align-items: center;
+  flex-wrap: nowrap;
   gap: var(--axis-gap-xs, 4px);
+  overflow-x: auto;
   padding: 0 var(--axis-gap, 8px);
+  scrollbar-width: thin;
 }
 
 #chart-toolbar .chart-toolbar__mark {
@@ -18,8 +21,10 @@
 }
 
 #chart-toolbar .chart-toolbar__btn {
-  height: 24px;
+  flex: 0 0 auto;
   gap: 5px;
+  min-block-size: 24px;
+  min-inline-size: 24px;
   border-color: var(--axis-border, var(--vscode-panel-border, rgba(128, 128, 128, 0.35)));
 }
 
@@ -43,8 +48,22 @@
 }
 
 #chart-toolbar .chart-toolbar__btn:focus-visible {
-  outline: none;
+  outline: 2px solid var(--vscode-focusBorder, Highlight);
+  outline-offset: 2px;
   box-shadow: var(--axis-focus-ring, 0 0 0 3px color-mix(in oklch, var(--axis-accent, #8b9cff) 18%, transparent));
+}
+
+@media (pointer: coarse) {
+  #chart-toolbar .chart-toolbar__btn {
+    min-block-size: 40px;
+    min-inline-size: 40px;
+  }
+}
+
+@media (forced-colors: active) {
+  #chart-toolbar .chart-toolbar__btn:focus-visible {
+    outline-color: Highlight;
+  }
 }
 
 #chart-toolbar .chart-toolbar__btn.is-active,

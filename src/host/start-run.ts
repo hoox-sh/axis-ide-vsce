@@ -123,7 +123,7 @@ export function stepsFor(card: StartCardId): StartStep[] {
     case 'hosted':
       return [
         { id: 'save', label: 'Select the hosted engine', state: 'wait' },
-        { id: 'pyne', label: 'Point PYNE smoke at the same host', state: 'wait' },
+        { id: 'pyne', label: 'Use the same host for the editor check', state: 'wait' },
         { id: 'reach', label: 'Check pynescript.online', state: 'wait' },
       ];
     case 'local':
@@ -210,7 +210,6 @@ function cardsHtml(): string {
     const icon = axisIconSvg(startCardIcon(card.id), {
       size: 28,
       className: 'card__icon',
-      label: card.title,
     });
     return `<button type="button" class="card" data-choice="${card.id}">
       ${icon}

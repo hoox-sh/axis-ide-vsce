@@ -18,7 +18,7 @@
 
 import { describe, expect, test } from 'bun:test';
 import type { LocalEngineStatus } from '../run/local-engine';
-import { engineStatusView } from './engine-status';
+import { engineStatusBarTooltip, engineStatusView } from './engine-status';
 
 const STOPPED: LocalEngineStatus = { state: 'stopped' };
 
@@ -59,6 +59,15 @@ describe('engineStatusView', () => {
     expect(view.show).toBe(true);
     expect(view.text).toBe('$(error) PYNE local');
     expect(view.tooltip).toContain('ENOENT');
+  });
+
+  test('status bar tooltip scrubs bearer and pyn_ secrets', () => {
+    const view = engineStatusView({ state: 'error', error: 'Bearer pyn_abcdefgh' }, 'local');
+    const tooltip = engineStatusBarTooltip(view.tooltip);
+    expect(view.tooltip).toContain('pyn_abcdefgh');
+    expect(tooltip).not.toContain('pyn_');
+    expect(tooltip).not.toContain('abcdefgh');
+    expect(tooltip).toContain('Bearer ****');
   });
 
   test('shows a ready engine even after switching mode', () => {

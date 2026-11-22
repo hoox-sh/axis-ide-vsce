@@ -63,12 +63,20 @@ const INTERVAL_SECONDS: Record<string, number> = {
   '1w': 604800,
 };
 
-/** Interval string → bar step in seconds (unknown → 60). */
-export function intervalToSeconds(interval: string): number {
-  const key = String(interval ?? '')
-    .trim()
-    .toLowerCase();
-  return INTERVAL_SECONDS[key] ?? 60;
+/** Fixed mock step for monthly `1M` (30 days). Not a calendar month. */
+const MONTH_SECONDS = 30 * 24 * 60 * 60;
+
+/**
+ * Interval string → bar step in seconds.
+ * `1M` is resolved before `toLowerCase` so it does not become `1m`.
+ * Unknown intervals are omitted (`undefined`) — they are not 1-minute bars.
+ */
+export function intervalToSeconds(interval: string): number | undefined {
+  const raw = String(interval ?? '').trim();
+  if (raw === '1M') return MONTH_SECONDS;
+  const key = raw.toLowerCase();
+  if (!Object.prototype.hasOwnProperty.call(INTERVAL_SECONDS, key)) return undefined;
+  return INTERVAL_SECONDS[key];
 }
 
 /** FNV-1a 32-bit — stable seed from seriesKey / symbol text. */
@@ -130,6 +138,7 @@ export function generateMockBars(opts: GenerateMockBarsOptions): OhlcvBar[] {
   if (count === 0) return [];
 
   const step = intervalToSeconds(opts.interval ?? '1m');
+  if (step === undefined) return [];
   const endTime = opts.endTime ?? MOCK_BARS_END_TIME;
   const alignedEnd = Math.floor(endTime / step) * step;
   const startTime = alignedEnd - (count - 1) * step;

@@ -49,9 +49,10 @@ examples/**
 coverage/**
 scripts/**
 
-# Host bundle (esbuild) — only the entry, not other out/ leftovers.
+# Host bundle (esbuild) — the entry and the axis-bar DAP executable, not maps or other out/ leftovers.
 out/**
 !out/extension.js
+!out/debug/adapter.js
 
 # Chart webview runtime only (lightweight core). Nested whitelist so only main.js/css ship.
 dist/**

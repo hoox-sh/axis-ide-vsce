@@ -79,7 +79,7 @@ export function scanPineLookahead(source: unknown): LookaheadReport {
   }
   const stripped = stripComments(raw);
   pushHits(hits, raw, stripped, /\bbarmerge\.lookahead_on\b|\blookahead_on\b/, 'lookahead_on');
-  pushHits(hits, raw, stripped, /\brequest\.security\s*\(/, 'security');
+  pushHits(hits, raw, stripped, /\b(?:request\.)?security(?:_[a-z0-9_]+)?\s*\(/, 'security');
   pushHits(hits, raw, stripped, /\bcalc_on_every_tick\s*=\s*true\b/, 'calc_on_every_tick');
   return {
     static: true,

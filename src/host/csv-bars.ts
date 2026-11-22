@@ -71,13 +71,28 @@ function headerKey(cell: string): string {
   return cell.trim().toLowerCase().replace(/^\uFEFF/, '');
 }
 
+/**
+ * Numeric time → unix seconds. Values `>= 1e11` are ms, µs, or ns
+ * (divide by 1000 until they fit). Non-positive is rejected.
+ * Seconds → ms for Pine stays in `barsForPine` only.
+ */
+export function numericTimeToUnixSeconds(n: number): number | undefined {
+  if (!Number.isFinite(n) || n <= 0) return undefined;
+  let t = n;
+  let guard = 0;
+  while (t >= 1e11 && guard < 6) {
+    t = Math.floor(t / 1000);
+    guard += 1;
+  }
+  if (!Number.isFinite(t) || t <= 0) return undefined;
+  return Math.floor(t);
+}
+
 function parseTime(raw: string): number | undefined {
   const t = raw.trim();
   if (!t) return undefined;
   if (/^-?\d+(\.\d+)?$/.test(t)) {
-    const n = Number(t);
-    if (!Number.isFinite(n) || n <= 0) return undefined;
-    return n >= 1e12 ? Math.floor(n / 1000) : Math.floor(n);
+    return numericTimeToUnixSeconds(Number(t));
   }
   const ms = Date.parse(t);
   if (!Number.isFinite(ms) || ms <= 0) return undefined;

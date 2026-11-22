@@ -17,8 +17,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { AxisBarDebugHandle } from './register';
-import { beforeAll, describe, expect, mock, test } from 'bun:test';
+import { beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { AxisBarDebugSession } from './bar-adapter';
+import { rememberBarDebugLaunch, resetBarDebugLaunchForTests } from './snapshot';
 
 // Mock the vscode module before registering it, then dynamically import
 // register.ts (static imports are hoisted and would run before mock.module).
@@ -32,18 +33,40 @@ const showInfo = (...args: unknown[]) => {
   return Promise.resolve(undefined);
 };
 const startDebuggingCalls: unknown[] = [];
+const customRequests: string[] = [];
+let activeDebugSession:
+  | { type: string; customRequest: (command: string) => Promise<unknown> }
+  | undefined;
+let lastFactory: { createDebugAdapterDescriptor: () => { kind: string; args?: string[] } } | undefined;
 const startDebugging = (...args: unknown[]) => {
   startDebuggingCalls.push(args);
   return Promise.resolve(true);
 };
 
 mock.module('vscode', () => ({
-  DebugAdapterExecutable: class {},
-  DebugAdapterInlineImplementation: class {},
+  DebugAdapterExecutable: class {
+    readonly kind = 'executable';
+    readonly args: string[];
+    constructor(_runtime: string, args: string[]) {
+      this.args = args;
+    }
+  },
+  DebugAdapterInlineImplementation: class {
+    readonly kind = 'inline';
+    constructor(_impl: unknown) {}
+  },
   EventEmitter: class {},
   debug: {
-    registerDebugAdapterDescriptorFactory: () => ({ dispose: () => {} }),
-    activeDebugSession: undefined,
+    registerDebugAdapterDescriptorFactory: (
+      _type: string,
+      factory: { createDebugAdapterDescriptor: () => { kind: string } },
+    ) => {
+      lastFactory = factory;
+      return { dispose: () => {} };
+    },
+    get activeDebugSession() {
+      return activeDebugSession;
+    },
     startDebugging,
   },
   workspace: {
@@ -70,6 +93,17 @@ function context() {
   return { asAbsolutePath: () => 'out/debug/adapter.js', subscriptions: [] };
 }
 
+const NO_BARS =
+  'AXIS: No bars to step. Run the script, then Start. Step moves one bar. This is not a source-line debugger.';
+
+beforeEach(() => {
+  resetBarDebugLaunchForTests();
+  showInfoCalls.length = 0;
+  startDebuggingCalls.length = 0;
+  customRequests.length = 0;
+  activeDebugSession = undefined;
+});
+
 describe('registerAxisBarDebugger (both adapter modes)', () => {
   test('returns a handle with stepBar/toggleBarBreakpoint/seekToBar/dispose', () => {
     adapterModeOverride = 'executable';
@@ -82,9 +116,8 @@ describe('registerAxisBarDebugger (both adapter modes)', () => {
     expect(typeof handle.session).toBe('function');
   });
 
-  test('executable mode stepBar shows info message and does not call ensureLive().handle()', () => {
+  test('executable mode stepBar refuses an empty session in one message', () => {
     adapterModeOverride = 'executable';
-    showInfoCalls.length = 0;
     let handleCalls = 0;
     const proto = AxisBarDebugSession.prototype as unknown as {
       handle: (raw: unknown) => unknown[];
@@ -98,9 +131,77 @@ describe('registerAxisBarDebugger (both adapter modes)', () => {
       const handle = registerAxisBarDebugger(context());
       handle.stepBar();
       expect(handleCalls).toBe(0);
-      expect(showInfoCalls).toContainEqual([
-        'AXIS: Use the VS Code debug toolbar (step over) to step bars. Command-palette stepping requires inline adapter mode.',
+      expect(startDebuggingCalls.length).toBe(0);
+      expect(showInfoCalls).toEqual([[NO_BARS]]);
+    } finally {
+      proto.handle = original;
+    }
+  });
+
+  test('executable launch carries the bar snapshot and stepBar issues DAP next', () => {
+    adapterModeOverride = 'executable';
+    rememberBarDebugLaunch({
+      bars: [{ close: 1 }, { close: 2 }],
+      series: { sma: [1, 2] },
+      program: '/tmp/a.pine',
+      stopOnEntry: true,
+    });
+    activeDebugSession = {
+      type: 'axis-bar',
+      customRequest: (command: string) => {
+        customRequests.push(command);
+        return Promise.resolve({});
+      },
+    };
+    const handle = registerAxisBarDebugger(context());
+    handle.stepBar();
+    expect(customRequests).toEqual(['next']);
+    expect(startDebuggingCalls.length).toBe(0);
+    expect(showInfoCalls.length).toBe(0);
+    startDebuggingCalls.length = 0;
+    return handle.start().then(() => {
+      expect(startDebuggingCalls.length).toBe(1);
+      expect(startDebuggingCalls[0]).toEqual([
+        undefined,
+        {
+          type: 'axis-bar',
+          name: 'AXIS: Step bars',
+          request: 'launch',
+          stopOnEntry: true,
+          bars: [{ close: 1 }, { close: 2 }],
+          series: { sma: [1, 2] },
+          program: '/tmp/a.pine',
+        },
       ]);
+    });
+  });
+
+  test('executable start with no bars does not startDebugging', async () => {
+    adapterModeOverride = 'executable';
+    const handle = registerAxisBarDebugger(context());
+    await expect(handle.start()).resolves.toBe(false);
+    expect(startDebuggingCalls.length).toBe(0);
+    expect(showInfoCalls).toEqual([[NO_BARS]]);
+  });
+
+  test('axis.debug.adapter is re-read after registration', () => {
+    adapterModeOverride = 'executable';
+    const handle = registerAxisBarDebugger(context());
+    expect(lastFactory?.createDebugAdapterDescriptor().kind).toBe('executable');
+    adapterModeOverride = 'inline';
+    expect(lastFactory?.createDebugAdapterDescriptor().kind).toBe('inline');
+    let handleCalls = 0;
+    const proto = AxisBarDebugSession.prototype as unknown as {
+      handle: (raw: unknown) => unknown[];
+    };
+    const original = proto.handle;
+    proto.handle = function (raw: unknown) {
+      handleCalls += 1;
+      return original.call(this, raw);
+    };
+    try {
+      expect(() => handle.stepBar()).not.toThrow();
+      expect(handleCalls).toBeGreaterThan(0);
     } finally {
       proto.handle = original;
     }
@@ -116,13 +217,12 @@ describe('registerAxisBarDebugger (both adapter modes)', () => {
     ]);
   });
 
-  test('executable mode seekToBar paints cursor hint and shows inline preference', async () => {
+  test('executable mode seekToBar does not start a session', async () => {
     adapterModeOverride = 'executable';
-    showInfoCalls.length = 0;
-    startDebuggingCalls.length = 0;
+    rememberBarDebugLaunch({ bars: [{ close: 1 }], stopOnEntry: true });
     const handle = registerAxisBarDebugger(context());
     await expect(handle.seekToBar(2)).resolves.toBeUndefined();
-    expect(startDebuggingCalls.length).toBeGreaterThan(0);
+    expect(startDebuggingCalls.length).toBe(0);
     expect(showInfoCalls).toContainEqual([
       'AXIS: Chart cursor updated. For Variables + seek, set axis.debug.adapter to inline (Trust-the-trade default).',
     ]);

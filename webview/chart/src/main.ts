@@ -50,7 +50,7 @@ import {
   type ChartViewState,
   type UserDrawing,
 } from './state';
-import { loadingOverlayState } from './loading';
+import { dataWindowPlotValue, engineDrawingsForView, loadingOverlayState } from './loading';
 
 interface VsCodeApi {
   postMessage(message: unknown): void;
@@ -81,8 +81,6 @@ let lastInputsFp = '';
 let barsReady = false;
 /** True while the host reports a run in flight (host.run.status === 'running'). */
 let runBusy = false;
-/** Number of fields currently failing validation; gates the Apply button. */
-let inputsErrorCount = 0;
 /**
  * Which face of the inputs dialog is showing. `'main'` is the normal form;
  * `'confirm'` is the review step shown when at least one declaration carries
@@ -124,6 +122,49 @@ function postRequestReload(api: VsCodeApi): void {
   } catch {
     // host may be gone
   }
+}
+
+/**
+ * Ask the host to run the existing `axis.stopRun` command.
+ * `drawing.setTool` is the view→host channel this webview already posts.
+ * The host today acts only when `tool` is `open-source`.
+ */
+function postStopRun(api: VsCodeApi): void {
+  if (disposed) return;
+  try {
+    api.postMessage({
+      v: PROTOCOL_VERSION,
+      type: 'drawing.setTool',
+      payload: { tool: 'axis.stopRun' },
+      ts: Date.now(),
+    });
+  } catch {
+    // host may be gone
+  }
+}
+
+const STOP_BUTTON_ID = 'tool-stop';
+
+/** One Stop control, present only while a run is in flight. */
+function syncStopButton(busy: boolean): void {
+  const toolbar = document.getElementById('chart-toolbar');
+  if (!toolbar) return;
+  const existing = document.getElementById(STOP_BUTTON_ID);
+  if (!busy) {
+    existing?.remove();
+    return;
+  }
+  if (existing) return;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = STOP_BUTTON_ID;
+  btn.className = 'chart-toolbar__btn';
+  btn.setAttribute('data-chrome', 'stop');
+  btn.title = 'Stop';
+  btn.textContent = 'Stop';
+  const chip = document.getElementById('chart-run-status');
+  if (chip) toolbar.insertBefore(btn, chip);
+  else toolbar.append(btn);
 }
 
 function postSetTool(api: VsCodeApi, tool: string): void {
@@ -251,7 +292,8 @@ function openTextInput(anchorClient: { x: number; y: number }, point: ChartPoint
 
 function redrawOverlay(): void {
   if (disposed || !overlay) return;
-  overlay.redraw(state.drawings, placer.getDraft(), state.engineDrawings);
+  const view = viewState();
+  overlay.redraw(view.drawings, placer.getDraft(), view.engineDrawings);
 }
 
 function ensurePainter(): ChartPainter | null {
@@ -347,26 +389,59 @@ function renderLayers(): void {
     list.append(empty);
     return;
   }
-  for (const plot of state.plots) {
+  state.plots.forEach((plot, index) => {
     const li = document.createElement('li');
     li.className = 'chart-layers__item';
     const box = document.createElement('input');
     box.type = 'checkbox';
+    box.id = `chart-layer-${index}`;
     box.checked = !hiddenPlots.has(plot.id);
     box.dataset.plotId = plot.id;
-    const label = document.createElement('span');
-    label.textContent = plot.id;
-    li.append(box, label);
+    const name = document.createElement('span');
+    name.textContent = plot.id;
+    const label = document.createElement('label');
+    label.className = 'chart-layers__label';
+    label.htmlFor = box.id;
+    label.append(box, name);
+    li.append(label);
     list.append(li);
+  });
+}
+
+function barIndexForSample(sample: ChartCrosshairSample): number {
+  const bar = sample.bar;
+  if (bar) {
+    const same = state.bars.indexOf(bar);
+    if (same >= 0) return same;
+    const byTime = state.bars.findIndex((candidate) => candidate.time === bar.time);
+    if (byTime >= 0) return byTime;
   }
+  return Math.max(0, state.bars.length - 1);
+}
+
+/** Data window uses the windowed plot value, matching the line on the chart. */
+function windowedCrosshairSample(sample: ChartCrosshairSample): ChartCrosshairSample {
+  const index = barIndexForSample(sample);
+  return {
+    bar: sample.bar,
+    plots: sample.plots.map((row) => {
+      const plot = state.plots.find((candidate) => candidate.id === row.id);
+      if (!plot) return row;
+      return {
+        id: row.id,
+        value: dataWindowPlotValue(plot.values, index, plot.offset, plot.showLast),
+      };
+    }),
+  };
 }
 
 function renderDataWindow(sample: ChartCrosshairSample): void {
   const table = document.getElementById('chart-data-table');
   if (!table) return;
+  const shown = windowedCrosshairSample(sample);
   table.replaceChildren();
   const rows: Array<[string, string]> = [];
-  const bar = sample.bar;
+  const bar = shown.bar;
   if (bar) {
     rows.push(['Time', String(bar.time)]);
     rows.push(['Open', formatNum(bar.open)]);
@@ -377,7 +452,7 @@ function renderDataWindow(sample: ChartCrosshairSample): void {
   } else {
     rows.push(['Bar', '—']);
   }
-  for (const plot of sample.plots) {
+  for (const plot of shown.plots) {
     rows.push([plot.id, formatNum(plot.value)]);
   }
   const body = document.createElement('tbody');
@@ -445,7 +520,12 @@ function applyHiddenPlots(): void {
 
 function viewState(): ChartViewState {
   if (liveSafe && state.lookahead?.tainted) {
-    return { ...state, plots: [], strategy: undefined };
+    return {
+      ...state,
+      plots: [],
+      strategy: undefined,
+      engineDrawings: engineDrawingsForView(true, true, state.engineDrawings),
+    };
   }
   return state;
 }
@@ -508,7 +588,7 @@ function isRunBusy(): boolean {
 }
 
 function syncApplyBusy(): void {
-  const busy = isRunBusy() || inputsErrorCount > 0;
+  const busy = isRunBusy();
   const btn = document.getElementById('chart-inputs-apply');
   if (btn instanceof HTMLButtonElement) btn.disabled = busy;
   const run = document.getElementById('chart-inputs-confirm-run');
@@ -1097,7 +1177,6 @@ function appendError(field: HTMLElement, index: number): void {
   const error = document.createElement('p');
   error.className = 'chart-inputs__error';
   error.id = `chart-input-error-${index}`;
-  error.setAttribute('role', 'alert');
   error.hidden = true;
   field.append(error);
 }
@@ -1303,6 +1382,46 @@ function validateFieldAt(fields: HTMLElement, index: number): boolean {
 }
 
 /** Re-validate every rendered row; updates the Apply button's disabled state. */
+let inputAnnounceTimer = 0;
+
+/** One polite region. Delayed so it does not talk over the next field. */
+function announceInputError(message: string): void {
+  const region = document.getElementById('chart-inputs-errors');
+  if (!region) return;
+  window.clearTimeout(inputAnnounceTimer);
+  region.textContent = '';
+  inputAnnounceTimer = window.setTimeout(() => {
+    region.textContent = message;
+  }, 100);
+}
+
+/** Clear an error that is already showing. Do not raise a new one while typing. */
+function onInputsEdit(event: Event): void {
+  const target = event.target;
+  if (!(target instanceof HTMLElement) || !target.hasAttribute('data-input-index')) return;
+  target.dataset.touched = '1';
+  if (target.getAttribute('aria-invalid') !== 'true') return;
+  const index = Number(target.dataset.inputIndex);
+  const fields = document.getElementById('chart-inputs-fields');
+  if (!fields || !Number.isFinite(index)) return;
+  validateFieldAt(fields, index);
+}
+
+/** Validate the field the user just left, if they edited it. */
+function onInputsBlur(event: FocusEvent): void {
+  const target = event.target;
+  if (!(target instanceof HTMLElement) || target.dataset.touched !== '1') return;
+  const index = Number(target.dataset.inputIndex);
+  if (!Number.isFinite(index)) return;
+  const fields = document.getElementById('chart-inputs-fields');
+  if (!fields) return;
+  const wasInvalid = target.getAttribute('aria-invalid') === 'true';
+  const ok = validateFieldAt(fields, index);
+  if (ok || wasInvalid) return;
+  const message = fields.querySelector(`#chart-input-error-${index}`)?.textContent?.trim() ?? '';
+  if (message) announceInputError(message);
+}
+
 function refreshValidation(opts: { focusFirstInvalid?: boolean } = {}): number {
   const fields = document.getElementById('chart-inputs-fields');
   let invalid = 0;
@@ -1316,7 +1435,6 @@ function refreshValidation(opts: { focusFirstInvalid?: boolean } = {}): number {
       if (!validateFieldAt(fields, i)) invalid += 1;
     }
   }
-  inputsErrorCount = invalid;
   syncApplyBusy();
   if (opts.focusFirstInvalid && invalid > 0 && fields) {
     fields.querySelector<HTMLElement>('[data-input-index][aria-invalid="true"]')?.focus();
@@ -1336,7 +1454,6 @@ function renderInputs(): void {
     toggle.hidden = true;
     fields.replaceChildren();
     lastInputsFp = '';
-    inputsErrorCount = 0;
     inputsMode = 'main';
     syncInputsMode();
     syncInputsToggle();
@@ -1507,6 +1624,7 @@ function applyRunStatus(raw: unknown, message?: unknown): void {
   shell.setAttribute('data-run-busy', busy ? '1' : '0');
   shell.setAttribute('aria-busy', busy ? 'true' : 'false');
   syncLoadingOverlay();
+  syncStopButton(busy);
   const chip = document.getElementById('chart-run-status');
   if (chip) {
     if (!label) {
@@ -1546,12 +1664,12 @@ function syncHostErrorChip(): void {
   const err = state.hostError;
   if (err) {
     const isHistoryFetch = err.code === 'HISTORY_FETCH';
-    const hint = 'Check Pick Data / venue (axis.datafeed.exchange).';
+    const hint = 'Open Pick Data and choose Coinbase or Bybit.';
     if (chip) {
       chip.hidden = false;
       chip.textContent = isHistoryFetch ? `Bars unavailable — ${err.message}` : err.message;
       chip.setAttribute('data-state', 'error');
-      chip.title = isHistoryFetch ? `${err.message} — ${hint}` : err.message;
+      chip.title = isHistoryFetch ? hint : err.message;
     }
     if (shell) shell.setAttribute('data-run-status', 'error');
     hostErrorChipShown = true;
@@ -1983,7 +2101,12 @@ function onToolbarClick(event: Event): void {
     if (action === 'live-safe') {
       liveSafe = !liveSafe;
       paintView();
+      redrawOverlay();
       refreshChrome();
+      return;
+    }
+    if (action === 'stop') {
+      postStopRun(apiRef);
       return;
     }
     if (action === 'debug-start') {
@@ -2263,11 +2386,24 @@ function main(): void {
       cancelTextInput();
       return;
     }
+    if (inputsDialog()?.open) return;
     if (isDrawingMenuOpen()) {
       // Escape closes the flyout (and restores focus to the trigger); it must
       // not also cancel an armed drawing tool.
       closeDrawingMenu();
       drawingMenuElements().trigger?.focus({ preventScroll: true });
+      return;
+    }
+    const layers = document.getElementById('chart-layers');
+    const data = document.getElementById('chart-data-window');
+    if (layers && !layers.hidden) {
+      setChromeOpen(null);
+      document.getElementById('tool-layers')?.focus();
+      return;
+    }
+    if (data && !data.hidden) {
+      setChromeOpen(null);
+      document.getElementById('tool-data')?.focus();
       return;
     }
     if (placer.tool) {
@@ -2314,20 +2450,9 @@ function main(): void {
     setInputsMode('main');
   });
   const inputsFields = document.getElementById('chart-inputs-fields');
-  inputsFields?.addEventListener('focusout', () => {
-    const before = inputsErrorCount;
-    const after = refreshValidation();
-    // On a blur that makes the form invalid, move focus to the first invalid control.
-    if (before === 0 && after > 0) {
-      inputsFields.querySelector<HTMLElement>('[data-input-index][aria-invalid="true"]')?.focus();
-    }
-  });
-  inputsFields?.addEventListener('input', () => {
-    refreshValidation();
-  });
-  inputsFields?.addEventListener('change', () => {
-    refreshValidation();
-  });
+  inputsFields?.addEventListener('focusout', onInputsBlur);
+  inputsFields?.addEventListener('input', onInputsEdit);
+  inputsFields?.addEventListener('change', onInputsEdit);
   inputsFields?.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     // A visible tooltip dismisses first; only a second Escape reaches the dialog.

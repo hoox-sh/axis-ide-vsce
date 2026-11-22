@@ -17,6 +17,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, test } from 'bun:test';
+import { runWindowFields } from '../run/run-context';
 import {
   MOCK_BARS_CAP,
   clampMockBarCount,
@@ -26,11 +27,18 @@ import {
 } from './mock-bars';
 
 describe('mock OHLCV bars', () => {
-  test('intervalToSeconds maps common intervals and defaults to 60', () => {
+  test('intervalToSeconds maps common intervals; 1M is monthly and unknown is omitted', () => {
     expect(intervalToSeconds('1m')).toBe(60);
     expect(intervalToSeconds('1h')).toBe(3600);
     expect(intervalToSeconds('1d')).toBe(86400);
-    expect(intervalToSeconds('nope')).toBe(60);
+    expect(intervalToSeconds('1M')).toBe(30 * 24 * 60 * 60);
+    expect(intervalToSeconds('1M')).not.toBe(60);
+    expect(intervalToSeconds('nope')).toBeUndefined();
+    expect(runWindowFields('1M', 3)).toEqual({ timeframe: '1M', fromBar: 0, toBar: 2 });
+    const monthly = generateMockBars({ count: 3, interval: '1M', seed: 'm' });
+    expect(monthly[1]!.time - monthly[0]!.time).not.toBe(60);
+    expect(monthly[1]!.time - monthly[0]!.time).toBe(intervalToSeconds('1M'));
+    expect(generateMockBars({ count: 5, interval: 'nope' })).toEqual([]);
   });
 
   test('clampMockBarCount floors, rejects non-positive, caps at setting max', () => {

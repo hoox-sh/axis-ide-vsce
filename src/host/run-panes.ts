@@ -337,7 +337,7 @@ export function renderStrategyPaneHtml(strategy: StrategyView | undefined, nonce
     body = `<main>
 <div class="head"><h1 class="title">Strategy</h1><a class="btn" href="command:axis.strategy.copyCsv" title="Copy all trades as CSV">Copy CSV</a></div>
 <p class="net${netTone ? ` ${netTone}` : ''}" title="${escapeHtmlAttr(netTitle(report.netProfitSource))}">${escapeHtml(formatNet(report))}</p>
-<p class="hint">Activate a trade id to inspect that bar in the chart (Variables).</p>
+<p class="hint">Choose a trade id to show that bar on the chart.</p>
 ${equity ?? ''}
 <div class="metrics">${metricCardsHtml(report)}</div>
 ${trips}

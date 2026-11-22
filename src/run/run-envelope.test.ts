@@ -281,6 +281,26 @@ describe('recorded engine payload (pynescript.online, 2026-11-21)', () => {
     expect(report.maxDrawdownSource).toBe('realized');
   });
 
+  test('fill price prefers the bar open over a leftover limit', () => {
+    const s = extractStrategy({
+      events: [{ kind: 'entry', id: 'L', qty: 1, limit: 10, ohlc: [12, 12, 12, 12] }],
+    });
+    expect(s?.trades).toHaveLength(1);
+    expect(s?.trades[0]?.price).toBe(12);
+  });
+
+  test('an unrelated fill echo does not drop a close that is not its pair', () => {
+    const s = extractStrategy({
+      events: [
+        { kind: 'entry', id: 'L', qty: 1, price: 10 },
+        { kind: 'close', id: 'L', qty: 1, price: 11 },
+        { kind: 'entry', id: 'S', qty: 1, price: 12 },
+        { kind: 'order', id: 'other', comment: 'fill' },
+      ],
+    });
+    expect(s?.trades.map((t) => t.kind)).toEqual(['entry', 'close', 'entry']);
+  });
+
   test('legacy payload without fill echoes keeps every exit-family event', () => {
     const legacy = {
       events: [

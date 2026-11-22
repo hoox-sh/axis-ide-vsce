@@ -60,8 +60,10 @@ export type ChartNotifyMessage =
 export type ChartNotifyHandler = (message: ChartNotifyMessage) => void;
 
 const listeners = new Set<ChartNotifyHandler>();
-/** Last chart.full per seriesKey (run paint replay). */
+/** Last chart.full per seriesKey (run paint replay). Oldest insertion is evicted past the cap. */
 const lastFullBySeries = new Map<string, ChartFullNotify>();
+/** Switching symbols must not retain every full bar array for the session. */
+const MAX_LAST_FULLS = 32;
 
 /** Subscribe; returns disposer. Never throws. */
 export function subscribeChartNotify(handler: ChartNotifyHandler): { dispose(): void } {
@@ -76,7 +78,14 @@ export function subscribeChartNotify(handler: ChartNotifyHandler): { dispose(): 
 /** Fan-out to all subscribers. Remembers last chart.full per seriesKey. */
 export function notifyChart(message: ChartNotifyMessage): void {
   if (message.type === 'chart.full' && message.seriesKey) {
+    // Re-insert so an updated key is newest and is not the next eviction.
+    if (lastFullBySeries.has(message.seriesKey)) lastFullBySeries.delete(message.seriesKey);
     lastFullBySeries.set(message.seriesKey, message);
+    while (lastFullBySeries.size > MAX_LAST_FULLS) {
+      const oldest = lastFullBySeries.keys().next().value;
+      if (oldest === undefined) break;
+      lastFullBySeries.delete(oldest);
+    }
   }
   for (const handler of [...listeners]) {
     try {

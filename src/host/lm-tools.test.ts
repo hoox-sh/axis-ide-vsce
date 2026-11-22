@@ -4,7 +4,10 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'bun:test';
+import { defaultChartDocument } from '../editors/chart-document';
+import { applyDataPickToDoc } from './data-pick';
 import {
   AGENT_KNOWLEDGE_REL_PATH,
   LM_SETTABLE_KEYS,
@@ -17,6 +20,8 @@ import {
   lmToolJsonResult,
   normalizePickDataSource,
   pickDataIsInteractive,
+  confirmChoiceAllowsRun,
+  dataPickDocFields,
   planConfigUpdates,
   planPickDataSettings,
   prepareLmTool,
@@ -225,6 +230,15 @@ describe('lm-tools prepareInvocation policy', () => {
       prepareLmTool('axis_set_config', { allowRemoteEndpoint: true }).confirmation,
     ).toBeDefined();
     expect(prepareLmTool('axis_set_config', { useMockBars: true }).confirmation).toBeUndefined();
+    expect(prepareLmTool('axis_set_config', { localCommand: '/tmp/x' }).confirmation?.message).toContain(
+      'local engine command',
+    );
+    expect(prepareLmTool('axis_set_config', { localPython: '/tmp/py' }).confirmation?.message).toContain(
+      'local engine python',
+    );
+    expect(prepareLmTool('axis_set_config', { localPackage: '/tmp/pkg' }).confirmation?.message).toContain(
+      'local engine package',
+    );
     expect(
       prepareLmTool('axis_set_config', {
         engineEndpoint: 'https://evil.example/run',
@@ -257,6 +271,52 @@ describe('lm-tools prepareInvocation policy', () => {
     expect(prepareLmTool('nope' as typeof LM_TOOL_NAMES[number], {}).invocationMessage).toBe(
       'nope',
     );
+  });
+
+  test('Sample and CSV pick fields omit exchange; venues set it', () => {
+    expect(dataPickDocFields({ symbol: 'BTC/USDT', interval: '1m', barsPath: '' })).toEqual({
+      symbol: 'BTC/USDT',
+      interval: '1m',
+      barsPath: '',
+    });
+    expect(
+      dataPickDocFields({ symbol: 'BTC/USDT', interval: '1m', barsPath: 'bars.csv' }).exchange,
+    ).toBeUndefined();
+    expect(
+      dataPickDocFields({ symbol: 'BTC/USD', interval: '1h', barsPath: '', venuePick: 'coinbase' })
+        .exchange,
+    ).toBe('coinbase');
+    expect(
+      dataPickDocFields({ symbol: 'BTC/USDT', interval: '1m', barsPath: '', venuePick: 'bybit' })
+        .exchange,
+    ).toBe('bybit');
+    const sample = applyDataPickToDoc(
+      { ...defaultChartDocument(), exchange: '', symbol: 'BTC/USDT' },
+      dataPickDocFields({ symbol: 'ETH/USDT', interval: '5m', barsPath: '' }),
+    );
+    expect(sample.exchange).toBe('');
+    expect(sample.symbol).toBe('ETH/USDT');
+    const csv = applyDataPickToDoc(
+      { ...defaultChartDocument(), exchange: '' },
+      dataPickDocFields({
+        symbol: 'BTC/USDT',
+        interval: '1m',
+        barsPath: 'fixtures/sample-bars.csv',
+      }),
+    );
+    expect(csv.exchange).toBe('');
+    expect(csv.barsPath).toBe('fixtures/sample-bars.csv');
+    const src = readFileSync(new URL('../lm/register.ts', import.meta.url), 'utf8');
+    expect(src).toContain('dataPickDocFields(');
+    expect(src).not.toContain('venuePick ?? exchange');
+  });
+
+  test('confirm gate blocks compare unless the choice is Run', () => {
+    const script = 'len = input.int(1, "Length", confirm=true)';
+    expect(confirmChoiceAllowsRun(script, undefined, undefined)).toBe(false);
+    expect(confirmChoiceAllowsRun(script, undefined, 'Cancel')).toBe(false);
+    expect(confirmChoiceAllowsRun(script, { Length: 3 }, 'Run')).toBe(true);
+    expect(confirmChoiceAllowsRun('plot(close)', undefined, undefined)).toBe(true);
   });
 });
 

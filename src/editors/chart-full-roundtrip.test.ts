@@ -28,6 +28,7 @@ import {
   chartLayoutOptions,
   createChartPainter,
   mapPlotLineStyle,
+  onChartHostResize,
   overlayPriceScaleId,
   resolvePlotPaneTarget,
   divergenceMarkersFromState,
@@ -36,6 +37,7 @@ import {
   syncChartSubpanes,
   toFillBandPoints,
   toOhlcOverlayPoints,
+  toUtcPoints,
   volumeBarsFromState,
 } from '../../webview/chart/src/paint';
 import { createDrawingOverlay } from '../../webview/chart/src/drawings';
@@ -51,6 +53,7 @@ import {
   inputWidget,
   normalizeInputs,
   normalizePlotLines,
+  plotTimeAt,
   normalizeDivergence,
   normalizeStrategy,
   parsePlotPaneHint,
@@ -1152,6 +1155,7 @@ describe('chart.delta merge + seq gap → requestReload', () => {
       plotMeta: { plot: { kind: 'plot', title: 'RSI' } },
       overlay: true,
       scriptName: 'RSI Threshold',
+      times: [1, 2],
       seq: 1,
     });
     expect(rsi.overlay).toBe(true);
@@ -1167,6 +1171,8 @@ describe('chart.delta merge + seq gap → requestReload', () => {
     const history = applyChartHostMessage(rsi, 'chart.full', { bars: [b(1), b(2), b(3)], seq: 2 });
     expect(history.state.overlay).toBe(true);
     expect(history.state.scriptName).toBe('RSI Threshold');
+    expect(history.state.plots.map((p) => p.id)).toEqual(rsi.plots.map((p) => p.id));
+    expect(history.state.times).toBeUndefined();
 
     const sma = applyChartHostMessage(rsi, 'chart.full', {
       bars: [b(1), b(2)],
@@ -1457,6 +1463,7 @@ describe('chart.delta merge + seq gap → requestReload', () => {
     const withStrategy = applyChartHostMessage(initialChartState(), 'chart.full', {
       bars: [b(1)],
       plots: { close: [1] },
+      times: [1],
       seq: 2,
       strategy: {
         trades: [{ id: 'L', kind: 'entry', direction: 'long', price: 1 }],
@@ -1476,5 +1483,255 @@ describe('chart.delta merge + seq gap → requestReload', () => {
       seq: 4,
     });
     expect(history.state.strategy?.trades).toHaveLength(1);
+    expect(history.state.plots.map((p) => p.id)).toContain('close');
+    expect(history.state.times).toBeUndefined();
+  });
+
+  test('normalizePlotLines keeps per-bar colors on line plots', () => {
+    const plots = normalizePlotLines(
+      undefined,
+      { sma: [{ value: 1, color: '#ff0000' }, { value: 2, color: '#00ff00' }] },
+      { sma: { kind: 'plot' } },
+    );
+    expect(plots[0]?.colors).toEqual(['#ff0000', '#00ff00']);
+  });
+
+  test('run paint that omits drawings clears engine drawings', () => {
+    const first = applyChartHostMessage(initialChartState(), 'chart.full', {
+      bars: [b(1)],
+      plots: { close: [1] },
+      drawings: [{ type: 'line', t1: 1, p1: 1, t2: 2, p2: 2 }],
+      seq: 1,
+    });
+    expect(first.state.engineDrawings).toHaveLength(1);
+    const second = applyChartHostMessage(first.state, 'chart.full', {
+      bars: [b(1), b(2)],
+      plots: { sma: [1, 2] },
+      seq: 2,
+    });
+    expect(second.state.engineDrawings).toHaveLength(0);
+    const explicit = applyChartHostMessage(first.state, 'chart.full', {
+      bars: [b(1)],
+      plots: { sma: [1] },
+      drawings: [],
+      seq: 3,
+    });
+    expect(explicit.state.engineDrawings).toHaveLength(0);
+  });
+
+  test('toUtcPoints breaks linebr on an internal na', () => {
+    const bars = [b(1), b(2), b(3)];
+    const bridged = toUtcPoints(bars, { id: 'sma', values: [1, null, 3], kind: 'line' });
+    expect(bridged).toEqual([
+      { time: 1, value: 1 },
+      { time: 3, value: 3 },
+    ]);
+    const broken = toUtcPoints(bars, {
+      id: 'sma',
+      values: [1, null, 3],
+      kind: 'line',
+      breakNa: true,
+    });
+    expect(broken).toEqual([{ time: 1, value: 1 }, { time: 2 }, { time: 3, value: 3 }]);
+    const fromStyle = normalizePlotLines(undefined, { sma: [1, null, 3] }, { sma: { style: 'linebr' } });
+    expect(fromStyle[0]?.kind).toBe('line');
+    expect(fromStyle[0]?.breakNa).toBe(true);
+    expect(toUtcPoints(bars, fromStyle[0]!)).toEqual(broken);
+  });
+
+  test('shapeMarkersFromPlots uses the bar color index, offset, and absolute price', () => {
+    const bars = [b(1), b(2)];
+    const shifted = shapeMarkersFromPlots(bars, [
+      {
+        id: 'sig',
+        values: [null, 1],
+        colors: ['#111111', '#22d3ee'],
+        kind: 'shape',
+      },
+    ]);
+    expect(shifted).toHaveLength(1);
+    expect(shifted[0]?.color).toBe('#22d3ee');
+    const offset = shapeMarkersFromPlots(bars, [
+      {
+        id: 'sig',
+        values: [1, 0],
+        colors: ['#22d3ee', '#111111'],
+        kind: 'shape',
+        offset: 1,
+      },
+    ]);
+    expect(offset).toHaveLength(1);
+    expect(offset[0]?.time).toBe(2);
+    expect(offset[0]?.color).toBe('#22d3ee');
+    const absolute = shapeMarkersFromPlots([b(1)], [
+      { id: 'sig', values: [5], kind: 'shape', location: 'location.absolute' },
+    ]);
+    expect(absolute[0]?.position).toBe('atPriceMiddle');
+    expect(absolute[0]?.price).toBe(5);
+  });
+
+  test('VWAP stays on price and a Volume title uses the volume pane', () => {
+    const bars = [b(1), b(2), b(3), b(4)];
+    expect(
+      resolvePlotPaneTarget(
+        { id: 'plot', title: 'VWAP', kind: 'line', values: [1, 1.2, 1.1, 1.3] },
+        bars,
+        { overlay: true },
+      ),
+    ).toBe('price');
+    expect(
+      resolvePlotPaneTarget({ id: 'plot', title: 'Volume', kind: 'histogram', values: [10, 12, 9, 11] }, bars),
+    ).toBe('volume');
+  });
+
+  test('price-pane hline show_last is a clipped line, not a full price line', () => {
+    const bars = [b(1), b(2), b(3), b(4)];
+    const added: Array<{ opts: Record<string, unknown>; data: unknown[] }> = [];
+    const priceLines: unknown[] = [];
+    applyPlotOverlays(
+      {
+        addSeries(_type: unknown, opts: Record<string, unknown>) {
+          const rec = { opts, data: [] as unknown[] };
+          added.push(rec);
+          return {
+            setData(data: unknown[]) {
+              rec.data = data;
+            },
+            applyOptions() {},
+          };
+        },
+        removeSeries() {},
+        priceScale() {
+          return { applyOptions() {} };
+        },
+      } as never,
+      {
+        createPriceLine(opts: unknown) {
+          priceLines.push(opts);
+          return opts;
+        },
+        removePriceLine() {},
+      } as never,
+      new Map(),
+      [],
+      bars,
+      [{ id: 'hl', values: [1, 2, 3, 9], kind: 'hline', showLast: 1 }],
+      undefined,
+      { volumeIndex: null, oscillatorIndex: null },
+      { overlay: true, scriptName: 'SMA' },
+    );
+    expect(priceLines).toHaveLength(0);
+    expect(added[0]?.data).toEqual([{ time: 4, value: 9 }]);
+  });
+
+  test('reuse applies the new series color', () => {
+    const bars = [b(1), b(2)];
+    const added: Array<{ opts: Record<string, unknown> }> = [];
+    const bag = new Map();
+    const chart = {
+      addSeries(_type: unknown, opts: Record<string, unknown>) {
+        const rec = { opts: { ...opts } };
+        added.push(rec);
+        const series = {
+          setData() {},
+          applyOptions(next: Record<string, unknown>) {
+            Object.assign(rec.opts, next);
+          },
+          moveToPane() {},
+        };
+        return series;
+      },
+      removeSeries() {},
+      priceScale() {
+        return { applyOptions() {} };
+      },
+    };
+    const candle = { createPriceLine() { return {}; }, removePriceLine() {} };
+    const paint = (color: string) =>
+      applyPlotOverlays(
+        chart as never,
+        candle as never,
+        bag,
+        [],
+        bars,
+        [{ id: 'sma', values: [1, 2], kind: 'line', color }],
+      );
+    paint('#111111');
+    paint('#22d3ee');
+    expect(added).toHaveLength(1);
+    expect(added[0]?.opts.color).toBe('#22d3ee');
+  });
+
+  test('normalizeBars sorts and keeps the last bar at a duplicate time', () => {
+    const bars = normalizeBars([
+      { time: 2, open: 1, high: 1, low: 1, close: 1 },
+      { time: 1, open: 1, high: 1, low: 1, close: 2 },
+      { time: 2, open: 1, high: 1, low: 1, close: 9 },
+    ]);
+    expect(bars.map((bar) => bar.time)).toEqual([1, 2]);
+    expect(bars).toHaveLength(2);
+    expect(bars[1]?.close).toBe(9);
+  });
+
+  test('normalizeBars converts millisecond bar times to seconds', () => {
+    const bars = normalizeBars([{ time: 1_700_000_000_000, open: 1, high: 1, low: 1, close: 1 }]);
+    expect(bars[0]?.time).toBe(1700000000);
+  });
+
+  test('plotTimeAt scans bar times once across plots', () => {
+    const n = 2000;
+    const bars = Array.from({ length: n }, (_, i) => b(1_700_000_000 + i));
+    const times = bars.map((bar) => bar.time);
+    let someCalls = 0;
+    const orig = bars.some.bind(bars);
+    bars.some = ((pred: (value: (typeof bars)[number], index: number, array: typeof bars) => unknown) => {
+      someCalls += 1;
+      return orig(pred);
+    }) as typeof bars.some;
+    for (let plot = 0; plot < 5; plot++) {
+      for (let i = 0; i < n; i++) plotTimeAt(i, bars, times);
+    }
+    expect(someCalls).toBeLessThanOrEqual(n);
+    expect(someCalls).toBeLessThan(n * n);
+    expect(plotTimeAt(3, bars, times)).toBe(1_700_000_003);
+  });
+
+  test('a run that omits alerts and window clears those chips', () => {
+    const first = applyChartHostMessage(initialChartState(), 'chart.full', {
+      bars: [b(1), b(2)],
+      plots: { a: [1, 2] },
+      alerts: [{}],
+      window: { fromBar: 0, toBar: 1 },
+      seq: 1,
+    });
+    expect(first.state.alertsCount).toBe(1);
+    expect(first.state.window).toEqual({ fromBar: 0, toBar: 1 });
+    const second = applyChartHostMessage(first.state, 'chart.full', {
+      bars: [b(1), b(2)],
+      plots: { a: [3, 4] },
+      seq: 2,
+    });
+    expect(second.state.alertsCount).toBe(0);
+    expect(second.state.window).toBeUndefined();
+    const history = applyChartHostMessage(first.state, 'chart.full', {
+      bars: [b(1), b(2), b(3)],
+      seq: 3,
+    });
+    expect(history.state.alertsCount).toBe(1);
+    expect(history.state.window).toEqual({ fromBar: 0, toBar: 1 });
+  });
+
+  test('onChartHostResize does not fit content', () => {
+    let fits = 0;
+    onChartHostResize({
+      timeScale() {
+        return {
+          fitContent() {
+            fits += 1;
+          },
+        };
+      },
+    });
+    expect(fits).toBe(0);
   });
 });

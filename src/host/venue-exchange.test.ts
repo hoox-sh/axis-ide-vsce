@@ -121,7 +121,7 @@ describe('venue-exchange catalog', () => {
     expect(pkg.dependencies?.ccxt).toBeUndefined();
     const md = exchange?.markdownDescription ?? '';
     expect(md).toBe(
-      'Venue for live bars, used when `axis.chart.useMockBars` is `false` and the chart file sets no `barsPath` CSV. `bybit` (default): Bybit v5 public spot klines (`BTC/USDT` → `BTCUSDT`). `coinbase`: Coinbase Exchange public candles (`BTC/USD` → `BTC-USD`); 4h is not offered. Pair-form symbols. The sidebar flowchart sets this.',
+      'Coinbase or Bybit for live bars when Sample candles are off and the chart file sets no `barsPath` CSV. `bybit` (default): Bybit v5 public spot klines (`BTC/USDT` → `BTCUSDT`). `coinbase`: Coinbase Exchange public candles (`BTC/USD` → `BTC-USD`); 4h is not offered. Pair-form symbols. Pick Data sets this.',
     );
     expect(md).not.toMatch(/ccxt|sidecar|binance|local feed/i);
     const enums = (exchange?.enumDescriptions ?? []).join('\n');

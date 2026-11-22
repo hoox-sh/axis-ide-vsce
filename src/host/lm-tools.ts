@@ -22,6 +22,8 @@
  * Registration lives in `src/lm/register.ts` (VS Code API).
  */
 
+import { buildConfirmGatePlan } from '../run/confirm-gate';
+import { declarePineInputs } from '../run/pine-inputs';
 import { scrubSecrets } from '../run/scrub';
 import {
   DEFAULT_VENUE_EXCHANGE,
@@ -30,6 +32,41 @@ import {
 } from './venue-exchange';
 import type { DataSourceId } from './data-pick';
 import type { EngineMode } from './engine-choice';
+
+/**
+ * Pick Data fields written onto the chart doc.
+ * `exchange` is set only for a venue pick (coinbase / bybit). Sample and CSV omit it.
+ */
+export function dataPickDocFields(input: {
+  symbol: string;
+  interval: string;
+  barsPath: string;
+  venuePick?: string;
+}): { symbol: string; interval: string; barsPath: string; exchange?: string } {
+  const fields: { symbol: string; interval: string; barsPath: string; exchange?: string } = {
+    symbol: input.symbol,
+    interval: input.interval,
+    barsPath: input.barsPath,
+  };
+  if (input.venuePick) fields.exchange = input.venuePick;
+  return fields;
+}
+
+/**
+ * Shared Run / Compare confirm decision. `choice` is the modal result
+ * (`Run` or anything else). When the script has no `confirm=true` input,
+ * the run is allowed and nothing is posted until the caller continues.
+ * A required gate allows the engine call only when the choice is exactly `Run`.
+ */
+export function confirmChoiceAllowsRun(
+  script: string,
+  inputs: Record<string, unknown> | undefined | null,
+  choice: string | undefined,
+): boolean {
+  const gate = buildConfirmGatePlan(declarePineInputs(script), inputs ?? undefined);
+  if (!gate.required) return true;
+  return choice === 'Run';
+}
 
 /** Packaged knowledge file owned by Docs (oo-spec-1). */
 export const AGENT_KNOWLEDGE_REL_PATH = 'media/agent/axis-ecosystem.md';
@@ -728,6 +765,15 @@ export function prepareLmTool(
             p.value === true
           ) {
             risky.push('allow local engine download');
+          }
+          if (p.section === 'axis.engine' && p.key === 'local.command') {
+            risky.push('change the local engine command');
+          }
+          if (p.section === 'axis.engine' && p.key === 'local.python') {
+            risky.push('change the local engine python');
+          }
+          if (p.section === 'axis.engine' && p.key === 'local.package') {
+            risky.push('change the local engine package');
           }
         }
       }

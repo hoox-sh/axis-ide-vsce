@@ -99,6 +99,10 @@ describe('runStartChoice', () => {
     expect(view.phase).toBe('done');
     expect(view.message).toBe(READY_MESSAGE);
     expect(READY_MESSAGE).toMatch(/Sample candles/i);
+    expect(READY_MESSAGE).toMatch(/barsPath/);
+    expect(READY_MESSAGE).toMatch(/Sample applies when the chart has no barsPath/);
+    expect(READY_MESSAGE).not.toMatch(/on by default/);
+    expect(READY_MESSAGE).not.toMatch(/mock/i);
     expect(READY_MESSAGE).toMatch(/Pick Data/i);
     expect(READY_MESSAGE).toMatch(/CSV|examples/i);
     expect(READY_MESSAGE).toMatch(/Ctrl\+Enter/);
