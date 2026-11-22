@@ -78,17 +78,26 @@ const errorState = (message: string): string =>
     '</div>',
   ].join('\n');
 
+/** Maximum number of warnings rendered as list items; the rest collapse into a trailing "and N more" row. The summary always reports the total. */
+export const MAX_RENDERED_WARNINGS = 50;
+
 function renderWarningList(warnings: PreviewWarning[]): string {
-  const items = warnings
+  const shown = warnings.slice(0, MAX_RENDERED_WARNINGS);
+  const items = shown
     .map(
       (w) =>
         `<li>${w.line}:${w.column} — ${escapeHtml(w.message)} <code>(${escapeHtml(w.code)})</code></li>`,
     )
     .join('');
+  const remaining = warnings.length - shown.length;
+  const moreRow =
+    remaining > 0
+      ? `<li>… and ${remaining} more warning${remaining === 1 ? '' : 's'}</li>`
+      : '';
   return [
     '<details class="pv-warnings">',
     `<summary>${warnings.length} preview warning${warnings.length === 1 ? '' : 's'}</summary>`,
-    `<ol>${items}</ol>`,
+    `<ol>${items}${moreRow}</ol>`,
     '</details>',
   ].join('\n');
 }

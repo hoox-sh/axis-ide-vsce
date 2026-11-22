@@ -389,6 +389,27 @@ describe('normalization and positions', () => {
     expect(normalizeSource('a\0b\tc\x7fd\x85e')).toBe('ab\tcde');
   });
 
+  test('normalizeSource strips bidi/format controls (Trojan Source)', () => {
+    const bidi = [
+      '\u061C', // ALM
+      '\u200E', '\u200F', // LRM / RLM
+      '\u202A', '\u202B', '\u202C', '\u202D', '\u202E', // LRE RLE PDF LRO RLO
+      '\u2066', '\u2067', '\u2068', '\u2069', // LRI RLI FSI PDI
+    ];
+    for (const ch of bidi) {
+      const out = normalizeSource(`a${ch}b`);
+      expect(out).toBe('ab');
+    }
+    // U+FEFF (BOM / ZWNBSP) is stripped too.
+    expect(normalizeSource('\uFEFFa\uFEFFb')).toBe('ab');
+    // Stripped everywhere, including inside tags and pine blocks.
+    const { blocks } = parseBbcode('[b]\u202Etxt\u202C[/b]\n[pine]plot(close) \u200F// x[/pine]');
+    const json = JSON.stringify(blocks);
+    for (const ch of [...bidi, '\uFEFF']) {
+      expect(json).not.toContain(ch);
+    }
+  });
+
   test('warnings carry 1-based line and column', () => {
     const { warnings } = parseBbcode('ok\n\n[chart]x[/chart]');
     const w = warnings.find((w) => w.code === 'unknown-tag');

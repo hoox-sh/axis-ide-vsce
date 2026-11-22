@@ -118,7 +118,16 @@ interface Ctx {
 /* Source preparation                                                    */
 /* ------------------------------------------------------------------ */
 
-/** Strip C0/C1 controls (except \n and \t); normalize CRLF/CR to LF. */
+/**
+ * Strip C0/C1 controls (except \n and \t); normalize CRLF/CR to LF.
+ * Also strips bidi/format controls (ALM, LRM/RLM, LRE/RLE/PDF/LRO/RLO,
+ * LRI/RLI/FSI/PDI) so rendered output cannot reorder glyphs to spoof what the
+ * reader sees (Trojan Source). U+FEFF (BOM / zero-width no-break space) is
+ * stripped as well: it is invisible, carries no BBCode meaning, and can hide
+ * content at line starts. Literal \u2028/\u2029 are left alone (they are line
+ * separators, not directionality controls), as are other format chars outside
+ * the listed ranges — keep this list explicit.
+ */
 export function normalizeSource(input: string): string {
   let out = '';
   for (let i = 0; i < input.length; i++) {
@@ -130,6 +139,12 @@ export function normalizeSource(input: string): string {
     }
     if (code === 0x7f || (code < 0x20 && code !== 0x0a && code !== 0x09)) continue;
     if (code >= 0x80 && code <= 0x9f) continue;
+    // Bidi embedding/override/isolate controls and marks (Trojan Source).
+    if (code === 0x061c || code === 0x200e || code === 0x200f) continue;
+    if (code >= 0x202a && code <= 0x202e) continue;
+    if (code >= 0x2066 && code <= 0x2069) continue;
+    // Byte order mark / zero-width no-break space: invisible, no meaning here.
+    if (code === 0xfeff) continue;
     out += input[i];
   }
   return out;

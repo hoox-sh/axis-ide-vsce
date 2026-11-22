@@ -110,6 +110,43 @@ describe('renderPreviewDocument', () => {
     expect(html).toContain('&lt;script&gt;');
   });
 
+  test('warning list caps at 50 items but summary shows the total', () => {
+    const warnings: PreviewWarning[] = Array.from({ length: 120 }, (_, i) => ({
+      code: 'unknown-tag',
+      message: `warning ${i + 1}`,
+      line: i + 1,
+      column: 1,
+    }));
+    const html = renderPreviewDocument({
+      ...base,
+      warnings,
+      content: { kind: 'post', html: '<p>hi</p>' },
+    });
+    expect(html).toContain('120 warnings');
+    expect(html).toContain('— warning 50 ');
+    expect(html).not.toContain('warning 51');
+    expect(html).toContain('and 70 more warnings');
+    expect((html.match(/<li>/g) ?? []).length).toBe(51); // 50 items + "… and N more" row
+  });
+
+  test('warning list at exactly 50 items renders no "more" row', () => {
+    const warnings: PreviewWarning[] = Array.from({ length: 50 }, (_, i) => ({
+      code: 'unknown-tag',
+      message: `warning ${i + 1}`,
+      line: i + 1,
+      column: 1,
+    }));
+    const html = renderPreviewDocument({
+      ...base,
+      warnings,
+      content: { kind: 'post', html: '<p>hi</p>' },
+    });
+    expect(html).toContain('50 warnings');
+    expect(html).toContain('— warning 50 ');
+    expect(html).not.toContain('more warning');
+    expect((html.match(/<li>/g) ?? []).length).toBe(50);
+  });
+
   test('pluralizes warning count', () => {
     const warnings: PreviewWarning[] = [
       { code: 'unknown-tag', message: 'a', line: 1, column: 1 },

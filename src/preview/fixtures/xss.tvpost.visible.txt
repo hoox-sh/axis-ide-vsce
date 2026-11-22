@@ -16,4 +16,4 @@ https://evil.example/x.png" onerror="alert(1)
 [b]unclosed
 [b]x[/b]
 Null: before and after
-Bidi: ‮ after
+Bidi: after

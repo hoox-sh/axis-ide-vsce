@@ -52,5 +52,5 @@ exports[`render snapshots renders xss.tvpost 1`] = `
 <p>[/b]</p>
 <p>[b]unclosed</p>
 <p>[b]<em>x[/b]</em></p>
-<p>Null:  before and  after<br>Bidi: ‮ after</p>"
+<p>Null:  before and  after<br>Bidi:  after</p>"
 `;
