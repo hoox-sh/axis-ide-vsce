@@ -42,7 +42,8 @@ const ALLOWED_TAGS: Record<string, ReadonlySet<string> | null> = {
   ol: null,
   li: null,
   blockquote: null,
-  pre: null,
+  // tabindex/role/aria-label: keyboard-scrollable code block (MWG html guide §2).
+  pre: new Set(['tabindex', 'role', 'aria-label']),
   code: new Set(['class']),
   figure: new Set(['class']),
   figcaption: null,

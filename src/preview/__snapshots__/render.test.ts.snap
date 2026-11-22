@@ -28,7 +28,7 @@ exports[`render snapshots renders malformed.tvpost 1`] = `
 
 exports[`render snapshots renders quote-pine.tvpost 1`] = `
 "<blockquote><p><strong>Desk note</strong></p>
-<pre><code class="language-pine">//@version=6
+<pre tabindex="0" role="region" aria-label="Pine code block"><code class="language-pine">//@version=6
 indicator(&quot;Demo&quot;)
 plot(close, color=color.teal)
 </code></pre></blockquote>
@@ -48,7 +48,7 @@ exports[`render snapshots renders xss.tvpost 1`] = `
 <figure class="pv-image-placeholder"><figcaption>TradingView image — not loaded in preview</figcaption><span class="pv-image-url">https://evil.example/x.png&quot; onerror=&quot;alert(1)</span></figure>
 <blockquote><p>&lt;iframe src=&quot;https://evil.example&quot;&gt;&lt;/iframe&gt;</p></blockquote>
 <ul><li>&lt;script&gt;alert(1)&lt;/script&gt;</li></ul>
-<pre><code class="language-pine">&lt;/code&gt;&lt;/pre&gt;&lt;script&gt;alert(1)&lt;/script&gt;</code></pre>
+<pre tabindex="0" role="region" aria-label="Pine code block"><code class="language-pine">&lt;/code&gt;&lt;/pre&gt;&lt;script&gt;alert(1)&lt;/script&gt;</code></pre>
 <p>[/b]</p>
 <p>[b]unclosed</p>
 <p>[b]<em>x[/b]</em></p>

@@ -66,7 +66,7 @@ const EMPTY_STATE = [
   '<h1>Nothing to preview</h1>',
   '<p>Select the BBCode you want to preview, or open a .tvpost file,',
   'then run <strong>AXIS: Preview Post</strong>.</p>',
-  '<pre>[b]My script[/b]\n[pine]plot(close)[/pine]</pre>',
+  '<pre tabindex="0" role="region" aria-label="Example BBCode">[b]My script[/b]\n[pine]plot(close)[/pine]</pre>',
   '</div>',
 ].join('\n');
 

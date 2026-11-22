@@ -67,7 +67,7 @@ describe('render structure', () => {
 
   test('pine block escapes HTML inside content', () => {
     const { html } = renderBbcode('[pine]</code></pre><script>alert(1)</script>[/pine]');
-    expect(html).toContain('<pre><code class="language-pine">');
+    expect(html).toContain('<pre tabindex="0" role="region" aria-label="Pine code block"><code class="language-pine">');
     expect(html).not.toContain('<script>');
     expect(html).toContain('&lt;script&gt;');
   });

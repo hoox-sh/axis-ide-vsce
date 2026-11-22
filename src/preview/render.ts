@@ -56,7 +56,7 @@ function renderBlock(block: BlockNode): string {
     case 'quote':
       return `<blockquote>${block.children.map(renderBlock).join('\n')}</blockquote>`;
     case 'pine':
-      return `<pre><code class="language-pine">${escapeHtml(block.content)}</code></pre>`;
+      return `<pre tabindex="0" role="region" aria-label="Pine code block"><code class="language-pine">${escapeHtml(block.content)}</code></pre>`;
     case 'image':
       return renderImage(block);
   }
