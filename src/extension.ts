@@ -39,13 +39,14 @@ import {
   Uri,
   ViewColumn,
   commands,
+  env,
   extensions,
   window,
   workspace,
 } from 'vscode';
 
-import { RUN_NO_PINE_MESSAGE, RUN_OUTPUT_CHANNEL_NAME } from './constants';
-import { applyChartDocumentQuiet, registerChartEditorProvider } from './editors/chart-editor';
+import { RUN_NO_PINE_MESSAGE, RUN_NO_CHART_SCRIPT_MESSAGE, RUN_OUTPUT_CHANNEL_NAME } from './constants';
+import { applyChartDocumentQuiet, chartScriptCandidate, registerChartEditorProvider } from './editors/chart-editor';
 import {
   CHART_VIEW_TYPE,
   defaultChartDocument,
@@ -164,6 +165,7 @@ import {
 } from './run';
 import { scanPineLookahead } from './host/lookahead';
 import { Profiler } from './run/profiler';
+import { chooseRunScript, type RunScriptCandidate } from './run/script-source';
 import { buildConfirmGatePlan } from './run/confirm-gate';
 import { declarePineInputs } from './run/pine-inputs';
 
@@ -174,6 +176,9 @@ import {
   type StatusbarHost,
 } from './statusbar';
 import { registerAxisDesk } from './views/axis-desk';
+import { registerRunPanes } from './views/run-panes';
+import { clearRunResultLogs, getLatestRunResults } from './run/run-results';
+import { strategyTradesCsv } from './shared/strategy-metrics';
 import { PreviewPanel } from './preview/preview-panel';
 import { type StartPanel, registerStartPanel } from './views/start-panel';
 import { probeHost, runStartChoice } from './host/start-apply';
@@ -213,6 +218,12 @@ export const COMMANDS = {
   profilerToggle: 'axis.profiler.toggle',
   deskSelect: 'axis.desk.select',
   previewPost: 'axis.previewPost',
+  strategyShow: 'axis.strategy.show',
+  strategyCopyCsv: 'axis.strategy.copyCsv',
+  logsShow: 'axis.logs.show',
+  logsClear: 'axis.logs.clear',
+  glyphsShow: 'axis.glyphs.show',
+  colorsShow: 'axis.colors.show',
 } as const;
 
 const PYNE_EXT_ID = 'hoox-sh.pyne';
@@ -1035,6 +1046,23 @@ async function runScriptCommand(focus: boolean): Promise<string | undefined> {
  * Shared run path for commands. Summaries only.
  * Uses Pro key (auto from secret or AXIS_PRO_KEY env) or Worker key.
  */
+/** Pine text candidate for a document, or undefined when it is not a Pine doc. */
+function pineCandidateFromDocument(doc: TextDocument | undefined): RunScriptCandidate | undefined {
+  if (!doc) return undefined;
+  const isPine =
+    doc.languageId === PINE_LANGUAGE_ID ||
+    (doc.uri.scheme === 'file' && isPineFilePath(doc.uri.fsPath));
+  if (!isPine) return undefined;
+  try {
+    return {
+      text: doc.getText(),
+      path: doc.uri.scheme === 'file' ? doc.uri.fsPath : undefined,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 async function runScriptCore(opts: {
   mode: RunMode;
   focus: boolean;
@@ -1042,6 +1070,15 @@ async function runScriptCore(opts: {
   token?: CancellationToken;
   document?: TextDocument;
   inputs?: Record<string, unknown>;
+  /**
+   * Chart-bound source (Apply inputs rerun). Presence is authoritative: the
+   * focused editor is never consulted, because a custom chart editor has or
+   * shadows `activeTextEditor`. Pass the serialized chart doc as `chartJson`
+   * so bars/seriesKey come from THIS chart, not a sibling file.
+   */
+  scriptSource?: RunScriptCandidate;
+  /** Serialized chart document for THIS run. Falls back to the sibling of pinePath. */
+  chartJson?: string;
 }): Promise<{ ok: boolean; mode: RunMode; focus: boolean; runId?: string; error?: string; reason?: string; epoch?: number }> {
   const { mode, focus, showErrors } = opts;
   if (deactivated) {
@@ -1056,11 +1093,21 @@ async function runScriptCore(opts: {
   let myGen = 0;
   let markedRunning = false;
   try {
-    const doc = opts.document ?? window.activeTextEditor?.document;
-    if (!doc || (doc.languageId !== PINE_LANGUAGE_ID && !(doc.uri.scheme === 'file' && isPineFilePath(doc.uri.fsPath)))) {
-      if (showErrors) void window.showErrorMessage(RUN_NO_PINE_MESSAGE);
-      return { ok: false, mode, focus, error: RUN_NO_PINE_MESSAGE };
+    // Chart-bound reruns pass scriptSource; the command path resolves the
+    // focused Pine editor. An explicit source is authoritative — we never
+    // fall back to an unrelated editor when the chart's script is unreadable.
+    const explicit = opts.scriptSource ?? pineCandidateFromDocument(opts.document);
+    const active = explicit ? undefined : pineCandidateFromDocument(window.activeTextEditor?.document);
+    const chosen = chooseRunScript({ explicit, active });
+    if (!chosen) {
+      const err =
+        opts.scriptSource !== undefined ? RUN_NO_CHART_SCRIPT_MESSAGE : RUN_NO_PINE_MESSAGE;
+      if (showErrors) void window.showErrorMessage(err);
+      return { ok: false, mode, focus, error: err };
     }
+    const script = chosen.script;
+    const pinePath = chosen.pinePath;
+    const chartBound = opts.scriptSource !== undefined;
     if (!secrets || !orchestrator || !runOutput) {
       const err = 'AXIS: Run Script is not ready (activate incomplete).';
       if (showErrors) void window.showErrorMessage(err);
@@ -1070,16 +1117,17 @@ async function runScriptCore(opts: {
     const runOrch = orchestrator;
     const output = runOutput;
 
-    const script = doc.getText();
-    const pinePath = doc.uri.scheme === 'file' ? doc.uri.fsPath : '';
-    if (pinePath) {
-      try {
-        await ensureSiblingChart(pinePath, doc, true);
-      } catch {
-        // run still proceeds
+    if (!chartBound && pinePath) {
+      const siblingDoc = opts.document ?? window.activeTextEditor?.document;
+      if (siblingDoc) {
+        try {
+          await ensureSiblingChart(pinePath, siblingDoc, true);
+        } catch {
+          // run still proceeds
+        }
       }
     }
-    const chartJson = pinePath ? await readSiblingChartJson(pinePath) : null;
+    const chartJson = opts.chartJson ?? (pinePath ? await readSiblingChartJson(pinePath) : null);
     if (deactivated) {
       return { ok: false, mode, focus, reason: 'aborted', error: 'aborted' };
     }
@@ -1234,7 +1282,7 @@ async function runScriptCore(opts: {
     const outcome = await runOrch.run(
       {
         script,
-        uri: doc.uri.toString(),
+        uri: pinePath ? Uri.file(pinePath).toString() : "untitled:axis-chart",
         mode: runMode,
         focus,
         bars: ctx.bars,
@@ -1340,6 +1388,35 @@ async function inspectTradeCommand(barIndexArg?: unknown): Promise<Record<string
     );
   }
   return payload;
+}
+
+/** Reveal a contributed view by id (`<viewId>.focus` is generated by VS Code). */
+async function revealViewCommand(viewId: string): Promise<void> {
+  try {
+    await commands.executeCommand(`${viewId}.focus`);
+  } catch (error) {
+    logWarn(`AXIS: could not reveal ${viewId}: ${String(error)}`);
+  }
+}
+
+/** Copy the latest strategy trades to the clipboard as CSV. */
+async function copyStrategyCsvCommand(): Promise<void> {
+  const { strategy } = getLatestRunResults();
+  const trades = strategy?.trades ?? [];
+  if (trades.length === 0) {
+    void window.showInformationMessage('AXIS: no strategy trades to copy yet — run a strategy first.');
+    return;
+  }
+  const csv = strategyTradesCsv(trades);
+  try {
+    await env.clipboard.writeText(csv);
+    void window.showInformationMessage(
+      `AXIS: copied ${trades.length} trade${trades.length === 1 ? '' : 's'} as CSV.`,
+    );
+  } catch (error) {
+    logWarn(`AXIS: clipboard write failed: ${String(error)}`);
+    void window.showErrorMessage('AXIS: could not write the trades CSV to the clipboard.');
+  }
 }
 
 async function compareEnginesCommand(showErrors = true): Promise<Record<string, unknown>> {
@@ -2116,12 +2193,23 @@ export function activate(context: ExtensionContext): void {
   // Register chart editor (core)
   context.subscriptions.push(
     registerChartEditorProvider(context, {
-      onApplyInputs: (titleMap) => {
+      onApplyInputs: (titleMap, chartDoc) => {
+        // Chart-bound rerun: the chart editor is focused, so the active-editor
+        // path would find no Pine document. Resolve this chart's script and
+        // serialize THIS chart so bars/seriesKey come from the same document.
+        let chartJson: string | undefined;
+        try {
+          chartJson = JSON.stringify(chartDoc.documentData);
+        } catch {
+          chartJson = undefined;
+        }
         void runScriptCore({
           mode: 'auto',
           focus: false,
-          showErrors: false,
+          showErrors: true,
           inputs: titleMap,
+          scriptSource: chartScriptCandidate(chartDoc),
+          chartJson,
         });
       },
       onBarBreakpoint: (barIndex) => {
@@ -2191,6 +2279,12 @@ export function activate(context: ExtensionContext): void {
     commands.registerCommand(COMMANDS.profilerToggle, () => void profilerToggleCommand()),
     commands.registerCommand(COMMANDS.deskSelect, (choice?: unknown) => deskSelectCommand(choice)),
     commands.registerCommand(COMMANDS.previewPost, () => previewPanel?.reveal()),
+    commands.registerCommand(COMMANDS.strategyShow, () => revealViewCommand('axis.strategy')),
+    commands.registerCommand(COMMANDS.logsShow, () => revealViewCommand('axis.logs')),
+    commands.registerCommand(COMMANDS.glyphsShow, () => revealViewCommand('axis.glyphs')),
+    commands.registerCommand(COMMANDS.colorsShow, () => revealViewCommand('axis.colors')),
+    commands.registerCommand(COMMANDS.logsClear, () => clearRunResultLogs()),
+    commands.registerCommand(COMMANDS.strategyCopyCsv, () => copyStrategyCsvCommand()),
   );
 
   // AXIS IDE statusbar item (HOOX logo) with a click popup.
@@ -2215,6 +2309,7 @@ export function activate(context: ExtensionContext): void {
   context.subscriptions.push(
     { dispose: () => unsubDesk() },
     registerAxisDesk(session),
+    ...registerRunPanes(),
     window.onDidChangeActiveTextEditor(() => {
       void refreshDesk();
     }),

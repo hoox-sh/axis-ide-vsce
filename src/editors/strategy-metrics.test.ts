@@ -31,7 +31,7 @@ import {
   strategyTradesCsv,
   tradeMatchesFilter,
   type MetricTrade,
-} from '../../webview/chart/src/strategy-metrics';
+} from '../shared/strategy-metrics';
 
 function leg(
   id: string,

@@ -24,6 +24,15 @@
  * Seq gap on `chart.delta` → `requestReload: true` (post `chart.requestReload`).
  */
 
+import {
+  normalizeStrategy,
+  type StrategyTradeView,
+  type StrategyView,
+} from '../../../src/shared/strategy-view';
+
+export { normalizeStrategy };
+export type { StrategyTradeView, StrategyView };
+
 export interface ChartBar {
   time: number;
   open: number;
@@ -141,23 +150,6 @@ export interface EngineDrawing {
   rows?: number;
   columns?: number;
   cells?: Array<Record<string, unknown>>;
-}
-
-export interface StrategyTradeView {
-  id: string;
-  kind: string;
-  direction?: string;
-  qty?: number;
-  time?: number;
-  barIndex?: number;
-  price?: number;
-  comment?: string;
-}
-
-export interface StrategyView {
-  trades: StrategyTradeView[];
-  equity?: (number | null)[];
-  stats: { trades: number; entries: number; exits: number; netProfit?: number };
 }
 
 export interface ChartInputDef {
@@ -590,53 +582,6 @@ export function validateInput(def: ChartInputDef, value: unknown): InputValidati
   }
 }
 
-/** One normalized engine `log.*` line (mirrors host `RunLogLine`). */
-export interface ChartLogLine {
-  level: 'info' | 'warn' | 'error';
-  message: string;
-  bar?: number;
-  time?: number;
-}
-
-/** Cap rendered log lines (host caps at 200 as well). */
-export const MAX_LOG_LINES = 200;
-
-function normalizeLogLevel(raw: unknown): ChartLogLine['level'] {
-  const s = String(raw ?? '').trim().toLowerCase();
-  if (s === 'error' || s === 'err' || s === 'fatal' || s === 'critical') return 'error';
-  if (s === 'warn' || s === 'warning') return 'warn';
-  return 'info';
-}
-
-/**
- * Normalize the `logs` array from `chart.full`. Returns [] for anything that
- * is not an array (clears stale lines) — unlike strategy, an empty array is a
- * meaningful "run produced no output" signal.
- */
-export function normalizeLogs(raw: unknown): ChartLogLine[] {
-  if (!Array.isArray(raw)) return [];
-  const out: ChartLogLine[] = [];
-  for (const item of raw) {
-    if (out.length >= MAX_LOG_LINES) break;
-    if (typeof item === 'string') {
-      const message = item.trim().slice(0, 500);
-      if (message) out.push({ level: 'info', message });
-      continue;
-    }
-    if (!isPlainObject(item)) continue;
-    const rawMessage = item.message ?? item.msg ?? item.text;
-    const message = String(rawMessage ?? '').trim().slice(0, 500);
-    if (!message) continue;
-    const line: ChartLogLine = { level: normalizeLogLevel(item.level ?? item.severity), message };
-    const bar = num(item.bar ?? item.bar_index ?? item.barIndex);
-    if (bar !== null) line.bar = bar;
-    const time = num(item.time ?? item.bar_time ?? item.barTime ?? item.ts);
-    if (time !== null) line.time = time;
-    out.push(line);
-  }
-  return out;
-}
-
 export interface ChartViewState {
   seriesKey: string;
   theme: string;
@@ -653,8 +598,7 @@ export interface ChartViewState {
   /** Active plugin ids (HUD chips); omitted until chart.init / host.run.status. */
   plugins?: ChartPlugins;
   inputs: ChartInputDef[];
-  /** Engine `log.*` lines from the last run paint. Empty until one arrives. */
-  logs: ChartLogLine[];
+  /** Strategy report from the last run paint (trades/equity/stats). Undefined until one arrives. */
   strategy?: StrategyView;
   times?: number[];
   window?: { fromBar?: number; toBar?: number; bars?: number; totalBars?: number };
@@ -721,7 +665,6 @@ export function initialChartState(): ChartViewState {
     seq: 0,
     ready: false,
     inputs: [],
-    logs: [],
     alertsCount: 0,
     debugBarIndex: null,
     lookahead: undefined,
@@ -1191,48 +1134,6 @@ export function normalizeInputs(raw: unknown): ChartInputDef[] {
   }
 }
 
-export function normalizeStrategy(raw: unknown): StrategyView | undefined {
-  try {
-    if (!isPlainObject(raw)) return undefined;
-    const tradesRaw = Array.isArray(raw.trades) ? raw.trades : [];
-    const trades: StrategyTradeView[] = [];
-    for (const entry of tradesRaw) {
-      if (!isPlainObject(entry)) continue;
-      const id = typeof entry.id === 'string' ? entry.id : `t${trades.length}`;
-      const kind = typeof entry.kind === 'string' ? entry.kind : '';
-      if (!kind) continue;
-      const t: StrategyTradeView = { id, kind };
-      if (typeof entry.direction === 'string') t.direction = entry.direction;
-      const qty = num(entry.qty);
-      if (qty !== null) t.qty = qty;
-      const time = num(entry.time);
-      // Engines sometimes emit milliseconds; bars and LWC use seconds.
-      if (time !== null) t.time = time > 1e11 ? Math.round(time / 1000) : time;
-      const barIndex = num(entry.barIndex) ?? num(entry.bar_index);
-      if (barIndex !== null) t.barIndex = barIndex;
-      const price = num(entry.price);
-      if (price !== null) t.price = price;
-      if (typeof entry.comment === 'string') t.comment = entry.comment;
-      trades.push(t);
-    }
-    const equity = numericColumn(raw.equity);
-    const statsRaw = isPlainObject(raw.stats) ? raw.stats : {};
-    const stats = {
-      trades: num(statsRaw.trades) ?? trades.length,
-      entries: num(statsRaw.entries) ?? trades.filter((t) => t.kind === 'entry').length,
-      exits:
-        num(statsRaw.exits) ??
-        trades.filter((t) => t.kind === 'exit' || t.kind === 'close' || t.kind === 'close_all').length,
-      netProfit: num(statsRaw.netProfit) ?? undefined,
-    };
-    if (trades.length === 0 && !equity) return undefined;
-    const view: StrategyView = { trades, stats };
-    if (equity) view.equity = equity;
-    return view;
-  } catch {
-    return undefined;
-  }
-}
 
 export function normalizeWindow(
   raw: unknown,
@@ -1560,8 +1461,7 @@ export function applyChartHostMessage(
         plots: [],
         engineDrawings: [],
         strategy: undefined,
-        logs: [],
-        divergence: undefined,
+            divergence: undefined,
         times: undefined,
         window: undefined,
         alertsCount: 0,
@@ -1613,9 +1513,6 @@ export function applyChartHostMessage(
       // Bars-only history paints omit those keys and must not clear it.
       if ('plots' in payload || 'series' in payload || 'strategy' in payload) {
         next.strategy = 'strategy' in payload ? normalizeStrategy(payload.strategy) : undefined;
-      }
-      if ('logs' in payload) {
-        next.logs = normalizeLogs(payload.logs);
       }
       if ('times' in payload && Array.isArray(payload.times)) {
         next.times = payload.times

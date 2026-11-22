@@ -261,7 +261,7 @@ describe('recorded engine payload (pynescript.online, 2026-11-21)', () => {
   });
 
   test('full pipeline pairing produces the two round trips', async () => {
-    const { buildStrategyReport } = await import('../../webview/chart/src/strategy-metrics');
+    const { buildStrategyReport } = await import('../shared/strategy-metrics');
     const mapped = mapEngineResponse(recorded);
     const report = buildStrategyReport({
       trades: mapped.strategy?.trades ?? [],

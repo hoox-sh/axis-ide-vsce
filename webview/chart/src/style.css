@@ -1,5 +1,3 @@
-@import './strategy.css';
-@import './bottom-pane.css';
 @import './chrome.css';
 @import './run-chrome.css';
 /* Copyright (C) 2026 jango_blockchained
@@ -587,68 +585,6 @@ body {
   }
 }
 
-.chart-panel {
-  flex: 0 0 auto;
-  max-height: 28%;
-  overflow: auto;
-  padding: 6px 8px;
-  border-top: var(--axis-border-w, 1px) solid
-    var(--axis-border-soft, var(--vscode-widget-border, rgba(128, 128, 128, 0.22)));
-  background: var(--axis-bg-elev, var(--vscode-editorWidget-background, transparent));
-  font-size: 11px;
-}
-
-.chart-panel[hidden] {
-  display: none;
-}
-
-.chart-panel__fields {
-  display: grid;
-  grid-template-columns: minmax(6em, 1fr) minmax(8em, 2fr);
-  gap: 4px 8px;
-  align-items: center;
-  margin-bottom: 6px;
-}
-
-.chart-panel__fields label {
-  color: var(--axis-dim, var(--vscode-descriptionForeground, #cccccc));
-}
-
-.chart-panel__fields input,
-.chart-panel__fields select {
-  min-height: 22px;
-  padding: 2px 6px;
-  border: var(--axis-border-w, 1px) solid
-    var(--axis-border, var(--vscode-input-border, rgba(128, 128, 128, 0.35)));
-  border-radius: var(--axis-radius-chip, 2px);
-  background: var(--vscode-input-background, transparent);
-  color: inherit;
-  font: inherit;
-}
-
-.chart-panel__stats {
-  margin-bottom: 6px;
-  font-family: var(--axis-font-mono, ui-monospace, monospace);
-}
-
-.chart-panel__table {
-  overflow: auto;
-  max-height: 12em;
-}
-
-.chart-panel__table table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.chart-panel__table th,
-.chart-panel__table td {
-  padding: 2px 6px;
-  text-align: left;
-  border-bottom: 1px solid
-    var(--axis-border-soft, var(--vscode-widget-border, rgba(128, 128, 128, 0.18)));
-}
-
 .chart-engine-tables {
   position: absolute;
   top: 8px;
@@ -692,4 +628,88 @@ body {
 .drawing-overlay__fill {
   fill: rgba(86, 156, 214, 0.18);
   stroke: none;
+}
+
+/* ---------------------------------------------------------------------------
+ * Loading overlay — HOOX flicker mark over the chart stage while bars load or
+ * a run is in flight. Pointer-transparent so it never blocks interaction.
+ * Animation only opts in under prefers-reduced-motion: no-preference; the
+ * static state (default) keeps the logo fully visible.
+ * ------------------------------------------------------------------------ */
+.chart-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--axis-bg, var(--vscode-editor-background, #050505)) 68%, transparent);
+}
+
+.chart-loading[hidden] {
+  display: none;
+}
+
+.chart-loading__logo {
+  width: 72px;
+  height: 72px;
+  display: block;
+  color: var(--axis-text, var(--vscode-editor-foreground, #e0e0e0));
+}
+
+.chart-loading__label {
+  font-size: 10px;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--axis-dim, var(--vscode-descriptionForeground, #8a8a8a));
+}
+
+/* CRT-style opacity flicker, stepped and sub-3-flashes-per-second (WCAG 2.3.1). */
+@media (prefers-reduced-motion: no-preference) {
+  .chart-loading__logo path {
+    animation: chart-loading-flicker 1.5s infinite;
+  }
+  .chart-loading__logo g path:nth-child(2) { animation-delay: 80ms; }
+  .chart-loading__logo g path:nth-child(3) { animation-delay: 160ms; }
+  .chart-loading__logo g path:nth-child(4) { animation-delay: 240ms; }
+  .chart-loading__logo g path:nth-child(5) { animation-delay: 320ms; }
+}
+
+@keyframes chart-loading-flicker {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  7% {
+    opacity: 0.35;
+  }
+  11% {
+    opacity: 1;
+  }
+  19% {
+    opacity: 0.15;
+  }
+  23% {
+    opacity: 0.9;
+  }
+  31% {
+    opacity: 0.4;
+  }
+  37%,
+  100% {
+    opacity: 1;
+  }
+}
+
+@media (forced-colors: active) {
+  .chart-loading {
+    background: transparent;
+    border: 1px solid CanvasText;
+  }
+  .chart-loading__logo {
+    color: CanvasText;
+  }
 }

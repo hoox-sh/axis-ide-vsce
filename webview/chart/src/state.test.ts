@@ -19,9 +19,7 @@ import {
   inputColorValue,
   inputWidget,
   isInvalidDeclaration,
-  MAX_LOG_LINES,
   normalizeInputs,
-  normalizeLogs,
   normalizeTimeframeOptions,
   splitHexColor,
   transparencyToAlphaHex,
@@ -648,97 +646,3 @@ describe('chart.init timeframe handling', () => {
   });
 });
 
-describe('normalizeLogs', () => {
-  test('accepts strings and objects; trims and caps message length', () => {
-    const long = 'x'.repeat(600);
-    const out = normalizeLogs(['  hello  ', { level: 'warning', message: long }, { msg: 'fallback key' }]);
-    expect(out[0]).toEqual({ level: 'info', message: 'hello' });
-    expect(out[1]?.level).toBe('warn');
-    expect(out[1]?.message).toHaveLength(500);
-    expect(out[2]).toEqual({ level: 'info', message: 'fallback key' });
-  });
-
-  test('maps level synonyms and defaults to info', () => {
-    const out = normalizeLogs([
-      { level: 'fatal', message: 'a' },
-      { level: 'ERROR', message: 'b' },
-      { severity: 'err', message: 'c' },
-      { level: 'warning', message: 'd' },
-      { level: 'bogus', message: 'e' },
-      { message: 'f' },
-    ]);
-    expect(out.map((l) => l.level)).toEqual(['error', 'error', 'error', 'warn', 'info', 'info']);
-  });
-
-  test('passes through bar/time when numeric, drops junk', () => {
-    const out = normalizeLogs([
-      { level: 'info', message: 'a', bar: 12, time: 1_700_000_000_000 },
-      { level: 'info', message: 'b', bar: 'nope', time: Number.NaN },
-      { level: 'info', message: 'c', bar_index: '7', bar_time: '1700000000000' },
-    ]);
-    expect(out[0]).toEqual({ level: 'info', message: 'a', bar: 12, time: 1_700_000_000_000 });
-    expect(out[1]).toEqual({ level: 'info', message: 'b' });
-    expect(out[2]?.bar).toBeUndefined();
-    expect(out[2]?.time).toBeUndefined();
-  });
-
-  test('non-array input normalizes to [] (clears stale lines)', () => {
-    expect(normalizeLogs(undefined)).toEqual([]);
-    expect(normalizeLogs('nope')).toEqual([]);
-    expect(normalizeLogs(null)).toEqual([]);
-  });
-
-  test('drops empty messages and caps the line count', () => {
-    const out = normalizeLogs([
-      '   ',
-      { message: '' },
-      ...Array.from({ length: MAX_LOG_LINES + 50 }, (_, i) => `line ${i}`),
-    ]);
-    expect(out).toHaveLength(MAX_LOG_LINES);
-    expect(out[0]?.message).toBe('line 0');
-  });
-});
-
-describe('chart.full logs wiring', () => {
-  const base = { bars: [{ time: 1, open: 1, high: 1, low: 1, close: 1 }], seq: 7 };
-
-  test('stores normalized logs when chart.full carries them', () => {
-    const { state } = applyChartHostMessage(initialChartState(), 'chart.full', {
-      ...base,
-      logs: [{ level: 'error', message: 'boom', bar: 4 }],
-    });
-    expect(state.logs).toEqual([{ level: 'error', message: 'boom', bar: 4 }]);
-  });
-
-  test('empty logs array clears stale lines', () => {
-    const withLogs = applyChartHostMessage(initialChartState(), 'chart.full', {
-      ...base,
-      logs: ['first'],
-    }).state;
-    expect(withLogs.logs).toHaveLength(1);
-    const cleared = applyChartHostMessage(withLogs, 'chart.full', { ...base, logs: [] }).state;
-    expect(cleared.logs).toEqual([]);
-  });
-
-  test('absent logs key keeps previous lines (bars-only paint)', () => {
-    const withLogs = applyChartHostMessage(initialChartState(), 'chart.full', {
-      ...base,
-      logs: ['kept'],
-    }).state;
-    const bare = applyChartHostMessage(withLogs, 'chart.full', { ...base }).state;
-    expect(bare.logs).toEqual([{ level: 'info', message: 'kept' }]);
-  });
-
-  test('chart.init resets logs', () => {
-    const withLogs = applyChartHostMessage(initialChartState(), 'chart.full', {
-      ...base,
-      logs: ['gone on init'],
-    }).state;
-    const reinit = applyChartHostMessage(withLogs, 'chart.init', {
-      theme: 'dark',
-      seriesKey: 'k',
-      panes: [],
-    }).state;
-    expect(reinit.logs).toEqual([]);
-  });
-});

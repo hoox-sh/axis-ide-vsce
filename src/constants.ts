@@ -23,5 +23,9 @@ export const RUN_OUTPUT_CHANNEL_NAME = 'AXIS Run';
 export const RUN_NO_PINE_MESSAGE =
   'AXIS: Run Script needs an active Pine Script™ editor (.pyne / .pine).';
 
+/** Command return when the chart behind an Apply inputs rerun has no readable script. */
+export const RUN_NO_CHART_SCRIPT_MESSAGE =
+  'AXIS: The chart has no readable Pine script. Fix the script link, then apply again.';
+
 /** Re-export — electron tests + command return value when no Pine buffer. */
 export { OPEN_CHART_NO_PINE_MESSAGE } from './host/open-chart';

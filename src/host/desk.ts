@@ -74,6 +74,25 @@ export type DeskActionGroup = { id: string; title: string; actions: readonly Des
 
 const RUN_STATES = new Set<DeskRunState>(['idle', 'running', 'stopped', 'ok', 'error']);
 
+/**
+ * HOOX mark, inlined (desk has `enableScripts: false` and no network). Same
+ * geometry as the chart loading overlay so the two agree visually. Rendered
+ * with `fill="currentColor"`; `.hoox[data-run="running"]` flickers via CSS
+ * opacity under `prefers-reduced-motion: no-preference` only.
+ */
+const HOOX_MARK_PATHS = [
+  'm 1024.04,675.876 c 9.61,8.797 21.53,21.439 30.93,30.842 l 60.92,60.911 64.67,-64.663 119.79,-0.021 65.02,64.909 -65.07,65.008 -119.48,0.035 c -21.7,-21.207 -43.47,-43.36 -64.98,-64.832 l -91.24,91.236 c -5.86,-2.803 -80.868,-79.926 -92.266,-91.298 l -64.893,64.883 -119.277,-0.045 -65.117,-65.099 64.831,-64.765 119.814,-0.031 64.627,64.595 z',
+  'm 1232.94,467.045 92.02,10e-4 v 91.811 c -26.49,27.819 -56.93,57.065 -84.22,84.402 -24.41,1.422 -66.03,0.153 -92.08,0.169 l -0.01,-92.172 z',
+  'm 807.882,892.19 91.983,-0.005 -0.021,91.784 c -27.549,28.221 -56.511,56.651 -84.537,84.501 -29.899,0.53 -61.821,0.03 -91.855,0.03 l -0.006,-92.147 c 27.99,-28.21 56.136,-56.265 84.436,-84.163 z',
+  'm 723.569,467.027 91.556,0.002 c 28.133,26.948 57.059,56.938 84.669,84.614 l 0.052,91.703 -92.108,0.075 -84.298,-84.317 z',
+  'm 1148.68,892.158 91.71,-0.025 84.61,84.679 -0.01,91.668 c -30.37,0.36 -61.52,0.06 -91.94,0.09 l -84.38,-84.377 z',
+];
+
+function hooxMarkHtml(run: DeskRunState): string {
+  const paths = HOOX_MARK_PATHS.map((d) => `<path d="${d}"/>`).join('');
+  return `<svg class="hoox" data-run="${escapeHtml(run)}" viewBox="0 0 1505.3611 1330.7858" aria-hidden="true" focusable="false"><g transform="matrix(2.2062294,0,0,2.2117592,-1506.9584,-1032.9513)" fill="currentColor">${paths}</g></svg>`;
+}
+
 /** Commands the desk may invoke. Snapshot text is never interpolated into these. */
 export const DESK_ACTIONS: readonly DeskActionGroup[] = [
   {
@@ -96,6 +115,16 @@ export const DESK_ACTIONS: readonly DeskActionGroup[] = [
       { label: 'Inspect Trade', command: 'axis.inspectTrade' },
       { label: 'Bar Breakpoint', command: 'axis.debug.toggleBarBreakpoint' },
       { label: 'Run Output', command: 'axis.showRunOutput' },
+    ],
+  },
+  {
+    id: 'panes',
+    title: 'Panes',
+    actions: [
+      { label: 'Strategy Results', command: 'axis.strategy.show' },
+      { label: 'Logs', command: 'axis.logs.show' },
+      { label: 'Glyphs', command: 'axis.glyphs.show' },
+      { label: 'Colors', command: 'axis.colors.show' },
     ],
   },
   {
@@ -794,6 +823,11 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     border-bottom: 1px solid var(--desk-border);
   }
   .session--empty { gap: 8px; }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: var(--desk-gap-xs);
+  }
   .kicker {
     margin: 0;
     font-size: var(--desk-label);
@@ -801,6 +835,30 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     letter-spacing: var(--desk-label-tracking);
     text-transform: uppercase;
     color: var(--desk-dim);
+  }
+  .hoox {
+    display: block;
+    width: 14px;
+    height: 14px;
+    flex: 0 0 auto;
+    color: var(--desk-dim);
+  }
+  .hoox[data-run="running"] { color: var(--vscode-textLink-foreground, #8b9cff); }
+  @media (prefers-reduced-motion: no-preference) {
+    .hoox[data-run="running"] g path { animation: hoox-flicker 1.5s infinite; }
+    .hoox[data-run="running"] g path:nth-child(2) { animation-delay: 80ms; }
+    .hoox[data-run="running"] g path:nth-child(3) { animation-delay: 160ms; }
+    .hoox[data-run="running"] g path:nth-child(4) { animation-delay: 240ms; }
+    .hoox[data-run="running"] g path:nth-child(5) { animation-delay: 320ms; }
+  }
+  @keyframes hoox-flicker {
+    0%, 100% { opacity: 1; }
+    7% { opacity: 0.35; }
+    11% { opacity: 1; }
+    19% { opacity: 0.15; }
+    23% { opacity: 0.9; }
+    31% { opacity: 0.4; }
+    37%, 100% { opacity: 1; }
   }
   .head {
     display: flex;
@@ -960,6 +1018,7 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     .flow__share-rail::before,
     .flow__share-rail::after { border-color: CanvasText; }
     .flow__glyph { color: CanvasText; }
+    .hoox { color: CanvasText; }
     .flow__node[data-wiring="current"] .flow__body {
       border-inline-start-color: Highlight;
     }
@@ -979,7 +1038,7 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
 `;
   const body = `  ${deskFlowHtml(snap)}
   <header class="${sessionClass}">
-    <p class="kicker">AXIS</p>
+    <div class="brand">${hooxMarkHtml(snap.run)}<p class="kicker">AXIS</p></div>
     <div class="head">
       <h1>${headline}</h1>
       <span class="pill" data-run="${escapeHtml(snap.run)}">${runIcon}<span class="pill__label">${run}</span></span>

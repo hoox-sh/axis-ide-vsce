@@ -320,6 +320,20 @@ describe('desk html', () => {
     }
   });
 
+  test('HOOX mark is inline, carries data-run, and only flickers under no-preference', () => {
+    const running = renderDeskHtml({ ...emptyDesk(), run: 'running' }, 'desk');
+    expect(running).toContain('<svg class="hoox" data-run="running"');
+    expect(running).toContain('@media (prefers-reduced-motion: no-preference)');
+    expect(running).toContain('@keyframes hoox-flicker');
+    expect(running).toContain('.hoox[data-run="running"] g path { animation: hoox-flicker 1.5s infinite; }');
+    expect(running).toContain('@media (forced-colors: active)');
+    expect(running).toContain('.hoox { color: CanvasText; }');
+    // Idle desk renders the static mark with data-run="idle" and no animation hook.
+    const idle = renderDeskHtml(emptyDesk(), 'desk');
+    expect(idle).toContain('<svg class="hoox" data-run="idle"');
+    expect(idle).not.toContain('<svg class="hoox" data-run="running"');
+  });
+
   test('closed chart explains the next step and escapes the engine label', () => {
     const html = renderDeskHtml({
       ...emptyDesk(),

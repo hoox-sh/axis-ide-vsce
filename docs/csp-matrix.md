@@ -93,3 +93,32 @@ blob worker *may* load the same files.
    smoke **and** a pynescript Runtime smoke (`callable(run_script)`), never from
    the flag alone. Trusted `hoox-pyne` + `antlr4` wheels live in `media/pyodide/`.
 5. Update this matrix + README whenever the widen set changes.
+
+## AXIS panes (`axis.strategy` / `axis.logs` / `axis.glyphs` / `axis.colors`) — since 2026-11-22
+
+Four standalone webview views contributed by `src/views/run-panes.ts`, rendered by host-side
+string builders in `src/host/run-panes.ts`. All four set `default-src 'none'`,
+`base-uri 'none'`, `form-action 'none'`, `img-src 'none'`, `connect-src 'none'` and
+`style-src 'nonce-<random>'` (one `<style nonce>` block; no `'unsafe-inline'`; glyph/color
+swatches use generated `.sw-N` classes, never `style=` attributes).
+
+| Directive | Strategy (`axis.strategy`, panel) | Logs (`axis.logs`, pane) | Glyphs (`axis.glyphs`, pane) | Colors (`axis.colors`, pane) |
+| --- | --- | --- | --- | --- |
+| `script-src` | `'none'` | `'none'` | `'nonce-<random>'` | `'nonce-<random>'` |
+| `enableScripts` | `false` | `false` | `true` | `true` |
+| `enableCommandUris` | `axis.strategy.copyCsv`, `axis.inspectTrade` | `axis.logs.clear` | none | none |
+| Inline `<script>` | **None** | **None** | **one** nonce script (search filter + click-to-copy) | **one** nonce script (click-to-copy) |
+
+Notes:
+
+- Strategy and Logs are script-free. Their actions are `command:` links allowlisted via
+  `enableCommandUris` (`command:axis.strategy.copyCsv`, `command:axis.inspectTrade?[barIndex]`,
+  `command:axis.logs.clear`); nothing else may execute.
+- Glyphs/Colors carry exactly one nonce'd inline script (filter / click-to-copy). The nonce is
+  generated per paint from `randomBytes(16)` and sanitized by the shared `nonce()` helper.
+- No pane loads extension resources, fonts, images or network — `localResourceRoots` is empty and
+  `connect-src` is `'none'`. Color swatches are generated CSS classes; glyph cells are text.
+- `retainContextWhenHidden` is not set; panes repaint from the host-side run-results store
+  (`src/run/run-results.ts`) on resolve.
+- `axis.inspectTrade?[barIndex]` decoding in the command handler has **not** been verified in a
+  live VS Code session (no visual smoke run yet).

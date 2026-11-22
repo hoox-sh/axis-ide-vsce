@@ -88,7 +88,6 @@ describe('chart CSP HTML builder', () => {
     expect(html.toLowerCase()).not.toContain('tradingview');
     expect(html).toContain('id="drawing-overlay"');
     expect(html).toContain('id="chart-toggle-inputs"');
-    expect(html).toContain('id="chart-toggle-strategy"');
     expect(html).toContain('id="chart-pane-chrome"');
     expect(html).toContain('id="chart-toggle-volume-pane"');
     expect(html).toContain('id="chart-toggle-oscillator-pane"');
@@ -126,34 +125,16 @@ describe('chart CSP HTML builder', () => {
     expect(html).toContain('class="chart-toolbar__icon"');
     expect(html).toContain('stroke="currentColor"');
     expect(html).toContain('aria-label="Trendline"');
-    expect(html).toContain('aria-label="Export CSV"');
     expect(html).not.toContain('Apply &amp; Run');
     expect(html).toContain('id="chart-run-status"');
     expect(html).toContain('id="chart-debug-start"');
     expect(html).toContain('id="chart-debug-step"');
     expect(html).toContain('id="chart-debug-cursor"');
     expect(html).toContain('aria-label="Bar step"');
-    expect(html).toContain('id="chart-strategy"');
-    expect(html).toContain('id="chart-strategy-csv"');
-    expect(html).toContain('id="chart-strategy-stats"');
-    expect(html).toContain('id="chart-strategy-table"');
-    expect(html).toContain('id="chart-strategy-metrics"');
-    expect(html).toContain('id="chart-strategy-equity"');
-    expect(html).toContain('id="chart-strategy-trips"');
-    expect(html).toContain('class="chart-strategy__name">Strategy</p>');
-    expect(html).toContain('id="chart-strategy-hint"');
-    expect(html).toContain('Click a trade to inspect that bar');
-    expect(html).toContain('data-strategy-filter="all"');
-    expect(html).toContain('data-strategy-filter="entries"');
-    expect(html).toContain('data-strategy-filter="exits"');
-    expect(html).toContain('>All</button>');
-    expect(html).toContain('>Entries</button>');
-    expect(html).toContain('>Exits</button>');
     expect(html).toContain('id="chart-engine-tables"');
     expect(html).toContain('id="chart-window-chip"');
     expect(html).toContain('id="chart-alerts-chip"');
     expect(html).toContain('data-chrome="inputs"');
-    expect(html).toContain('data-chrome="strategy"');
     expect(html).toContain('class="vscode-dark"');
     expect(htmlHasInlineScript(html)).toBe(false);
     expect(html.includes('<script>')).toBe(false);
@@ -276,48 +257,6 @@ describe('chart CSP HTML builder', () => {
     });
     expect(html).not.toContain('<script>alert');
     expect(html).toContain('class="vscode-darkscriptalert1script"');
-  });
-
-  test('bottom pane renders Strategy/Logs/Glyphs tabs with panels', () => {
-    const html = buildChartWebviewHtml({
-      cspSource: CSP_SOURCE,
-      scriptUri: `${CSP_SOURCE}/main.js`,
-      styleUri: `${CSP_SOURCE}/main.css`,
-      bodyClass: 'vscode-dark',
-    });
-    // Tablist + three tabs, Strategy selected by default.
-    expect(html).toContain('id="chart-bottom-tablist"');
-    expect(html).toContain('role="tablist"');
-    expect(html).toContain('id="chart-tab-strategy"');
-    expect(html).toContain('id="chart-tab-logs"');
-    expect(html).toContain('id="chart-tab-glyphs"');
-    expect(html).toContain('role="tab"');
-    expect(html).toContain('aria-selected="true"');
-    expect(html).toContain('aria-labelledby="chart-tab-strategy"');
-    expect(html).toContain('aria-labelledby="chart-tab-logs"');
-    expect(html).toContain('aria-labelledby="chart-tab-glyphs"');
-    // Panels: only strategy visible by default; others hidden.
-    expect(html).toContain('id="chart-panel-strategy"');
-    expect(html).toContain('id="chart-panel-logs"');
-    expect(html).toContain('id="chart-panel-glyphs"');
-    expect(html).toMatch(/id="chart-panel-logs"[^>]*hidden/);
-    expect(html).toMatch(/id="chart-panel-glyphs"[^>]*hidden/);
-    expect(html).not.toMatch(/id="chart-panel-strategy"[^>]*hidden/);
-    // Logs tab chrome.
-    expect(html).toContain('id="chart-logs-list"');
-    expect(html).toContain('id="chart-logs-clear"');
-    expect(html).toContain('id="chart-logs-badge"');
-    expect(html).toContain('id="chart-logs-empty"');
-    expect(html).toContain('id="chart-logs-summary"');
-    // Glyphs tab chrome.
-    expect(html).toContain('id="chart-glyphs-search"');
-    expect(html).toContain('id="chart-glyphs-cats"');
-    expect(html).toContain('id="chart-glyphs-grid"');
-    expect(html).toContain('id="chart-colors-grid"');
-    expect(html).toContain('id="chart-glyphs-status"');
-    // Strategy toolbar toggle stays available (not hidden by default).
-    expect(html).toContain('id="chart-toggle-strategy"');
-    expect(html).not.toMatch(/id="chart-toggle-strategy"[^>]*hidden/);
   });
 
   test('htmlHasInlineScript detects body-bearing tags but allows src scripts', () => {

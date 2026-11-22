@@ -428,6 +428,29 @@ function scriptSourceFor(document: AxisChartDocument): string | undefined {
   );
 }
 
+/**
+ * Script candidate for a chart-bound rerun (Apply inputs). Precedence matches
+ * `scriptSourceFor` (active Pine editor, then the chart's own disk resolution)
+ * but keeps the path so the run can attribute artifacts to the right file.
+ * Returns `undefined` when the chart has no readable script.
+ */
+export function chartScriptCandidate(
+  document: AxisChartDocument,
+): { text: string; path?: string } | undefined {
+  const active = window.activeTextEditor?.document;
+  if (active) {
+    const fsPath = active.uri.scheme === 'file' ? active.uri.fsPath : '';
+    if (active.languageId === PINE_LANGUAGE_ID || (fsPath && isPineFilePath(fsPath))) {
+      try {
+        return { text: active.getText(), path: fsPath || undefined };
+      } catch {
+        // fall through to disk resolution
+      }
+    }
+  }
+  return resolveChartScriptSource(document.documentData, chartPathOf(document));
+}
+
 /** Read chart settings + document into a fresh session (no stale init closure). */
 function sessionForDocument(document: AxisChartDocument, context: ExtensionContext) {
   const settings = readChartHostSettings();

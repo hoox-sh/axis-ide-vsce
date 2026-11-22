@@ -50,28 +50,7 @@ import {
   type ChartViewState,
   type UserDrawing,
 } from './state';
-import {
-  buildStrategyReport,
-  formatPercent,
-  formatPlain,
-  formatProfitFactor,
-  formatResult,
-  formatSigned,
-  parseSide,
-  parseStrategyFilter,
-  strategyTradesCsv,
-  tradeMatchesFilter,
-  type MetricTrade,
-  type RoundTrip,
-  type StrategyReport,
-  type StrategyTableFilter,
-} from './strategy-metrics';
-import {
-  PINE_SYMBOL_CATEGORIES,
-  filterPineSymbols,
-  type PineSymbolCategory,
-} from '../../../src/pine/glyphs';
-import { PINE_COLOR_LIST } from '../../../src/pine/colors';
+import { loadingOverlayState } from './loading';
 
 interface VsCodeApi {
   postMessage(message: unknown): void;
@@ -96,19 +75,12 @@ const hiddenPlots = new Set<string>();
 const OPEN_SOURCE_TOOL = 'open-source';
 /** Hide overlays when static lookahead grep fired. Not a live-safe proof. */
 let liveSafe = false;
-/** Table-only filter. Round trips and metric cards stay on the full list. */
-let strategyFilter: StrategyTableFilter = 'all';
-/** Auto-open the bottom pane once per strategy (re)appearance; user may close freely. */
-let hadStrategy = false;
-/** Active bottom-pane tab. */
-let activeBottomTab: 'strategy' | 'logs' | 'glyphs' = 'strategy';
-/** Glyph reference UI state. */
-let glyphCategory: PineSymbolCategory | 'all' = 'all';
-let glyphQuery = '';
-let glyphsRendered = false;
-let colorsRendered = false;
 /** Skip rebuilding inputs while the host payload is unchanged (keeps typed edits). */
 let lastInputsFp = '';
+/** True once the first chart.full/host.error lands (bars path settled). */
+let barsReady = false;
+/** True while the host reports a run in flight (host.run.status === 'running'). */
+let runBusy = false;
 /** Number of fields currently failing validation; gates the Apply button. */
 let inputsErrorCount = 0;
 /**
@@ -521,8 +493,6 @@ function refreshChrome(): void {
   renderWindowChip();
   renderAlertsChip();
   renderInputs();
-  renderStrategy();
-  renderLogs();
   renderEngineTables();
   renderLegend();
   renderLayers();
@@ -1475,480 +1445,6 @@ function postSelectTrade(barIndex: number): void {
   }
 }
 
-function strategyCsv(): string {
-  return strategyTradesCsv(state.strategy?.trades ?? []);
-}
-
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
-function toneClass(value: number | null, kind: 'signed' | 'drawdown'): string {
-  if (value === null || !Number.isFinite(value)) return '';
-  if (kind === 'drawdown') return value > 0 ? 'is-down' : '';
-  if (value > 0) return 'is-up';
-  if (value < 0) return 'is-down';
-  return '';
-}
-
-function netTitle(source: StrategyReport['netProfitSource']): string {
-  if (source === 'stats') return 'Reported net profit';
-  if (source === 'trades') return 'Sum of closed trades';
-  if (source === 'equity') return 'Last equity minus first';
-  return 'No net profit in the run';
-}
-
-function formatNet(report: StrategyReport): string {
-  if (report.netProfit === null) return '—';
-  if (report.netProfitSource === 'trades') return formatResult(report.netProfit, report.resultUnit, true);
-  return formatSigned(report.netProfit);
-}
-
-function profitFactorTitle(value: number | null): string {
-  if (value === null) return 'Needs wins and losses';
-  if (!Number.isFinite(value)) return 'No losing trades';
-  return 'Gross profit / gross loss';
-}
-
-function metricCards(report: StrategyReport): Array<{ label: string; value: string; tone: string; title: string }> {
-  const unitNote = report.resultUnit === 'points' ? ' Price points, no quantity.' : '';
-  return [
-    {
-      label: 'Net profit',
-      value: formatNet(report),
-      tone: toneClass(report.netProfit, 'signed'),
-      title: netTitle(report.netProfitSource),
-    },
-    {
-      label: 'Closed trades',
-      value: report.closedTrades === null ? '—' : formatPlain(report.closedTrades),
-      tone: '',
-      title: report.closedTrades === null ? 'Round trips not paired' : 'Closed round trips',
-    },
-    {
-      label: 'Win rate',
-      value: formatPercent(report.winRate),
-      tone: '',
-      title: report.winRate === null ? 'Needs priced round trips' : 'Winning closes / closed trades',
-    },
-    {
-      label: 'Profit factor',
-      value: formatProfitFactor(report.profitFactor),
-      tone: '',
-      title: profitFactorTitle(report.profitFactor),
-    },
-    {
-      label: 'Average trade',
-      value: formatResult(report.averageTrade, report.resultUnit, true),
-      tone: toneClass(report.averageTrade, 'signed'),
-      title: report.averageTrade === null ? 'Needs same-unit round trips' : `Mean closed result.${unitNote}`,
-    },
-    {
-      label: 'Max drawdown',
-      value: report.maxDrawdown === null ? '—' : formatPlain(report.maxDrawdown),
-      tone: toneClass(report.maxDrawdown, 'drawdown'),
-      title:
-        report.maxDrawdown === null
-          ? 'Needs an equity curve or priced round trips'
-          : report.maxDrawdownSource === 'realized'
-            ? 'Peak to trough of realized round-trip P&L (engine emits no equity curve)'
-            : 'Peak to trough on equity',
-    },
-    {
-      label: 'Gross profit',
-      value: formatResult(report.grossProfit, report.resultUnit, true),
-      tone: toneClass(report.grossProfit, 'signed'),
-      title: report.grossProfit === null ? 'Needs same-unit round trips' : `Sum of winning closes.${unitNote}`,
-    },
-    {
-      label: 'Gross loss',
-      value: formatResult(report.grossLoss, report.resultUnit, true),
-      tone: toneClass(report.grossLoss, 'signed'),
-      title: report.grossLoss === null ? 'Needs same-unit round trips' : `Sum of losing closes.${unitNote}`,
-    },
-  ];
-}
-
-function syncStrategyFilterChips(panel: ParentNode): void {
-  const chips = panel.querySelectorAll<HTMLElement>('[data-strategy-filter]');
-  for (let i = 0; i < chips.length; i++) {
-    const chip = chips.item(i);
-    if (!chip) continue;
-    const on = chip.dataset.strategyFilter === strategyFilter;
-    chip.setAttribute('aria-pressed', on ? 'true' : 'false');
-    chip.classList.toggle('is-active', on);
-  }
-}
-
-function paintNet(el: HTMLElement, report: StrategyReport): void {
-  el.textContent = formatNet(report);
-  el.title = netTitle(report.netProfitSource);
-  el.classList.remove('is-up', 'is-down');
-  const tone = toneClass(report.netProfit, 'signed');
-  if (tone) el.classList.add(tone);
-}
-
-function clearStrategyReport(
-  stats: HTMLElement,
-  table: HTMLElement,
-  metrics: HTMLElement | null,
-  trips: HTMLElement | null,
-  equityHost: HTMLElement | null,
-): void {
-  stats.textContent = '—';
-  stats.removeAttribute('title');
-  stats.classList.remove('is-up', 'is-down');
-  table.replaceChildren();
-  metrics?.replaceChildren();
-  if (trips) {
-    trips.replaceChildren();
-    trips.hidden = true;
-  }
-  if (equityHost) {
-    equityHost.hidden = true;
-    equityHost.replaceChildren();
-    equityHost.classList.remove('is-up', 'is-down');
-    equityHost.removeAttribute('aria-label');
-  }
-}
-
-function equitySparkSvg(points: readonly number[]): SVGSVGElement {
-  const width = 240;
-  const height = 28;
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-  svg.setAttribute('preserveAspectRatio', 'none');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('focusable', 'false');
-  const first = points[0];
-  if (first === undefined) return svg;
-  let min = first;
-  let max = first;
-  for (const value of points) {
-    if (value < min) min = value;
-    if (value > max) max = value;
-  }
-  const span = max - min;
-  const lastIndex = Math.max(points.length - 1, 1);
-  const coords = points.map((value, index) => {
-    const x = (index / lastIndex) * (width - 1);
-    const y = span === 0 ? height / 2 : (1 - (value - min) / span) * (height - 2) + 1;
-    return `${x.toFixed(2)},${y.toFixed(2)}`;
-  });
-  const area = document.createElementNS(SVG_NS, 'polygon');
-  area.setAttribute('points', `0,${height} ${coords.join(' ')} ${width - 1},${height}`);
-  area.setAttribute('fill', 'currentColor');
-  area.setAttribute('opacity', '0.16');
-  const line = document.createElementNS(SVG_NS, 'polyline');
-  line.setAttribute('points', coords.join(' '));
-  line.setAttribute('fill', 'none');
-  line.setAttribute('stroke', 'currentColor');
-  line.setAttribute('stroke-width', '1.25');
-  line.setAttribute('stroke-linejoin', 'round');
-  line.setAttribute('stroke-linecap', 'round');
-  line.setAttribute('vector-effect', 'non-scaling-stroke');
-  svg.append(area, line);
-  return svg;
-}
-
-function paintStrategyEquity(host: HTMLElement | null, report: StrategyReport): void {
-  if (!host) return;
-  const pts = report.spark;
-  const first = pts?.[0];
-  const last = pts && pts.length > 0 ? pts[pts.length - 1] : undefined;
-  if (!pts || first === undefined || last === undefined) {
-    host.hidden = true;
-    host.replaceChildren();
-    host.classList.remove('is-up', 'is-down');
-    host.removeAttribute('aria-label');
-    return;
-  }
-  host.hidden = false;
-  host.classList.toggle('is-up', last > first);
-  host.classList.toggle('is-down', last < first);
-  let label = 'Equity flat';
-  if (last > first) label = 'Equity up';
-  else if (last < first) label = 'Equity down';
-  host.setAttribute('aria-label', label);
-  host.replaceChildren(equitySparkSvg(pts));
-}
-
-function paintStrategyMetrics(host: HTMLElement | null, report: StrategyReport): void {
-  if (!host) return;
-  host.replaceChildren();
-  for (const card of metricCards(report)) {
-    const el = document.createElement('div');
-    el.className = 'chart-strategy__metric';
-    const label = document.createElement('span');
-    label.className = 'chart-strategy__metric-label';
-    label.textContent = card.label;
-    label.title = card.label;
-    const value = document.createElement('span');
-    value.className = 'chart-strategy__metric-value';
-    if (card.tone) value.classList.add(card.tone);
-    value.textContent = card.value;
-    value.title = card.title;
-    el.append(label, value);
-    host.append(el);
-  }
-}
-
-function sideMark(direction: string | undefined): HTMLSpanElement {
-  const span = document.createElement('span');
-  const side = parseSide(direction);
-  span.className = 'chart-strategy__mark';
-  if (side === 'long') {
-    span.classList.add('chart-strategy__mark--long');
-    span.textContent = '▲';
-    span.title = 'Long';
-  } else if (side === 'short') {
-    span.classList.add('chart-strategy__mark--short');
-    span.textContent = '▼';
-    span.title = 'Short';
-  } else {
-    span.classList.add('chart-strategy__mark--flat');
-    span.textContent = '·';
-    if (direction) span.title = direction;
-  }
-  return span;
-}
-
-function plainOrDash(value: number | null): string {
-  return value === null ? '—' : formatPlain(value);
-}
-
-/** Compact local timestamp for a unix time (accepts seconds or ms). */
-function formatTradeTime(time: number | undefined): string {
-  if (typeof time !== 'number' || !Number.isFinite(time)) return '—';
-  const ms = time > 1e11 ? time : time * 1000;
-  const d = new Date(ms);
-  if (Number.isNaN(d.getTime())) return '—';
-  const pad = (n: number): string => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function numSpan(text: string, tone = ''): HTMLSpanElement {
-  const span = document.createElement('span');
-  span.className = 'chart-strategy__num';
-  if (tone) span.classList.add(tone);
-  span.textContent = text;
-  return span;
-}
-
-function fillTrip(el: HTMLElement, trip: RoundTrip): void {
-  el.classList.add('chart-strategy__trip');
-  el.append(sideMark(trip.direction ?? undefined));
-  el.append(numSpan(plainOrDash(trip.entryPrice)));
-  const arrow = document.createElement('span');
-  arrow.className = 'chart-strategy__arrow';
-  arrow.textContent = '→';
-  el.append(arrow);
-  el.append(numSpan(plainOrDash(trip.exitPrice)));
-  el.append(numSpan(formatResult(trip.result, trip.resultUnit, true), toneClass(trip.result, 'signed')));
-}
-
-function tripBar(trip: RoundTrip): number | undefined {
-  const entry = tradeBarIndex({
-    barIndex: trip.entryBar ?? undefined,
-    time: trip.entryTime ?? undefined,
-  });
-  if (entry !== undefined) return entry;
-  return tradeBarIndex({
-    barIndex: trip.exitBar ?? undefined,
-    time: trip.exitTime ?? undefined,
-  });
-}
-
-function paintStrategyTrips(host: HTMLElement | null, report: StrategyReport, tradeCount: number): void {
-  if (!host) return;
-  host.replaceChildren();
-  if (tradeCount === 0) {
-    host.hidden = true;
-    return;
-  }
-  host.hidden = false;
-  if (report.ambiguous || report.roundTrips.length === 0) {
-    const note = document.createElement('p');
-    note.className = 'chart-strategy__note';
-    if (report.ambiguous) {
-      note.textContent = 'Not paired';
-      note.title = 'Entry and exit sequence is ambiguous';
-    } else {
-      note.textContent = 'No closed round trip';
-    }
-    host.append(note);
-    return;
-  }
-  const list = document.createElement('ul');
-  list.className = 'chart-strategy__trips-list';
-  for (const trip of report.roundTrips) {
-    const item = document.createElement('li');
-    const bar = tripBar(trip);
-    if (bar === undefined) {
-      const el = document.createElement('div');
-      if (trip.id) el.title = trip.id;
-      fillTrip(el, trip);
-      item.append(el);
-    } else {
-      const el = document.createElement('button');
-      el.type = 'button';
-      el.title = tradeInspectTitle(bar);
-      el.setAttribute('aria-label', `Inspect round trip at bar ${bar}`);
-      el.addEventListener('click', (event) => {
-        event.stopPropagation();
-        postSelectTrade(bar);
-      });
-      fillTrip(el, trip);
-      item.append(el);
-    }
-    list.append(item);
-  }
-  host.append(list);
-}
-
-function appendTextCell(row: HTMLTableRowElement, text: string, className: string): void {
-  const td = document.createElement('td');
-  if (className) td.className = className;
-  td.textContent = text;
-  row.append(td);
-}
-
-function appendNumberCell(row: HTMLTableRowElement, value: number | undefined): void {
-  const td = document.createElement('td');
-  td.className = 'chart-strategy__num';
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    td.textContent = '—';
-    td.classList.add('is-missing');
-  } else {
-    td.textContent = formatPlain(value);
-  }
-  row.append(td);
-}
-
-function renderEmptyRow(table: HTMLElement, text: string): void {
-  const note = document.createElement('p');
-  note.className = 'chart-strategy__empty';
-  note.textContent = text;
-  table.replaceChildren(note);
-}
-
-function tradeInspectTitle(barIndex: number): string {
-  return `Click to inspect bar ${barIndex} — chart cursor + Variables`;
-}
-
-function bindTradeRowActivate(tr: HTMLTableRowElement, barIndex: number): void {
-  tr.dataset.barIndex = String(barIndex);
-  tr.title = tradeInspectTitle(barIndex);
-  tr.tabIndex = 0;
-  tr.setAttribute('role', 'button');
-  tr.setAttribute('aria-label', `Inspect trade at bar ${barIndex}`);
-  const activate = () => postSelectTrade(barIndex);
-  tr.addEventListener('click', activate);
-  tr.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    activate();
-  });
-}
-
-function paintStrategyTable(table: HTMLElement, trades: readonly MetricTrade[]): void {
-  const shown = trades.filter((trade) => tradeMatchesFilter(trade.kind, strategyFilter));
-  if (trades.length === 0) {
-    renderEmptyRow(table, 'No trades — run a strategy, then click a row to inspect');
-    return;
-  }
-  if (shown.length === 0) {
-    renderEmptyRow(table, strategyFilter === 'entries' ? 'No entries' : 'No exits');
-    return;
-  }
-  const tbl = document.createElement('table');
-  const thead = document.createElement('thead');
-  const hr = document.createElement('tr');
-  const columns: Array<{ label: string; className: string }> = [
-    { label: 'Id', className: 'chart-strategy__id' },
-    { label: 'Kind', className: '' },
-    { label: 'Side', className: 'chart-strategy__side' },
-    { label: 'Qty', className: 'chart-strategy__num' },
-    { label: 'Price', className: 'chart-strategy__num' },
-    { label: 'Time', className: 'chart-strategy__num' },
-    { label: 'Comment', className: 'chart-strategy__comment' },
-  ];
-  for (const column of columns) {
-    const th = document.createElement('th');
-    th.scope = 'col';
-    th.textContent = column.label;
-    if (column.className) th.className = column.className;
-    hr.append(th);
-  }
-  thead.append(hr);
-  const body = document.createElement('tbody');
-  for (const trade of shown) {
-    const tr = document.createElement('tr');
-    const barIndex = tradeBarIndex(trade);
-    if (barIndex !== undefined) {
-      bindTradeRowActivate(tr, barIndex);
-    }
-    appendTextCell(tr, trade.id, 'chart-strategy__id');
-    appendTextCell(tr, trade.kind, '');
-    const side = document.createElement('td');
-    side.className = 'chart-strategy__side';
-    side.append(sideMark(trade.direction));
-    tr.append(side);
-    appendNumberCell(tr, trade.qty);
-    appendNumberCell(tr, trade.price);
-    appendTextCell(tr, formatTradeTime(trade.time), 'chart-strategy__num');
-    const comment = document.createElement('td');
-    comment.className = 'chart-strategy__comment';
-    if (trade.comment) {
-      comment.textContent = trade.comment;
-      comment.title = trade.comment;
-    }
-    tr.append(comment);
-    body.append(tr);
-  }
-  tbl.append(thead, body);
-  table.replaceChildren(tbl);
-}
-
-function renderStrategy(): void {
-  const panel = document.getElementById('chart-strategy');
-  const stats = document.getElementById('chart-strategy-stats');
-  const table = document.getElementById('chart-strategy-table');
-  const toggle = document.getElementById('chart-toggle-strategy');
-  if (!panel || !stats || !table || !toggle) return;
-  syncStrategyFilterChips(panel);
-  const metrics = document.getElementById('chart-strategy-metrics');
-  const trips = document.getElementById('chart-strategy-trips');
-  const equityHost = document.getElementById('chart-strategy-equity');
-  const strat = state.strategy;
-  const has = Boolean(strat && (strat.trades.length > 0 || strat.equity));
-  if (!has || !strat) {
-    // No strategy in this paint: keep whatever pane the user left open (it may
-    // be showing Logs/Glyphs); the toggle stays available either way.
-    hadStrategy = false;
-    clearStrategyReport(stats, table, metrics, trips, equityHost);
-    return;
-  }
-  if (!hadStrategy && panel.hidden) {
-    // A strategy report just landed and the pane is closed: reveal it on the
-    // Strategy tab (same auto-open the old dedicated toggle had).
-    panel.hidden = false;
-    selectBottomTab('strategy');
-  }
-  hadStrategy = true;
-  const pressed = String(!panel.hidden);
-  toggle.setAttribute('aria-pressed', pressed);
-  toggle.classList.toggle('is-active', !panel.hidden);
-  const report = buildStrategyReport({
-    trades: strat.trades,
-    equity: strat.equity,
-    stats: strat.stats,
-  });
-  paintNet(stats, report);
-  paintStrategyEquity(equityHost, report);
-  paintStrategyMetrics(metrics, report);
-  paintStrategyTrips(trips, report, strat.trades.length);
-  paintStrategyTable(table, strat.trades);
-}
-
 function renderEngineTables(): void {
   const host = document.getElementById('chart-engine-tables');
   if (!host) return;
@@ -1988,240 +1484,17 @@ function renderEngineTables(): void {
   }
 }
 
-/* ---- Bottom tab pane (Strategy / Logs / Glyphs) -------------------------- */
-
-const BOTTOM_TABS = ['strategy', 'logs', 'glyphs'] as const;
-type BottomTab = (typeof BOTTOM_TABS)[number];
-
-function selectBottomTab(tab: BottomTab, options?: { focus?: boolean }): void {
-  activeBottomTab = tab;
-  for (const name of BOTTOM_TABS) {
-    const tabEl = document.getElementById(`chart-tab-${name}`);
-    const panel = document.getElementById(`chart-panel-${name}`);
-    const selected = name === tab;
-    if (tabEl) {
-      tabEl.setAttribute('aria-selected', selected ? 'true' : 'false');
-      tabEl.tabIndex = selected ? 0 : -1;
-      if (selected && options?.focus) tabEl.focus();
-    }
-    if (panel) panel.hidden = !selected;
-  }
-}
-
-function toggleBottomPane(): void {
-  const panel = document.getElementById('chart-strategy');
-  if (!panel) return;
-  panel.hidden = !panel.hidden;
-  const toggle = document.getElementById('chart-toggle-strategy');
-  const pressed = String(!panel.hidden);
-  toggle?.setAttribute('aria-pressed', pressed);
-  toggle?.classList.toggle('is-active', !panel.hidden);
-}
-
-function onBottomTabKeydown(event: KeyboardEvent): void {
-  if (
-    event.key !== 'ArrowLeft' &&
-    event.key !== 'ArrowRight' &&
-    event.key !== 'Home' &&
-    event.key !== 'End'
-  ) {
-    return;
-  }
-  const current = BOTTOM_TABS.indexOf(activeBottomTab);
-  let next = current;
-  if (event.key === 'ArrowLeft') next = (current - 1 + BOTTOM_TABS.length) % BOTTOM_TABS.length;
-  else if (event.key === 'ArrowRight') next = (current + 1) % BOTTOM_TABS.length;
-  else if (event.key === 'Home') next = 0;
-  else next = BOTTOM_TABS.length - 1;
-  event.preventDefault();
-  selectBottomTab(BOTTOM_TABS[next] ?? 'strategy', { focus: true });
-}
-
-function formatLogTime(time: number): string {
-  const ms = time > 1e11 ? time : time * 1000;
-  const d = new Date(ms);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString(undefined, {
-    hour12: false,
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
-}
-
-function renderLogs(): void {
-  const list = document.getElementById('chart-logs-list');
-  if (!list) return;
-  const lines = state.logs;
-  const badge = document.getElementById('chart-logs-badge');
-  const summary = document.getElementById('chart-logs-summary');
-  const empty = document.getElementById('chart-logs-empty');
-  const clear = document.getElementById('chart-logs-clear');
-  if (badge) {
-    badge.hidden = lines.length === 0;
-    badge.textContent = String(lines.length);
-  }
-  if (summary) {
-    summary.textContent =
-      lines.length === 0 ? 'No log lines' : `${lines.length} log line${lines.length === 1 ? '' : 's'}`;
-  }
-  if (empty) empty.hidden = lines.length > 0;
-  if (clear instanceof HTMLButtonElement) clear.disabled = lines.length === 0;
-  const rows = lines.map((line) => {
-    const li = document.createElement('li');
-    li.className = `chart-logs__row chart-logs__row--${line.level}`;
-    const level = document.createElement('span');
-    level.className = 'chart-logs__level';
-    level.textContent = line.level;
-    const msg = document.createElement('span');
-    msg.className = 'chart-logs__msg';
-    msg.textContent = line.message;
-    li.append(level, msg);
-    const meta: string[] = [];
-    if (typeof line.bar === 'number') meta.push(`bar ${line.bar}`);
-    if (typeof line.time === 'number') {
-      const t = formatLogTime(line.time);
-      if (t) meta.push(t);
-    }
-    if (meta.length > 0) {
-      const metaEl = document.createElement('span');
-      metaEl.className = 'chart-logs__meta';
-      metaEl.textContent = meta.join(' · ');
-      li.append(metaEl);
-    }
-    return li;
-  });
-  list.replaceChildren(...rows);
-}
-
-function setGlyphsStatus(message: string): void {
-  const status = document.getElementById('chart-glyphs-status');
-  if (status) status.textContent = message;
-}
-
-function renderGlyphCategories(): void {
-  const host = document.getElementById('chart-glyphs-cats');
-  if (!host) return;
-  const cats: Array<{ id: PineSymbolCategory | 'all'; label: string; hint: string }> = [
-    { id: 'all', label: 'All', hint: 'Every glyph' },
-    ...PINE_SYMBOL_CATEGORIES,
-  ];
-  const buttons = cats.map((cat) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'chart-glyphs__chip';
-    btn.textContent = cat.label;
-    btn.title = cat.hint;
-    const active = glyphCategory === cat.id;
-    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-    btn.classList.toggle('is-active', active);
-    btn.addEventListener('click', () => {
-      if (glyphCategory === cat.id) return;
-      glyphCategory = cat.id;
-      renderGlyphCategories();
-      renderGlyphGrid();
-    });
-    return btn;
-  });
-  host.replaceChildren(...buttons);
-}
-
-function renderGlyphGrid(): void {
-  const host = document.getElementById('chart-glyphs-grid');
-  if (!host) return;
-  const empty = document.getElementById('chart-glyphs-empty');
-  const matches = filterPineSymbols(glyphQuery, { category: glyphCategory });
-  if (empty) empty.hidden = matches.length > 0;
-  const cells = matches.map((sym) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'chart-glyphs__cell';
-    const label = sym.hex ? `${sym.name} (${sym.hex})` : sym.name;
-    btn.title = `${label} — click to copy`;
-    btn.setAttribute('aria-label', `Copy ${label}`);
-    const glyph = document.createElement('span');
-    glyph.className = 'chart-glyphs__cell-char';
-    glyph.textContent = sym.char;
-    const hex = document.createElement('span');
-    hex.className = 'chart-glyphs__cell-hex';
-    hex.textContent = sym.hex ?? '';
-    btn.append(glyph, hex);
-    btn.addEventListener('click', () => {
-      void copyText(sym.char).then((ok) => {
-        setGlyphsStatus(ok ? `Copied ${sym.char} (${sym.hex ?? sym.name})` : 'Copy failed');
-      });
-    });
-    return btn;
-  });
-  host.replaceChildren(...cells);
-}
-
-function renderColorGrid(): void {
-  const host = document.getElementById('chart-colors-grid');
-  if (!host || colorsRendered) return;
-  const cells = PINE_COLOR_LIST.map((entry) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'chart-colors__swatch';
-    btn.title = `Copy color.${entry.name}`;
-    btn.setAttribute('aria-label', `Copy color.${entry.name}`);
-    const chip = document.createElement('span');
-    chip.className = 'chart-colors__chip';
-    chip.style.background = entry.hex;
-    const name = document.createElement('span');
-    name.className = 'chart-colors__name';
-    name.textContent = `color.${entry.name}`;
-    btn.append(chip, name);
-    btn.addEventListener('click', () => {
-      void copyText(`color.${entry.name}`).then((ok) => {
-        setGlyphsStatus(ok ? `Copied color.${entry.name}` : 'Copy failed');
-      });
-    });
-    return btn;
-  });
-  host.replaceChildren(...cells);
-  colorsRendered = true;
-}
-
-function renderGlyphs(): void {
-  if (!glyphsRendered) {
-    renderGlyphCategories();
-    glyphsRendered = true;
-  }
-  renderGlyphGrid();
-  renderColorGrid();
-}
-
-/** Clipboard copy with legacy fallback. Resolves false when both paths fail. */
-async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // fall through to the legacy path
-  }
-  const area = document.createElement('textarea');
-  area.value = text;
-  area.setAttribute('readonly', 'true');
-  document.body.append(area);
-  area.select();
-  let ok = false;
-  try {
-    ok = document.execCommand('copy');
-  } catch {
-    ok = false;
-  }
-  area.remove();
-  return ok;
-}
-
-function copyCsv(): void {
-  void copyText(strategyCsv());
-}
-
 // plugin chips removed in lightweight core (no plugins studio)
+
+/** Show/hide the HOOX loading overlay from the two readiness flags. */
+function syncLoadingOverlay(): void {
+  const overlay = document.getElementById('chart-loading');
+  if (!overlay) return;
+  const next = loadingOverlayState(barsReady, runBusy);
+  overlay.hidden = !next.visible;
+  const label = document.getElementById('chart-loading-label');
+  if (label && next.label) label.textContent = next.label;
+}
 
 function applyRunStatus(raw: unknown, message?: unknown): void {
   const shell = document.getElementById('chart-shell');
@@ -2230,8 +1503,10 @@ function applyRunStatus(raw: unknown, message?: unknown): void {
   const fromHost = typeof message === 'string' ? message.trim() : '';
   const label = fromHost || RUN_STATUS_LABEL[status] || '';
   const busy = status === 'running';
+  runBusy = busy;
   shell.setAttribute('data-run-busy', busy ? '1' : '0');
   shell.setAttribute('aria-busy', busy ? 'true' : 'false');
+  syncLoadingOverlay();
   const chip = document.getElementById('chart-run-status');
   if (chip) {
     if (!label) {
@@ -2653,6 +1928,10 @@ function onHostMessage(event: MessageEvent): void {
   }
   const outcome = applyChartHostMessage(state, decoded.type, decoded.payload);
   state = outcome.state;
+  // Bars-readiness drives the loading overlay: a fresh handshake (chart.init)
+  // re-enters loading; any full paint or a host error ends it.
+  if (decoded.type === 'chart.init') barsReady = false;
+  else if (decoded.type === 'chart.full' || decoded.type === 'host.error') barsReady = true;
   if (outcome.requestReload && apiRef) {
     postRequestReload(apiRef);
   }
@@ -2669,6 +1948,7 @@ function onHostMessage(event: MessageEvent): void {
     applyRunStatus(decoded.payload.state, decoded.payload.message);
   }
   syncHostErrorChip();
+  syncLoadingOverlay();
 }
 
 function onToolbarClick(event: Event): void {
@@ -2758,10 +2038,6 @@ function onToolbarClick(event: Event): void {
         ?.querySelector<HTMLElement>('[data-input-title]');
       const close = document.getElementById('chart-inputs-close');
       (first ?? close)?.focus();
-      return;
-    }
-    if (action === 'strategy') {
-      toggleBottomPane();
       return;
     }
     if (action === 'pane-volume' || action === 'pane-oscillator') {
@@ -2882,7 +2158,7 @@ function onStageClick(event: MouseEvent): void {
     if (
       t instanceof Element &&
       t.closest(
-        '#chart-toolbar, #chart-layers, #chart-data-window, #chart-legend, #chart-inputs, #chart-strategy, #chart-engine-tables, #chart-debug',
+        '#chart-toolbar, #chart-layers, #chart-data-window, #chart-legend, #chart-inputs, #chart-engine-tables, #chart-debug',
       )
     ) {
       return;
@@ -2907,7 +2183,7 @@ function onStageClick(event: MouseEvent): void {
   if (
     t instanceof Element &&
     t.closest(
-      '#chart-toolbar, #chart-layers, #chart-data-window, #chart-legend, #chart-inputs, #chart-strategy, #chart-engine-tables, #chart-debug',
+      '#chart-toolbar, #chart-layers, #chart-data-window, #chart-legend, #chart-inputs, #chart-engine-tables, #chart-debug',
     )
   ) {
     return;
@@ -3061,40 +2337,6 @@ function main(): void {
       closeAllTooltips(inputsFields);
     }
   });
-  document.getElementById('chart-strategy-csv')?.addEventListener('click', (event) => {
-    event.stopPropagation();
-    copyCsv();
-  });
-  document.getElementById('chart-strategy')?.addEventListener('click', (event) => {
-    if (disposed) return;
-    const target = event.target;
-    if (!(target instanceof Element)) return;
-    const chip = target.closest('[data-strategy-filter]');
-    if (!(chip instanceof HTMLElement)) return;
-    const next = parseStrategyFilter(chip.dataset.strategyFilter);
-    if (!next || next === strategyFilter) return;
-    event.stopPropagation();
-    strategyFilter = next;
-    renderStrategy();
-  });
-  for (const name of BOTTOM_TABS) {
-    document.getElementById(`chart-tab-${name}`)?.addEventListener('click', () => {
-      selectBottomTab(name);
-    });
-  }
-  document.getElementById('chart-bottom-tablist')?.addEventListener('keydown', (event) => {
-    onBottomTabKeydown(event);
-  });
-  document.getElementById('chart-logs-clear')?.addEventListener('click', () => {
-    state = { ...state, logs: [] };
-    renderLogs();
-  });
-  document.getElementById('chart-glyphs-search')?.addEventListener('input', (event) => {
-    const target = event.currentTarget;
-    glyphQuery = target instanceof HTMLInputElement ? target.value : '';
-    renderGlyphGrid();
-  });
-  renderGlyphs();
   const stage = document.getElementById('chart-stage') ?? document.getElementById('chart-host');
   stage?.addEventListener('click', onStageClick);
   document.addEventListener('fullscreenchange', () => {

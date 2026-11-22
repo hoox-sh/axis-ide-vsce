@@ -162,7 +162,6 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
         <span id="chart-debug-readout" class="chart-debug__readout" hidden></span>
       </div>
       <button type="button" id="chart-toggle-inputs" class="chart-toolbar__btn" data-chrome="inputs" aria-pressed="false" hidden title="Inputs" aria-label="Inputs">${axisIconLabel('inputs', 'Inputs', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
-      <button type="button" id="chart-toggle-strategy" class="chart-toolbar__btn" data-chrome="strategy" aria-pressed="false" title="Bottom panel: strategy, logs, glyphs" aria-label="Toggle bottom panel">${axisIconLabel('strategy', 'Strategy', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
       <div id="chart-pane-chrome" class="chart-pane-chrome" role="group" aria-label="Chart panes" hidden>
         <button type="button" id="chart-toggle-volume-pane" class="chart-toolbar__btn" data-chrome="pane-volume" aria-pressed="true" title="Collapse or expand the volume pane" aria-label="Volume pane">Vol</button>
         <button type="button" id="chart-toggle-oscillator-pane" class="chart-toolbar__btn" data-chrome="pane-oscillator" aria-pressed="true" title="Collapse or expand the oscillator pane" aria-label="Oscillator pane">Osc</button>
@@ -189,6 +188,18 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
         <span id="chart-debug-cursor-label" class="chart-debug-cursor__label"></span>
       </div>
       <div id="chart-engine-tables" class="chart-engine-tables" hidden></div>
+      <div id="chart-loading" class="chart-loading" role="status" aria-live="polite" aria-label="Loading chart">
+        <svg class="chart-loading__logo" viewBox="0 0 1505.3611 1330.7858" aria-hidden="true" focusable="false">
+          <g transform="matrix(2.2062294,0,0,2.2117592,-1506.9584,-1032.9513)" fill="currentColor">
+            <path d="m 1024.04,675.876 c 9.61,8.797 21.53,21.439 30.93,30.842 l 60.92,60.911 64.67,-64.663 119.79,-0.021 65.02,64.909 -65.07,65.008 -119.48,0.035 c -21.7,-21.207 -43.47,-43.36 -64.98,-64.832 l -91.24,91.236 c -5.86,-2.803 -80.868,-79.926 -92.266,-91.298 l -64.893,64.883 -119.277,-0.045 -65.117,-65.099 64.831,-64.765 119.814,-0.031 64.627,64.595 z"/>
+            <path d="m 1232.94,467.045 92.02,10e-4 v 91.811 c -26.49,27.819 -56.93,57.065 -84.22,84.402 -24.41,1.422 -66.03,0.153 -92.08,0.169 l -0.01,-92.172 z"/>
+            <path d="m 807.882,892.19 91.983,-0.005 -0.021,91.784 c -27.549,28.221 -56.511,56.651 -84.537,84.501 -29.899,0.53 -61.821,0.03 -91.855,0.03 l -0.006,-92.147 c 27.99,-28.21 56.136,-56.265 84.436,-84.163 z"/>
+            <path d="m 723.569,467.027 91.556,0.002 c 28.133,26.948 57.059,56.938 84.669,84.614 l 0.052,91.703 -92.108,0.075 -84.298,-84.317 z"/>
+            <path d="m 1148.68,892.158 91.71,-0.025 84.61,84.679 -0.01,91.668 c -30.37,0.36 -61.52,0.06 -91.94,0.09 l -84.38,-84.377 z"/>
+          </g>
+        </svg>
+        <span id="chart-loading-label" class="chart-loading__label">Loading chart</span>
+      </div>
     </div>
     <dialog id="chart-inputs" class="chart-modal chart-inputs" aria-labelledby="chart-inputs-title" hidden>
       <header class="chart-modal__head">
@@ -203,51 +214,6 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
         <button type="button" id="chart-inputs-confirm-run" class="chart-toolbar__btn" title="Confirm these values and run" aria-label="Confirm these values and run" hidden>${axisIconLabel('apply', 'Apply and run', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
       </footer>
     </dialog>
-    <div id="chart-strategy" class="chart-panel chart-bottom" hidden>
-      <div id="chart-bottom-tablist" class="chart-bottom__tablist" role="tablist" aria-label="Chart details">
-        <button type="button" id="chart-tab-strategy" class="chart-bottom__tab" role="tab" aria-selected="true" tabindex="0">Strategy</button>
-        <button type="button" id="chart-tab-logs" class="chart-bottom__tab" role="tab" aria-selected="false" tabindex="-1">Logs<span id="chart-logs-badge" class="chart-bottom__badge" aria-hidden="true" hidden>0</span></button>
-        <button type="button" id="chart-tab-glyphs" class="chart-bottom__tab" role="tab" aria-selected="false" tabindex="-1">Glyphs</button>
-      </div>
-      <section id="chart-panel-strategy" class="chart-bottom__panel chart-bottom__panel--strategy" role="tabpanel" aria-labelledby="chart-tab-strategy">
-        <header class="chart-strategy__head">
-          <p class="chart-strategy__name">Strategy</p>
-          <p id="chart-strategy-stats" class="chart-panel__stats chart-strategy__net" aria-live="polite">—</p>
-          <button type="button" id="chart-strategy-csv" class="chart-toolbar__btn" title="Export CSV" aria-label="Export CSV">${axisIconLabel('csv', 'CSV', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
-        </header>
-        <p id="chart-strategy-hint" class="chart-strategy__hint">Click a trade to inspect that bar (chart cursor + Variables)</p>
-        <div id="chart-strategy-equity" class="chart-strategy__equity" hidden></div>
-        <div id="chart-strategy-metrics" class="chart-strategy__metrics"></div>
-        <div id="chart-strategy-trips" class="chart-strategy__trips" hidden></div>
-        <div class="chart-strategy__filters" role="group" aria-label="Trade filter">
-          <button type="button" class="chart-strategy__chip is-active" data-strategy-filter="all" aria-pressed="true">All</button>
-          <button type="button" class="chart-strategy__chip" data-strategy-filter="entries" aria-pressed="false">Entries</button>
-          <button type="button" class="chart-strategy__chip" data-strategy-filter="exits" aria-pressed="false">Exits</button>
-        </div>
-        <div id="chart-strategy-table" class="chart-panel__table chart-strategy__table"></div>
-      </section>
-      <section id="chart-panel-logs" class="chart-bottom__panel chart-bottom__panel--logs" role="tabpanel" aria-labelledby="chart-tab-logs" hidden>
-        <div class="chart-logs__bar">
-          <p id="chart-logs-summary" class="chart-logs__summary" aria-live="polite">No log lines</p>
-          <button type="button" id="chart-logs-clear" class="chart-toolbar__btn chart-logs__clear" title="Clear log lines" aria-label="Clear log lines" disabled>Clear</button>
-        </div>
-        <ol id="chart-logs-list" class="chart-logs__list" aria-label="Run log lines"></ol>
-        <p id="chart-logs-empty" class="chart-logs__empty">No log output yet — run a script that calls log.info / log.warning / log.error.</p>
-      </section>
-      <section id="chart-panel-glyphs" class="chart-bottom__panel chart-bottom__panel--glyphs" role="tabpanel" aria-labelledby="chart-tab-glyphs" hidden>
-        <div class="chart-glyphs__controls">
-          <input type="search" id="chart-glyphs-search" class="chart-glyphs__search" placeholder="Search glyphs (name, hex, char)" aria-label="Search glyphs" autocomplete="off" spellcheck="false" />
-          <div id="chart-glyphs-cats" class="chart-glyphs__cats" role="group" aria-label="Glyph category"></div>
-        </div>
-        <div id="chart-glyphs-grid" class="chart-glyphs__grid" aria-label="Glyph reference, activate to copy"></div>
-        <p id="chart-glyphs-empty" class="chart-glyphs__empty" hidden>No glyphs match. Try a different search or category.</p>
-        <div class="chart-glyphs__colors">
-          <p class="chart-glyphs__colors-title">Pine colors <span class="chart-glyphs__colors-hint">click a swatch to copy the constant</span></p>
-          <div id="chart-colors-grid" class="chart-colors__grid" aria-label="Pine named colors"></div>
-        </div>
-        <p id="chart-glyphs-status" class="chart-glyphs__status" role="status" aria-live="polite"></p>
-      </section>
-    </div>
   </div>
   <script src="${safeScript}"></script>
 </body>

@@ -62,8 +62,14 @@ describe('host chrome manifest (P0 Stop / when / output / P1 capabilities)', () 
     const views = pkg.contributes?.views as
       | Record<string, Array<{ id?: string }>>
       | undefined;
-    expect(Object.keys(views ?? {})).toEqual(['axis']);
+    expect(Object.keys(views ?? {})).toEqual(['axis', 'axisPanes', 'axisPanel']);
     expect(views?.axis?.map((view) => view.id)).toEqual(['axis.desk']);
+    expect(views?.axisPanes?.map((view) => view.id)).toEqual([
+      'axis.glyphs',
+      'axis.colors',
+      'axis.logs',
+    ]);
+    expect(views?.axisPanel?.map((view) => view.id)).toEqual(['axis.strategy']);
     const dap = pkg.contributes?.debuggers ?? [];
     expect(dap.map((d) => d.type)).toEqual(['axis-bar']);
     expect(dap.some((d) => d.type === 'pyne')).toBe(false);

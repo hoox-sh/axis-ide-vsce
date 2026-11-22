@@ -72,13 +72,11 @@ const ACTION_BAR_BUTTON_IDS = [
   'chart-debug-prev-trade',
   'chart-debug-next-trade',
   'chart-toggle-inputs',
-  'chart-toggle-strategy',
   'chart-toggle-volume-pane',
   'chart-toggle-oscillator-pane',
   'chart-inputs-close',
   'chart-inputs-dismiss',
   'chart-inputs-apply',
-  'chart-strategy-csv',
 ] as const;
 
 /** Every data-chrome attribute value present in the toolbar markup — each must be handled in main.ts. */
@@ -98,7 +96,6 @@ const CHROME_ATTRIBUTES = [
   'debug-prev-trade',
   'debug-next-trade',
   'inputs',
-  'strategy',
   'pane-volume',
   'pane-oscillator',
 ] as const;
@@ -156,7 +153,6 @@ describe('chart action bar — no orphaned attributes', () => {
     }
     expect(CHART_MAIN_TS).toContain("getAttribute('data-tool')");
     expect(CHART_MAIN_TS).toContain('chart-inputs-apply');
-    expect(CHART_MAIN_TS).toContain('chart-strategy-csv');
   });
 
   test('renderInputs reveals the toggle without auto-opening the dialog', () => {
@@ -203,17 +199,6 @@ describe('chart action bar — no orphaned attributes', () => {
     expect(CHART_MAIN_TS).toContain(
       "document.getElementById('chart-inputs-dismiss')?.addEventListener('click'",
     );
-  });
-
-  test('renderStrategy still auto-opens its panel on first reveal', () => {
-    const match = CHART_MAIN_TS.match(/function renderStrategy\(\)[\s\S]*?\n}\n/);
-    const body = match?.[0] ?? '';
-    expect(body, 'renderStrategy not found in main.ts').not.toBe('');
-    // Auto-open fires only on a fresh strategy paint while the pane is closed,
-    // and selects the Strategy tab (bottom pane hosts Strategy/Logs/Glyphs).
-    expect(body).toContain('if (!hadStrategy && panel.hidden)');
-    expect(body).toContain('panel.hidden = false');
-    expect(body).toContain("selectBottomTab('strategy')");
   });
 
   test('every data-tool attribute has a corresponding handler in main.ts', () => {

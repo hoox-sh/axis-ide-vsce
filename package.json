@@ -89,7 +89,17 @@
     "onView:axis.desk",
     "onDebug:axis-bar",
     "workspaceContains:**/*.axis.json",
-    "onCommand:axis.previewPost"
+    "onCommand:axis.previewPost",
+    "onCommand:axis.strategy.show",
+    "onCommand:axis.strategy.copyCsv",
+    "onCommand:axis.logs.show",
+    "onCommand:axis.logs.clear",
+    "onCommand:axis.glyphs.show",
+    "onCommand:axis.colors.show",
+    "onView:axis.strategy",
+    "onView:axis.logs",
+    "onView:axis.glyphs",
+    "onView:axis.colors"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -111,6 +121,18 @@
           "id": "axis",
           "title": "AXIS",
           "icon": "media/axis-activity.svg"
+        },
+        {
+          "id": "axisPanes",
+          "title": "AXIS Panes",
+          "icon": "media/axis-panes.svg"
+        }
+      ],
+      "panel": [
+        {
+          "id": "axisPanel",
+          "title": "AXIS",
+          "icon": "media/axis-panel.svg"
         }
       ]
     },
@@ -122,6 +144,34 @@
           "name": "Chart",
           "contextualTitle": "AXIS Chart",
           "visibility": "visible"
+        }
+      ],
+      "axisPanes": [
+        {
+          "type": "webview",
+          "id": "axis.glyphs",
+          "name": "Glyphs",
+          "contextualTitle": "AXIS Glyphs"
+        },
+        {
+          "type": "webview",
+          "id": "axis.colors",
+          "name": "Colors",
+          "contextualTitle": "AXIS Colors"
+        },
+        {
+          "type": "webview",
+          "id": "axis.logs",
+          "name": "Logs",
+          "contextualTitle": "AXIS Logs"
+        }
+      ],
+      "axisPanel": [
+        {
+          "type": "webview",
+          "id": "axis.strategy",
+          "name": "Strategy Report",
+          "contextualTitle": "AXIS Strategy"
         }
       ]
     },
@@ -275,6 +325,39 @@
         "command": "axis.previewPost",
         "title": "AXIS: Preview Post",
         "category": "AXIS"
+      },
+      {
+        "command": "axis.strategy.show",
+        "title": "Show Strategy Report",
+        "category": "AXIS",
+        "icon": "$(graph)"
+      },
+      {
+        "command": "axis.strategy.copyCsv",
+        "title": "Copy Strategy Trades as CSV",
+        "category": "AXIS",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "axis.logs.show",
+        "title": "Show Logs",
+        "category": "AXIS"
+      },
+      {
+        "command": "axis.logs.clear",
+        "title": "Clear Logs",
+        "category": "AXIS",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "axis.glyphs.show",
+        "title": "Show Glyphs",
+        "category": "AXIS"
+      },
+      {
+        "command": "axis.colors.show",
+        "title": "Show Colors",
+        "category": "AXIS"
       }
     ],
     "breakpoints": [
@@ -389,6 +472,16 @@
           "command": "axis.pickData",
           "when": "view == axis.desk",
           "group": "navigation@3"
+        },
+        {
+          "command": "axis.logs.clear",
+          "when": "view == axis.logs",
+          "group": "navigation@1"
+        },
+        {
+          "command": "axis.strategy.copyCsv",
+          "when": "view == axis.strategy",
+          "group": "navigation@1"
         }
       ],
       "explorer/context": [
@@ -448,6 +541,21 @@
         {
           "command": "axis.previewPost",
           "when": "editorTextFocus"
+        },
+        {
+          "command": "axis.strategy.show"
+        },
+        {
+          "command": "axis.strategy.copyCsv"
+        },
+        {
+          "command": "axis.logs.show"
+        },
+        {
+          "command": "axis.glyphs.show"
+        },
+        {
+          "command": "axis.colors.show"
         }
       ]
     },
