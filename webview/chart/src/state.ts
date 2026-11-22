@@ -590,6 +590,53 @@ export function validateInput(def: ChartInputDef, value: unknown): InputValidati
   }
 }
 
+/** One normalized engine `log.*` line (mirrors host `RunLogLine`). */
+export interface ChartLogLine {
+  level: 'info' | 'warn' | 'error';
+  message: string;
+  bar?: number;
+  time?: number;
+}
+
+/** Cap rendered log lines (host caps at 200 as well). */
+export const MAX_LOG_LINES = 200;
+
+function normalizeLogLevel(raw: unknown): ChartLogLine['level'] {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (s === 'error' || s === 'err' || s === 'fatal' || s === 'critical') return 'error';
+  if (s === 'warn' || s === 'warning') return 'warn';
+  return 'info';
+}
+
+/**
+ * Normalize the `logs` array from `chart.full`. Returns [] for anything that
+ * is not an array (clears stale lines) — unlike strategy, an empty array is a
+ * meaningful "run produced no output" signal.
+ */
+export function normalizeLogs(raw: unknown): ChartLogLine[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ChartLogLine[] = [];
+  for (const item of raw) {
+    if (out.length >= MAX_LOG_LINES) break;
+    if (typeof item === 'string') {
+      const message = item.trim().slice(0, 500);
+      if (message) out.push({ level: 'info', message });
+      continue;
+    }
+    if (!isPlainObject(item)) continue;
+    const rawMessage = item.message ?? item.msg ?? item.text;
+    const message = String(rawMessage ?? '').trim().slice(0, 500);
+    if (!message) continue;
+    const line: ChartLogLine = { level: normalizeLogLevel(item.level ?? item.severity), message };
+    const bar = num(item.bar ?? item.bar_index ?? item.barIndex);
+    if (bar !== null) line.bar = bar;
+    const time = num(item.time ?? item.bar_time ?? item.barTime ?? item.ts);
+    if (time !== null) line.time = time;
+    out.push(line);
+  }
+  return out;
+}
+
 export interface ChartViewState {
   seriesKey: string;
   theme: string;
@@ -606,6 +653,8 @@ export interface ChartViewState {
   /** Active plugin ids (HUD chips); omitted until chart.init / host.run.status. */
   plugins?: ChartPlugins;
   inputs: ChartInputDef[];
+  /** Engine `log.*` lines from the last run paint. Empty until one arrives. */
+  logs: ChartLogLine[];
   strategy?: StrategyView;
   times?: number[];
   window?: { fromBar?: number; toBar?: number; bars?: number; totalBars?: number };
@@ -672,6 +721,7 @@ export function initialChartState(): ChartViewState {
     seq: 0,
     ready: false,
     inputs: [],
+    logs: [],
     alertsCount: 0,
     debugBarIndex: null,
     lookahead: undefined,
@@ -1510,6 +1560,7 @@ export function applyChartHostMessage(
         plots: [],
         engineDrawings: [],
         strategy: undefined,
+        logs: [],
         divergence: undefined,
         times: undefined,
         window: undefined,
@@ -1562,6 +1613,9 @@ export function applyChartHostMessage(
       // Bars-only history paints omit those keys and must not clear it.
       if ('plots' in payload || 'series' in payload || 'strategy' in payload) {
         next.strategy = 'strategy' in payload ? normalizeStrategy(payload.strategy) : undefined;
+      }
+      if ('logs' in payload) {
+        next.logs = normalizeLogs(payload.logs);
       }
       if ('times' in payload && Array.isArray(payload.times)) {
         next.times = payload.times

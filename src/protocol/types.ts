@@ -157,6 +157,16 @@ export interface ChartInitPayload {
   timeframeOptions?: string[];
 }
 
+/** Normalized engine `log.*` line for the Logs tab. */
+export interface RunLogLine {
+  level: 'info' | 'warn' | 'error';
+  message: string;
+  /** 0-based bar index, when the engine reports one. */
+  bar?: number;
+  /** Epoch ms of the bar, when the engine reports one. */
+  time?: number;
+}
+
 export interface ChartFullPayload {
   bars: unknown;
   plots?: unknown;
@@ -188,6 +198,12 @@ export interface ChartFullPayload {
    * Shape: `{ engines, count, truncated, points[] }` — see `src/run/compare-engines.ts`.
    */
   divergence?: unknown;
+  /**
+   * Engine `log.*` output for the run, normalized to `{ level, message, bar?, time? }`.
+   * Present (possibly `[]`) when the engine reported logs; omitted otherwise.
+   * Empty array clears stale webview state on runs with no log output.
+   */
+  logs?: RunLogLine[];
 }
 
 export interface ChartDeltaPayload {

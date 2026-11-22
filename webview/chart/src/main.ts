@@ -66,6 +66,12 @@ import {
   type StrategyReport,
   type StrategyTableFilter,
 } from './strategy-metrics';
+import {
+  PINE_SYMBOL_CATEGORIES,
+  filterPineSymbols,
+  type PineSymbolCategory,
+} from '../../../src/pine/glyphs';
+import { PINE_COLOR_LIST } from '../../../src/pine/colors';
 
 interface VsCodeApi {
   postMessage(message: unknown): void;
@@ -92,6 +98,15 @@ const OPEN_SOURCE_TOOL = 'open-source';
 let liveSafe = false;
 /** Table-only filter. Round trips and metric cards stay on the full list. */
 let strategyFilter: StrategyTableFilter = 'all';
+/** Auto-open the bottom pane once per strategy (re)appearance; user may close freely. */
+let hadStrategy = false;
+/** Active bottom-pane tab. */
+let activeBottomTab: 'strategy' | 'logs' | 'glyphs' = 'strategy';
+/** Glyph reference UI state. */
+let glyphCategory: PineSymbolCategory | 'all' = 'all';
+let glyphQuery = '';
+let glyphsRendered = false;
+let colorsRendered = false;
 /** Skip rebuilding inputs while the host payload is unchanged (keeps typed edits). */
 let lastInputsFp = '';
 /** Number of fields currently failing validation; gates the Apply button. */
@@ -507,6 +522,7 @@ function refreshChrome(): void {
   renderAlertsChip();
   renderInputs();
   renderStrategy();
+  renderLogs();
   renderEngineTables();
   renderLegend();
   renderLayers();
@@ -1905,18 +1921,22 @@ function renderStrategy(): void {
   const strat = state.strategy;
   const has = Boolean(strat && (strat.trades.length > 0 || strat.equity));
   if (!has || !strat) {
-    toggle.hidden = true;
-    panel.hidden = true;
-    toggle.setAttribute('aria-pressed', 'false');
+    // No strategy in this paint: keep whatever pane the user left open (it may
+    // be showing Logs/Glyphs); the toggle stays available either way.
+    hadStrategy = false;
     clearStrategyReport(stats, table, metrics, trips, equityHost);
     return;
   }
-  const reveal = toggle.hidden;
-  toggle.hidden = false;
-  if (reveal) panel.hidden = false;
-  const pressed = !panel.hidden;
-  toggle.setAttribute('aria-pressed', pressed ? 'true' : 'false');
-  toggle.classList.toggle('is-active', pressed);
+  if (!hadStrategy && panel.hidden) {
+    // A strategy report just landed and the pane is closed: reveal it on the
+    // Strategy tab (same auto-open the old dedicated toggle had).
+    panel.hidden = false;
+    selectBottomTab('strategy');
+  }
+  hadStrategy = true;
+  const pressed = String(!panel.hidden);
+  toggle.setAttribute('aria-pressed', pressed);
+  toggle.classList.toggle('is-active', !panel.hidden);
   const report = buildStrategyReport({
     trades: strat.trades,
     equity: strat.equity,
@@ -1968,29 +1988,237 @@ function renderEngineTables(): void {
   }
 }
 
+/* ---- Bottom tab pane (Strategy / Logs / Glyphs) -------------------------- */
+
+const BOTTOM_TABS = ['strategy', 'logs', 'glyphs'] as const;
+type BottomTab = (typeof BOTTOM_TABS)[number];
+
+function selectBottomTab(tab: BottomTab, options?: { focus?: boolean }): void {
+  activeBottomTab = tab;
+  for (const name of BOTTOM_TABS) {
+    const tabEl = document.getElementById(`chart-tab-${name}`);
+    const panel = document.getElementById(`chart-panel-${name}`);
+    const selected = name === tab;
+    if (tabEl) {
+      tabEl.setAttribute('aria-selected', selected ? 'true' : 'false');
+      tabEl.tabIndex = selected ? 0 : -1;
+      if (selected && options?.focus) tabEl.focus();
+    }
+    if (panel) panel.hidden = !selected;
+  }
+}
+
+function toggleBottomPane(): void {
+  const panel = document.getElementById('chart-strategy');
+  if (!panel) return;
+  panel.hidden = !panel.hidden;
+  const toggle = document.getElementById('chart-toggle-strategy');
+  const pressed = String(!panel.hidden);
+  toggle?.setAttribute('aria-pressed', pressed);
+  toggle?.classList.toggle('is-active', !panel.hidden);
+}
+
+function onBottomTabKeydown(event: KeyboardEvent): void {
+  if (
+    event.key !== 'ArrowLeft' &&
+    event.key !== 'ArrowRight' &&
+    event.key !== 'Home' &&
+    event.key !== 'End'
+  ) {
+    return;
+  }
+  const current = BOTTOM_TABS.indexOf(activeBottomTab);
+  let next = current;
+  if (event.key === 'ArrowLeft') next = (current - 1 + BOTTOM_TABS.length) % BOTTOM_TABS.length;
+  else if (event.key === 'ArrowRight') next = (current + 1) % BOTTOM_TABS.length;
+  else if (event.key === 'Home') next = 0;
+  else next = BOTTOM_TABS.length - 1;
+  event.preventDefault();
+  selectBottomTab(BOTTOM_TABS[next] ?? 'strategy', { focus: true });
+}
+
+function formatLogTime(time: number): string {
+  const ms = time > 1e11 ? time : time * 1000;
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString(undefined, {
+    hour12: false,
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
+function renderLogs(): void {
+  const list = document.getElementById('chart-logs-list');
+  if (!list) return;
+  const lines = state.logs;
+  const badge = document.getElementById('chart-logs-badge');
+  const summary = document.getElementById('chart-logs-summary');
+  const empty = document.getElementById('chart-logs-empty');
+  const clear = document.getElementById('chart-logs-clear');
+  if (badge) {
+    badge.hidden = lines.length === 0;
+    badge.textContent = String(lines.length);
+  }
+  if (summary) {
+    summary.textContent =
+      lines.length === 0 ? 'No log lines' : `${lines.length} log line${lines.length === 1 ? '' : 's'}`;
+  }
+  if (empty) empty.hidden = lines.length > 0;
+  if (clear instanceof HTMLButtonElement) clear.disabled = lines.length === 0;
+  const rows = lines.map((line) => {
+    const li = document.createElement('li');
+    li.className = `chart-logs__row chart-logs__row--${line.level}`;
+    const level = document.createElement('span');
+    level.className = 'chart-logs__level';
+    level.textContent = line.level;
+    const msg = document.createElement('span');
+    msg.className = 'chart-logs__msg';
+    msg.textContent = line.message;
+    li.append(level, msg);
+    const meta: string[] = [];
+    if (typeof line.bar === 'number') meta.push(`bar ${line.bar}`);
+    if (typeof line.time === 'number') {
+      const t = formatLogTime(line.time);
+      if (t) meta.push(t);
+    }
+    if (meta.length > 0) {
+      const metaEl = document.createElement('span');
+      metaEl.className = 'chart-logs__meta';
+      metaEl.textContent = meta.join(' · ');
+      li.append(metaEl);
+    }
+    return li;
+  });
+  list.replaceChildren(...rows);
+}
+
+function setGlyphsStatus(message: string): void {
+  const status = document.getElementById('chart-glyphs-status');
+  if (status) status.textContent = message;
+}
+
+function renderGlyphCategories(): void {
+  const host = document.getElementById('chart-glyphs-cats');
+  if (!host) return;
+  const cats: Array<{ id: PineSymbolCategory | 'all'; label: string; hint: string }> = [
+    { id: 'all', label: 'All', hint: 'Every glyph' },
+    ...PINE_SYMBOL_CATEGORIES,
+  ];
+  const buttons = cats.map((cat) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'chart-glyphs__chip';
+    btn.textContent = cat.label;
+    btn.title = cat.hint;
+    const active = glyphCategory === cat.id;
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    btn.classList.toggle('is-active', active);
+    btn.addEventListener('click', () => {
+      if (glyphCategory === cat.id) return;
+      glyphCategory = cat.id;
+      renderGlyphCategories();
+      renderGlyphGrid();
+    });
+    return btn;
+  });
+  host.replaceChildren(...buttons);
+}
+
+function renderGlyphGrid(): void {
+  const host = document.getElementById('chart-glyphs-grid');
+  if (!host) return;
+  const empty = document.getElementById('chart-glyphs-empty');
+  const matches = filterPineSymbols(glyphQuery, { category: glyphCategory });
+  if (empty) empty.hidden = matches.length > 0;
+  const cells = matches.map((sym) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'chart-glyphs__cell';
+    const label = sym.hex ? `${sym.name} (${sym.hex})` : sym.name;
+    btn.title = `${label} — click to copy`;
+    btn.setAttribute('aria-label', `Copy ${label}`);
+    const glyph = document.createElement('span');
+    glyph.className = 'chart-glyphs__cell-char';
+    glyph.textContent = sym.char;
+    const hex = document.createElement('span');
+    hex.className = 'chart-glyphs__cell-hex';
+    hex.textContent = sym.hex ?? '';
+    btn.append(glyph, hex);
+    btn.addEventListener('click', () => {
+      void copyText(sym.char).then((ok) => {
+        setGlyphsStatus(ok ? `Copied ${sym.char} (${sym.hex ?? sym.name})` : 'Copy failed');
+      });
+    });
+    return btn;
+  });
+  host.replaceChildren(...cells);
+}
+
+function renderColorGrid(): void {
+  const host = document.getElementById('chart-colors-grid');
+  if (!host || colorsRendered) return;
+  const cells = PINE_COLOR_LIST.map((entry) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'chart-colors__swatch';
+    btn.title = `Copy color.${entry.name}`;
+    btn.setAttribute('aria-label', `Copy color.${entry.name}`);
+    const chip = document.createElement('span');
+    chip.className = 'chart-colors__chip';
+    chip.style.background = entry.hex;
+    const name = document.createElement('span');
+    name.className = 'chart-colors__name';
+    name.textContent = `color.${entry.name}`;
+    btn.append(chip, name);
+    btn.addEventListener('click', () => {
+      void copyText(`color.${entry.name}`).then((ok) => {
+        setGlyphsStatus(ok ? `Copied color.${entry.name}` : 'Copy failed');
+      });
+    });
+    return btn;
+  });
+  host.replaceChildren(...cells);
+  colorsRendered = true;
+}
+
+function renderGlyphs(): void {
+  if (!glyphsRendered) {
+    renderGlyphCategories();
+    glyphsRendered = true;
+  }
+  renderGlyphGrid();
+  renderColorGrid();
+}
+
+/** Clipboard copy with legacy fallback. Resolves false when both paths fail. */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fall through to the legacy path
+  }
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', 'true');
+  document.body.append(area);
+  area.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  area.remove();
+  return ok;
+}
+
 function copyCsv(): void {
-  const text = strategyCsv();
-  void (async () => {
-    try {
-      if (navigator.clipboard) {
-        await navigator.clipboard.writeText(text);
-        return;
-      }
-    } catch {
-      // fall through
-    }
-    const area = document.createElement('textarea');
-    area.value = text;
-    area.setAttribute('readonly', 'true');
-    document.body.append(area);
-    area.select();
-    try {
-      document.execCommand('copy');
-    } catch {
-      // ignore
-    }
-    area.remove();
-  })();
+  void copyText(strategyCsv());
 }
 
 // plugin chips removed in lightweight core (no plugins studio)
@@ -2533,13 +2761,7 @@ function onToolbarClick(event: Event): void {
       return;
     }
     if (action === 'strategy') {
-      const panel = document.getElementById('chart-strategy');
-      if (panel) {
-        panel.hidden = !panel.hidden;
-        const pressed = !panel.hidden;
-        chromeBtn.setAttribute('aria-pressed', pressed ? 'true' : 'false');
-        chromeBtn.classList.toggle('is-active', pressed);
-      }
+      toggleBottomPane();
       return;
     }
     if (action === 'pane-volume' || action === 'pane-oscillator') {
@@ -2855,6 +3077,24 @@ function main(): void {
     strategyFilter = next;
     renderStrategy();
   });
+  for (const name of BOTTOM_TABS) {
+    document.getElementById(`chart-tab-${name}`)?.addEventListener('click', () => {
+      selectBottomTab(name);
+    });
+  }
+  document.getElementById('chart-bottom-tablist')?.addEventListener('keydown', (event) => {
+    onBottomTabKeydown(event);
+  });
+  document.getElementById('chart-logs-clear')?.addEventListener('click', () => {
+    state = { ...state, logs: [] };
+    renderLogs();
+  });
+  document.getElementById('chart-glyphs-search')?.addEventListener('input', (event) => {
+    const target = event.currentTarget;
+    glyphQuery = target instanceof HTMLInputElement ? target.value : '';
+    renderGlyphGrid();
+  });
+  renderGlyphs();
   const stage = document.getElementById('chart-stage') ?? document.getElementById('chart-host');
   stage?.addEventListener('click', onStageClick);
   document.addEventListener('fullscreenchange', () => {

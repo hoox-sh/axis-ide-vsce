@@ -278,6 +278,48 @@ describe('chart CSP HTML builder', () => {
     expect(html).toContain('class="vscode-darkscriptalert1script"');
   });
 
+  test('bottom pane renders Strategy/Logs/Glyphs tabs with panels', () => {
+    const html = buildChartWebviewHtml({
+      cspSource: CSP_SOURCE,
+      scriptUri: `${CSP_SOURCE}/main.js`,
+      styleUri: `${CSP_SOURCE}/main.css`,
+      bodyClass: 'vscode-dark',
+    });
+    // Tablist + three tabs, Strategy selected by default.
+    expect(html).toContain('id="chart-bottom-tablist"');
+    expect(html).toContain('role="tablist"');
+    expect(html).toContain('id="chart-tab-strategy"');
+    expect(html).toContain('id="chart-tab-logs"');
+    expect(html).toContain('id="chart-tab-glyphs"');
+    expect(html).toContain('role="tab"');
+    expect(html).toContain('aria-selected="true"');
+    expect(html).toContain('aria-labelledby="chart-tab-strategy"');
+    expect(html).toContain('aria-labelledby="chart-tab-logs"');
+    expect(html).toContain('aria-labelledby="chart-tab-glyphs"');
+    // Panels: only strategy visible by default; others hidden.
+    expect(html).toContain('id="chart-panel-strategy"');
+    expect(html).toContain('id="chart-panel-logs"');
+    expect(html).toContain('id="chart-panel-glyphs"');
+    expect(html).toMatch(/id="chart-panel-logs"[^>]*hidden/);
+    expect(html).toMatch(/id="chart-panel-glyphs"[^>]*hidden/);
+    expect(html).not.toMatch(/id="chart-panel-strategy"[^>]*hidden/);
+    // Logs tab chrome.
+    expect(html).toContain('id="chart-logs-list"');
+    expect(html).toContain('id="chart-logs-clear"');
+    expect(html).toContain('id="chart-logs-badge"');
+    expect(html).toContain('id="chart-logs-empty"');
+    expect(html).toContain('id="chart-logs-summary"');
+    // Glyphs tab chrome.
+    expect(html).toContain('id="chart-glyphs-search"');
+    expect(html).toContain('id="chart-glyphs-cats"');
+    expect(html).toContain('id="chart-glyphs-grid"');
+    expect(html).toContain('id="chart-colors-grid"');
+    expect(html).toContain('id="chart-glyphs-status"');
+    // Strategy toolbar toggle stays available (not hidden by default).
+    expect(html).toContain('id="chart-toggle-strategy"');
+    expect(html).not.toMatch(/id="chart-toggle-strategy"[^>]*hidden/);
+  });
+
   test('htmlHasInlineScript detects body-bearing tags but allows src scripts', () => {
     expect(htmlHasInlineScript('<script>alert(1)</script>')).toBe(true);
     expect(htmlHasInlineScript('<script type="text/javascript">x()</script>')).toBe(true);

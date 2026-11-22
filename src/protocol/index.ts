@@ -42,6 +42,7 @@ export {
   type ChartRequestReloadPayload,
   type ChartThemePayload,
   type ChartViewportPayload,
+  type RunLogLine,
   type DecodeErr,
   type DecodeOk,
   type DecodeResult,

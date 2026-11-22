@@ -293,3 +293,36 @@ describe('recorded engine payload (pynescript.online, 2026-11-21)', () => {
     expect(s?.stats.exits).toBe(1);
   });
 });
+
+describe('chart.full logs forwarding', () => {
+  test('forwards normalized engine logs (level synonyms, message caps)', () => {
+    const result = mapEngineResponse({
+      status: 'ok',
+      plots: [1],
+      logs: ['plain line', { level: 'warning', message: 'careful', bar: 3, time: 1700000000000 }],
+    });
+    const full = chartFullFromRunResult(result, [{ time: 10 }], 5);
+    expect(full.logs).toEqual([
+      { level: 'info', message: 'plain line' },
+      { level: 'warn', message: 'careful', bar: 3, time: 1700000000000 },
+    ]);
+  });
+
+  test('empty engine logs ride as an empty array (clears stale webview lines)', () => {
+    const result = mapEngineResponse({ status: 'ok', plots: [1], logs: [] });
+    const full = chartFullFromRunResult(result, [{ time: 10 }], 6);
+    expect(full.logs).toEqual([]);
+  });
+
+  test('missing logs key omits logs from chart.full entirely', () => {
+    const result = mapEngineResponse({ status: 'ok', plots: [1] });
+    const full = chartFullFromRunResult(result, [{ time: 10 }], 7);
+    expect(Object.hasOwn(full, 'logs')).toBe(false);
+  });
+
+  test('non-array logs from the engine are omitted', () => {
+    const result = mapEngineResponse({ status: 'ok', plots: [1], logs: 'not-an-array' });
+    const full = chartFullFromRunResult(result, [{ time: 10 }], 8);
+    expect(Object.hasOwn(full, 'logs')).toBe(false);
+  });
+});

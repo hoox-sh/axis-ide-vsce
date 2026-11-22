@@ -209,7 +209,11 @@ describe('chart action bar — no orphaned attributes', () => {
     const match = CHART_MAIN_TS.match(/function renderStrategy\(\)[\s\S]*?\n}\n/);
     const body = match?.[0] ?? '';
     expect(body, 'renderStrategy not found in main.ts').not.toBe('');
-    expect(body).toContain('if (reveal) panel.hidden = false');
+    // Auto-open fires only on a fresh strategy paint while the pane is closed,
+    // and selects the Strategy tab (bottom pane hosts Strategy/Logs/Glyphs).
+    expect(body).toContain('if (!hadStrategy && panel.hidden)');
+    expect(body).toContain('panel.hidden = false');
+    expect(body).toContain("selectBottomTab('strategy')");
   });
 
   test('every data-tool attribute has a corresponding handler in main.ts', () => {

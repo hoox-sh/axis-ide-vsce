@@ -23,6 +23,7 @@
 
 import type { ChartFullPayload } from '../protocol';
 import { isPlainObject } from '../shared/guards';
+import { normalizeRunLogs } from './run-logs';
 
 /** Host result extras copied from a `/run` envelope (subset used by attach). */
 export interface RunEnvelopeFields {
@@ -39,6 +40,8 @@ export interface RunEnvelopeFields {
   scriptName?: string;
   overlay?: boolean;
   strategy?: StrategyReport;
+  /** Raw engine `log.*` buffer (mapped by `mapEngineResponse`); normalized before chart.full. */
+  logs?: unknown;
 }
 
 export interface StrategyTrade {
@@ -342,6 +345,8 @@ export function chartFullFromRunResult(
     series: result.series,
     seq,
   };
+  const logs = normalizeRunLogs(result.logs);
+  if (logs !== undefined) full.logs = logs;
   if (result.drawings !== undefined) full.drawings = result.drawings;
   if (result.plotMeta !== undefined) full.plotMeta = result.plotMeta;
   if (result.inputs !== undefined) full.inputs = result.inputs;
