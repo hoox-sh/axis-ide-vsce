@@ -35,9 +35,17 @@ import {
   type IChartApi,
   type IPriceLine,
   type ISeriesApi,
+  type ISeriesPrimitive,
   type SeriesMarker,
   type UTCTimestamp,
 } from 'lightweight-charts';
+import {
+  FillBandPrimitive,
+  fillBandAnchorPoints,
+  fillBandSegments,
+  type FillBandSample,
+  type FillBandSegment,
+} from './fill-band';
 import type {
   ChartBar,
   ChartPaneTarget,
@@ -563,18 +571,6 @@ function applyOverlayOptions(
       lastValueVisible: true,
       title: plot.id,
     };
-  } else if (plot.kind === 'fill') {
-    options = {
-      lineColor: 'transparent',
-      topColor: 'transparent',
-      bottomColor: 'transparent',
-      lineVisible: false,
-      lineWidth: 1,
-      lineStyle,
-      priceLineVisible: false,
-      lastValueVisible: false,
-      title: plot.id,
-    };
   } else if (plot.kind === 'plotbar') {
     options = {
       upColor: color,
@@ -743,37 +739,36 @@ export function toOhlcOverlayPoints(
   return out;
 }
 
-/** Fill band points: BarSeries body spans plot1↔plot2 after offset/show_last. */
+/**
+ * Fill band after `offset` / `show_last`. A null on either edge is a gap.
+ * A sign change includes the crossing so the ribbon pinches instead of bowtie-holing.
+ */
 export function toFillBandPoints(
   bars: ChartBar[],
   plot: ChartPlotLine,
   times?: number[],
-): OhlcOverlayPoint[] {
+): FillBandSegment[] {
   const upper = windowedColumn(plot.values, plot);
   const lower = windowedColumn(plot.fillLower ?? [], plot);
   const colors = plot.colors ? applyPlotWindow(plot.colors, plot.offset, plot.showLast) : undefined;
   const n = Math.min(upper.length, lower.length);
-  const out: OhlcOverlayPoint[] = [];
+  const fallback = plot.color ?? '';
+  const samples: FillBandSample[] = [];
   for (let i = 0; i < n; i++) {
     const a = upper[i];
     const b = lower[i];
-    if (a === null || b === null || !Number.isFinite(a) || !Number.isFinite(b)) continue;
     const time = plotTimeAt(i, bars, times);
-    if (time === null) continue;
-    const hi = Math.max(a, b);
-    const lo = Math.min(a, b);
-    const row: OhlcOverlayPoint = {
-      time: time as UTCTimestamp,
-      open: hi,
-      high: hi,
-      low: lo,
-      close: lo,
-    };
-    const color = colors?.[i] ?? plot.color;
-    if (color) row.color = color;
-    out.push(row);
+    const raw = colors?.[i];
+    const color = typeof raw === 'string' && raw ? raw : fallback;
+    samples.push({
+      index: i,
+      time: time ?? Number.NaN,
+      a: a === null || a === undefined ? Number.NaN : a,
+      b: b === null || b === undefined ? Number.NaN : b,
+      color,
+    });
   }
-  return out;
+  return fillBandSegments(samples);
 }
 
 /** Unix seconds; engines sometimes emit milliseconds. */
@@ -911,6 +906,160 @@ function applyBarColors(bars: ChartBar[], plots: ChartPlotLine[]): ReturnType<ty
   });
 }
 
+const FILL_ANCHOR_SUFFIX = '::fill::anchor';
+
+function isFillAnchorKey(key: string): boolean {
+  return key.endsWith(FILL_ANCHOR_SUFFIX);
+}
+
+type PrimitiveHost = {
+  attachPrimitive?(primitive: ISeriesPrimitive): void;
+  detachPrimitive?(primitive: ISeriesPrimitive): void;
+};
+
+type FillSlot = {
+  primitive: FillBandPrimitive;
+  host: PrimitiveHost;
+  attached: boolean;
+};
+
+const fillSlotsByChart = new WeakMap<object, Map<string, FillSlot>>();
+
+function fillSlotsFor(chart: object): Map<string, FillSlot> {
+  let slots = fillSlotsByChart.get(chart);
+  if (!slots) {
+    slots = new Map();
+    fillSlotsByChart.set(chart, slots);
+  }
+  return slots;
+}
+
+function detachFillSlot(slot: FillSlot): void {
+  if (!slot.attached) return;
+  try {
+    slot.host.detachPrimitive?.(slot.primitive);
+  } catch {
+    // series already gone
+  }
+  slot.attached = false;
+}
+
+function tryAttachFill(host: PrimitiveHost, primitive: FillBandPrimitive): boolean {
+  if (typeof host.attachPrimitive !== 'function') return false;
+  try {
+    host.attachPrimitive(primitive);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function releaseFillBands(chart: object | null): void {
+  if (!chart) return;
+  const slots = fillSlotsByChart.get(chart);
+  if (!slots) return;
+  for (const slot of slots.values()) detachFillSlot(slot);
+  fillSlotsByChart.delete(chart);
+}
+
+function setFillBandVisible(chart: object, id: string, visible: boolean): void {
+  const slots = fillSlotsByChart.get(chart);
+  if (!slots) return;
+  const prefix = `${id}::`;
+  for (const [key, slot] of slots) {
+    if (key !== id && !key.startsWith(prefix)) continue;
+    slot.primitive.setVisible(visible);
+  }
+}
+
+function seriesOnPane(bag: Map<string, OverlaySeries>, paneIndex: number): OverlaySeries | undefined {
+  for (const [key, series] of bag) {
+    if (isFillAnchorKey(key)) continue;
+    if (seriesPaneIndex(series) === paneIndex) return series;
+  }
+  return undefined;
+}
+
+/**
+ * One primitive per fill, on the pane the plot already targets.
+ * Price-pane fills attach to the candle series (no extra series).
+ * Another pane reuses a series already there, or one invisible line as a scale anchor.
+ */
+function paintFillBands(
+  chart: IChartApi,
+  candle: ISeriesApi<'Candlestick'>,
+  bag: Map<string, OverlaySeries>,
+  bars: ChartBar[],
+  plots: ChartPlotLine[],
+  times: number[] | undefined,
+  layout: ChartSubpaneLayout,
+  paneStudy: StudyPaneContext | undefined,
+  slots: Map<string, FillSlot>,
+): Set<string> {
+  const usedAnchors = new Set<string>();
+  for (const plot of plots) {
+    if (plot.kind !== 'fill') continue;
+    const key = seriesKindKey(plot);
+    const target = resolvePlotPaneTarget(plot, bars, paneStudy);
+    const paneIndex = paneIndexFor(layout, target);
+    const segments = toFillBandPoints(bars, plot, times);
+    let host: PrimitiveHost = candle;
+    if (paneIndex !== 0) {
+      const existing = seriesOnPane(bag, paneIndex);
+      if (existing) {
+        host = existing;
+      } else {
+        const anchorKey = seriesKindKey(plot, 'anchor');
+        usedAnchors.add(anchorKey);
+        let anchor = reusableSeries(chart, bag, anchorKey);
+        if (!anchor) {
+          try {
+            anchor = chart.addSeries(
+              LineSeries,
+              {
+                color: 'transparent',
+                lineVisible: false,
+                lineWidth: 1,
+                priceLineVisible: false,
+                lastValueVisible: false,
+                crosshairMarkerVisible: false,
+                pointMarkersVisible: false,
+                title: '',
+              },
+              paneIndex,
+            );
+            bag.set(anchorKey, anchor);
+          } catch {
+            anchor = undefined;
+          }
+        } else {
+          moveSeriesToPane(anchor, paneIndex);
+        }
+        if (anchor) {
+          try {
+            anchor.setData(fillBandAnchorPoints(segments) as never);
+          } catch {
+            // stub / duplicate time
+          }
+          host = anchor;
+        }
+      }
+    }
+    let slot = slots.get(key);
+    if (!slot) {
+      slot = { primitive: new FillBandPrimitive(), host, attached: false };
+      slots.set(key, slot);
+    }
+    if (!slot.attached || slot.host !== host) {
+      if (slot.attached) detachFillSlot(slot);
+      slot.host = host;
+      slot.attached = tryAttachFill(host, slot.primitive);
+    }
+    slot.primitive.setSegments(segments);
+  }
+  return usedAnchors;
+}
+
 export function applyPlotOverlays(
   chart: IChartApi,
   candle: ISeriesApi<'Candlestick'>,
@@ -933,8 +1082,13 @@ export function applyPlotOverlays(
     }
   }
   const keep = new Set<string>();
+  const keepFill = new Set<string>();
   for (const plot of plots) {
     if (plot.kind === 'barcolor' || plot.kind === 'shape') continue;
+    if (plot.kind === 'fill') {
+      keepFill.add(seriesKindKey(plot));
+      continue;
+    }
     const clipHline =
       plot.kind === 'hline' &&
       typeof plot.showLast === 'number' &&
@@ -948,13 +1102,15 @@ export function applyPlotOverlays(
       continue;
     }
     keep.add(seriesKindKey(plot));
-    if (plot.kind === 'fill') {
-      keep.add(seriesKindKey(plot, 'low'));
-      keep.add(seriesKindKey(plot, 'band'));
-    }
+  }
+  const slots = fillSlotsFor(chart);
+  for (const [id, slot] of [...slots]) {
+    if (keepFill.has(id)) continue;
+    detachFillSlot(slot);
+    slots.delete(id);
   }
   for (const [id, series] of [...bag]) {
-    if (keep.has(id) || id === VOLUME_BARS_ID) continue;
+    if (keep.has(id) || id === VOLUME_BARS_ID || isFillAnchorKey(id)) continue;
     try {
       chart.removeSeries(series);
     } catch {
@@ -966,6 +1122,7 @@ export function applyPlotOverlays(
     .map((plot, index) => ({ plot, index }))
     .sort((a, b) => paintRank(a.plot) - paintRank(b.plot) || a.index - b.index);
   for (const { plot, index } of paintOrder) {
+    if (plot.kind === 'fill') continue;
     const fallback = PLOT_COLORS[index % PLOT_COLORS.length] ?? AXIS_ACCENT;
     const color = readableOnDark(plot.color ?? fallback, fallback);
     const width = (
@@ -1074,24 +1231,6 @@ export function applyPlotOverlays(
             },
             paneIndex,
           );
-        } else if (plot.kind === 'fill') {
-          // Anchor series keeps the upper edge. The visible band is a bar body
-          // between the two plots — an area series would flood to the pane bottom.
-          series = chart.addSeries(
-            AreaSeries,
-            {
-              lineColor: 'transparent',
-              topColor: 'transparent',
-              bottomColor: 'transparent',
-              lineVisible: false,
-              lineWidth: 1,
-              lineStyle,
-              priceLineVisible: false,
-              lastValueVisible: false,
-              title: plot.id,
-            },
-            paneIndex,
-          );
         } else if (plot.kind === 'plotbar') {
           series = chart.addSeries(
             BarSeries,
@@ -1154,111 +1293,6 @@ export function applyPlotOverlays(
     try {
       if (plot.kind === 'plotbar' || plot.kind === 'plotcandle') {
         series.setData(toOhlcOverlayPoints(bars, plot, times));
-      } else if (plot.kind === 'fill') {
-        const band = toFillBandPoints(bars, plot, times);
-        const upper = band.map((p) => ({ time: p.time, value: p.high, color: p.color }));
-        series.setData(upper);
-        const lowKey = seriesKindKey(plot, 'low');
-        let lowerSeries = reusableSeries(chart, bag, lowKey);
-        if (!lowerSeries) {
-          try {
-            lowerSeries = chart.addSeries(
-              AreaSeries,
-              {
-                lineColor: color,
-                topColor: 'transparent',
-                bottomColor: 'transparent',
-                lineVisible: false,
-                lineWidth: 1,
-                priceLineVisible: false,
-                lastValueVisible: false,
-                title: `${plot.id}:low`,
-              },
-              paneIndex,
-            );
-            bag.set(lowKey, lowerSeries);
-          } catch {
-            lowerSeries = undefined;
-          }
-        } else {
-          moveSeriesToPane(lowerSeries, paneIndex);
-          try {
-            lowerSeries.applyOptions({
-              lineColor: color,
-              topColor: 'transparent',
-              bottomColor: 'transparent',
-              lineVisible: false,
-              lineWidth: 1,
-              priceLineVisible: false,
-              lastValueVisible: false,
-              title: `${plot.id}:low`,
-            } as never);
-          } catch {
-            // stub
-          }
-        }
-        if (lowerSeries) {
-          try {
-            lowerSeries.setData(band.map((p) => ({ time: p.time, value: p.low, color: p.color })));
-          } catch {
-            // hostile
-          }
-        }
-        const bandKey = seriesKindKey(plot, 'band');
-        let bandSeries = reusableSeries(chart, bag, bandKey);
-        if (!bandSeries) {
-          try {
-            const tint = colorWithAlpha(color, 0.34);
-            bandSeries = chart.addSeries(
-              BarSeries,
-              {
-                upColor: tint,
-                downColor: tint,
-                thinBars: false,
-                openVisible: false,
-                priceLineVisible: false,
-                lastValueVisible: false,
-                title: `${plot.id}:band`,
-              },
-              paneIndex,
-            );
-            bag.set(bandKey, bandSeries);
-          } catch {
-            bandSeries = undefined;
-          }
-        } else {
-          moveSeriesToPane(bandSeries, paneIndex);
-          const tint = colorWithAlpha(color, 0.34);
-          try {
-            bandSeries.applyOptions({
-              upColor: tint,
-              downColor: tint,
-              thinBars: false,
-              openVisible: false,
-              priceLineVisible: false,
-              lastValueVisible: false,
-              title: `${plot.id}:band`,
-            } as never);
-          } catch {
-            // stub
-          }
-        }
-        if (bandSeries) {
-          try {
-            bandSeries.setData(
-              band.map((p) => ({
-                time: p.time,
-                open: p.open,
-                high: p.high,
-                low: p.low,
-                close: p.close,
-                color: p.color ? colorWithAlpha(p.color, 0.34) : undefined,
-              })),
-            );
-          } catch {
-            // hostile
-          }
-        }
       } else {
         const points = toUtcPoints(bars, plot, times);
         if (plot.kind === 'bgcolor' || plot.kind === 'histogram') {
@@ -1276,12 +1310,17 @@ export function applyPlotOverlays(
       // hostile
     }
     try {
-      if (plot.kind === 'line' || plot.kind === 'step' || plot.kind === 'area' || plot.kind === 'fill') {
+      if (plot.kind === 'line' || plot.kind === 'step' || plot.kind === 'area') {
         series.applyOptions({ lineStyle } as { lineStyle: LineStyle });
       }
     } catch {
       // options not supported on this series type
     }
+  }
+  const usedAnchors = paintFillBands(chart, candle, bag, bars, plots, times, layout, paneStudy, slots);
+  for (const [id] of [...bag]) {
+    if (!isFillAnchorKey(id) || usedAnchors.has(id)) continue;
+    dropBagSeries(chart, bag, id);
   }
   try {
     chart.priceScale(EQUITY_SCALE).applyOptions({ scaleMargins: { top: 0.1, bottom: 0.1 } });
@@ -1637,6 +1676,7 @@ export function createChartPainter(host: HTMLElement): ChartPainter {
           // stub / hostile
         }
       }
+      if (chart) setFillBandVisible(chart, id, visible);
     },
     lastSample(): ChartCrosshairSample {
       return sampleAt(lastIndex >= 0 ? lastIndex : lastBars.length - 1);
@@ -1680,6 +1720,7 @@ export function createChartPainter(host: HTMLElement): ChartPainter {
         // ignore
       }
       plotSeries.clear();
+      releaseFillBands(chart);
       try {
         chart?.remove();
       } catch {

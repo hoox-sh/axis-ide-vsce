@@ -31,7 +31,16 @@ Independent, unofficial stack. Not affiliated with TradingView®, Inc. Pine Scri
 
 ## 3. axis-ide-vsce (AXIS IDE)
 
-Lightweight VS Code / VSCodium extension. Core surface: **chart + run + desk/start**. One activity-bar view (`axis` / `axis.desk`). No Watchlist / Alerts / Plugins / Workers / Layers / Scripts studios.
+Lightweight VS Code / VSCodium extension. Core surface: **chart + run + desk/start**. Chrome is **not** a single activity-bar view. Current `contributes.views` / `viewsContainers`:
+
+| Container | id | Views |
+| --- | --- | --- |
+| Activity bar | `axis` | `axis.desk` (Chart) |
+| Panel | `axisPanel` | `axis.strategy` (Strategy Report), `axis.logs` (Logs), `axis.glyphs` (Glyphs), `axis.colors` (Colors) |
+
+Tab order inside `axisPanel`: Strategy Report, Logs, Glyphs, Colors. There is no activity-bar container `axisPanes`.
+
+No Watchlist / Alerts / Plugins / Workers / Layers / Scripts studios.
 
 ### Defaults (truthful today)
 
@@ -56,19 +65,49 @@ Lightweight VS Code / VSCodium extension. Core surface: **chart + run + desk/sta
 
 ### Commands users/agents care about
 
+Palette / contributed commands only (`package.json` `contributes.commands`). Do not invent ids.
+
 | Command | Id |
 | --- | --- |
 | Choose How to Run | `axis.start` |
+| Select Data or Engine | `axis.desk.select` |
 | Open Chart | `axis.openChart` |
 | Run Script / Stop Run | `axis.runScript` / `axis.stopRun` (Ctrl/Cmd+Enter toggles) |
 | Show Run Output | `axis.showRunOutput` |
+| Compare Engines | `axis.compareEngines` |
 | Pick Data | `axis.pickData` |
-| Install / engine menu | `axis.engine.setup`, `axis.engine.menu`, start/stop/status |
+| Inspect Selected Trade | `axis.inspectTrade` |
+| Preview Post | `axis.previewPost` |
+| Strategy report / copy CSV | `axis.strategy.show` / `axis.strategy.copyCsv` |
+| Logs show / clear | `axis.logs.show` / `axis.logs.clear` |
+| Glyphs / Colors | `axis.glyphs.show` / `axis.colors.show` |
+| Profiler | `axis.profiler.show` / `axis.profiler.toggle` |
+| Install / engine menu | `axis.engine.setup`, `axis.engine.menu`, `axis.engine.start` / `axis.engine.stop` / `axis.engine.status` |
 | Bar debug | `axis.debug.start`, `axis.debug.stepBar`, `axis.debug.toggleBarBreakpoint` |
 | Secrets (Pro / Worker keys) | `axis.secrets.setProKey`, `axis.secrets.setWorkerKey`, `axis.secrets.clear` |
-| Desk / status | `axis.desk.focus`, `axis.statusbar.showPopup` |
+| Status / walkthrough | `axis.statusbar.showPopup`, `axis.statusbar.toggle`, `axis.openWalkthroughFixture` |
 
 Hard dependency: `extensionDependencies: ["hoox-sh.pyne"]`.
+
+### Copilot (13 languageModelTools)
+
+AXIS is **LM-first**. This extension contributes **13** `#axis_*` tools (`contributes.languageModelTools`; `canBeReferencedInPrompt: true`). MCP is **not** provided by this extension and is **not** restored: no `mcpServerDefinitionProviders`, no Chat Participants, no `axis.mcp.*` settings. Do **not** tell users to configure `mcpServerDefinitionProviders`. Do not tell users MCP is mandatory.
+
+| Tool | Purpose |
+| --- | --- |
+| `#axis_run_script` | Run the active Pine/PYNE buffer (scrubbed summary) |
+| `#axis_compare_engines` | Same script on two engines; divergence counts |
+| `#axis_stop_run` | Abort the in-flight run |
+| `#axis_show_run_output` | Reveal the AXIS Run output channel |
+| `#axis_open_chart` | Open or focus the sibling `*.axis.json` |
+| `#axis_pick_data` | Sample / CSV / Coinbase / Bybit |
+| `#axis_set_config` | Product settings only (never API keys) |
+| `#axis_get_status` | Settings, secrets presence, engine, last-run counts |
+| `#axis_inspect_trade` | Last strategy-table trade snapshot |
+| `#axis_engine_control` | Local engine status / start / stop / setup / menu |
+| `#axis_secrets_prompt` | Presence or SecretStorage prompts (never key values) |
+| `#axis_desk` | Choose How to Run / walkthrough / statusbar |
+| `#axis_agent_knowledge` | This pack (`media/agent/axis-ecosystem.md`) |
 
 ---
 
@@ -106,7 +145,7 @@ Body shape (see `src/run/engine-http.ts`):
 
 - Does not pretend Pyodide / local-subset is full Numba compile, R2, or cron.
 - Pyodide / local-subset log `uploaded=0`; subset covers OHLCV refs, `ta.sma`, simple assigns, `input.*`, and a single `strategy.entry` when Wasm cannot start.
-- Does not require Marketplace MCP tools for basic chart/run help (do not tell users MCP is mandatory unless their install actually exposes those tools).
+- MCP is **not** provided by this extension and is **not** restored (`mcpServerDefinitionProviders` absent). Do **not** tell users to configure MCP. Do not tell users MCP is mandatory for chart/run help.
 - Ignores worker-only management routes the IDE does not call (`/cron`, `/scripts` admin, ingest, etc.) unless the user is operating those hosts outside AXIS.
 
 `pyne-worker` itself is the edge Cloudflare Worker evaluate host (limits such as wall timeout / envelope size apply there). AXIS may point at hosted Pro, local backend, or (when mode is `pyodide`) in-editor Wasm — all speak the `/run` envelope to the chart.
@@ -152,6 +191,6 @@ Body shape (see `src/run/engine-http.ts`):
 
 ---
 
-## Packaging note (for Engineering)
+## Packaging
 
-`.vscodeignore` currently allows only `README.md` and `media/walkthrough-*.md` among markdown. To ship this pack in the VSIX / Copilot instructions contribute, allowlist e.g. `!media/agent/**/*.md` and wire the contribute path to `media/agent/axis-ecosystem.md`.
+This pack **is packaged**. `.vscodeignore` allowlists `!media/agent/` and `!media/agent/**` (after the global `**/*.md` exclude). The 0.5.1 VSIX already ships `media/agent/axis-ecosystem.md` and `media/agent/README.md`. Copilot reads excerpts via `#axis_agent_knowledge`.

@@ -22,7 +22,6 @@
  */
 
 import { readFile } from 'node:fs/promises';
-import { join as joinPath } from 'node:path';
 import {
   ConfigurationTarget,
   LanguageModelTextPart,
@@ -43,22 +42,24 @@ import {
 
 import {
   applyDataPickToDoc,
+  classifyPickDataEditor,
   isDataTimeframe,
   formatDataPickSummary,
   dataSourceLabel,
+  fallbackPickInterval,
+  fallbackPickSymbol,
+  planDataPickPersist,
 } from '../host/data-pick';
 import {
   AGENT_KNOWLEDGE_REL_PATH,
   LM_COMMAND,
-  LM_TOOL_NAMES,
+  assertLmToolsRegistered,
   excerptAgentKnowledge,
   formatSecretsPresence,
   lmToolJsonResult,
   normalizePickDataSource,
   pickDataIsInteractive,
-  dataPickDocFields,
   planConfigUpdates,
-  planPickDataSettings,
   prepareLmTool,
   scrubSettingsSnapshot,
   summarizeLastRun,
@@ -67,10 +68,10 @@ import {
   type LmToolName,
   type SecretPresenceSnapshot,
 } from '../host/lm-tools';
-import { serializeChartDocument } from '../editors/chart-document';
+import { serializeChartDocument, type AxisChartDocV1 } from '../editors/chart-document';
 import { applyChartDocumentQuiet, resolveChartDocForPick } from '../editors/chart-editor';
-import { isCsvBarsPath, toStoredBarsPath } from '../host/csv-bars';
-import { PINE_LANGUAGE_ID, isPineFilePath, chartPathForPine, chartSaveLocationFromConfig } from '../host/open-chart';
+import { classifyLmCsvBarsPath } from '../host/csv-bars';
+import { chartPathForPine, chartSaveLocationFromConfig } from '../host/open-chart';
 import { listLastChartFulls } from '../run/chart-bus';
 import { scrubSecrets } from '../run/scrub';
 import { buildInspectTradePayload } from '../debug/selected-trade';
@@ -95,10 +96,17 @@ function textResult(payload: unknown): LanguageModelToolResult {
   return new LanguageModelToolResult([new LanguageModelTextPart(lmToolJsonResult(payload))]);
 }
 
+function workspaceBarsRoots(): string[] {
+  return (workspace.workspaceFolders ?? [])
+    .map((folder) => folder.uri.fsPath)
+    .filter(Boolean);
+}
+
 function preparedFrom(name: LmToolName, input: unknown): PreparedToolInvocation {
   const decision = prepareLmTool(
     name,
     input && typeof input === 'object' ? (input as Record<string, unknown>) : {},
+    { barsRoots: workspaceBarsRoots() },
   );
   const out: PreparedToolInvocation = {
     invocationMessage: decision.invocationMessage,
@@ -126,42 +134,39 @@ async function applyPatches(patches: LmConfigPatch[]): Promise<void> {
   }
 }
 
-async function resolveChartPath(): Promise<
-  { ok: true; chartPath: string } | { ok: false; error: string }
+async function resolvePickChart(): Promise<
+  | { ok: true; chartPath?: string; chartDoc?: AxisChartDocV1 }
+  | { ok: false; error: string }
 > {
   const editor = window.activeTextEditor;
   const doc = editor?.document;
-  const fsPath = doc?.uri?.scheme === 'file' ? (doc.uri.fsPath ?? '') : '';
-  const langOk = doc?.languageId === PINE_LANGUAGE_ID;
-  const pineOk = Boolean(fsPath) && (langOk || isPineFilePath(fsPath));
-  const chartOk = Boolean(fsPath) && fsPath.toLowerCase().endsWith('.axis.json');
-  if (doc?.uri.scheme !== 'file' || (!pineOk && !chartOk)) {
-    return {
-      ok: false,
-      error: 'AXIS: Pick Data needs an active Pine Script™ or *.axis.json file.',
-    };
+  const classified = classifyPickDataEditor(
+    doc
+      ? { scheme: doc.uri.scheme, fsPath: doc.uri.fsPath ?? '', languageId: doc.languageId }
+      : null,
+  );
+  let chartPath: string | undefined;
+  if (classified.kind === 'chart') {
+    chartPath = classified.chartPath;
+  } else if (classified.kind === 'pine') {
+    let location: 'tmp' | 'file' = 'tmp';
+    try {
+      location = chartSaveLocationFromConfig(workspace.getConfiguration('axis.chart').get('location'));
+    } catch {
+      // configuration host missing — tmp is the product default
+      location = 'tmp';
+    }
+    const resolved = chartPathForPine(classified.pinePath, location);
+    if (!resolved) {
+      return { ok: false, error: 'AXIS: Open Chart / *.axis.json is required first.' };
+    }
+    // Ensure the chart exists via the same command path users use.
+    await commands.executeCommand(LM_COMMAND.openChart);
+    chartPath = resolved;
   }
-  if (chartOk) return { ok: true, chartPath: fsPath };
-  let location: 'tmp' | 'file' = 'tmp';
-  try {
-    location = chartSaveLocationFromConfig(workspace.getConfiguration('axis.chart').get('location'));
-  } catch {
-    location = 'tmp';
-  }
-  const chartPath = chartPathForPine(fsPath, location);
-  if (!chartPath) {
-    return { ok: false, error: 'AXIS: Open Chart / *.axis.json is required first.' };
-  }
-  // Ensure the chart exists via the same command path users use.
-  await commands.executeCommand(LM_COMMAND.openChart);
-  return { ok: true, chartPath };
-}
+  if (!chartPath) return { ok: true };
 
-async function applyStructuredPickData(input: Record<string, unknown>): Promise<unknown> {
-  const resolved = await resolveChartPath();
-  if (!resolved.ok) return { ok: false, error: resolved.error };
-
-  const chartUri = Uri.file(resolved.chartPath);
+  const chartUri = Uri.file(chartPath);
   let diskText: string | null = null;
   try {
     const bytes = await workspace.fs.readFile(chartUri);
@@ -171,67 +176,79 @@ async function applyStructuredPickData(input: Record<string, unknown>): Promise<
   }
   const picked = resolveChartDocForPick(chartUri, diskText);
   if (!picked.ok) return { ok: false, error: picked.error };
-  const chartDoc = picked.doc;
+  return { ok: true, chartPath, chartDoc: picked.doc };
+}
 
-  const symbol =
-    typeof input.symbol === 'string' && input.symbol.trim()
-      ? input.symbol.trim()
-      : chartDoc.symbol || 'BTC/USDT';
-  const intervalRaw = typeof input.interval === 'string' ? input.interval.trim() : chartDoc.interval;
+async function applyStructuredPickData(input: Record<string, unknown>): Promise<unknown> {
+  const resolved = await resolvePickChart();
+  if (!resolved.ok) return { ok: false, error: resolved.error };
+  const chartDoc = resolved.chartDoc;
+
+  const symbolInput = typeof input.symbol === 'string' ? input.symbol : chartDoc?.symbol;
+  const intervalInput = typeof input.interval === 'string' ? input.interval : chartDoc?.interval;
+  const intervalRaw = typeof intervalInput === 'string' ? intervalInput.trim() : '';
   if (intervalRaw && !isDataTimeframe(intervalRaw)) {
     return { ok: false, error: `invalid interval: ${intervalRaw}` };
   }
-  const interval = intervalRaw && isDataTimeframe(intervalRaw) ? intervalRaw : chartDoc.interval || '1m';
   const source = normalizePickDataSource(
     typeof input.source === 'string' ? input.source : undefined,
   );
   const exchange = normalizeVenueExchange(
-    typeof input.exchange === 'string' ? input.exchange : chartDoc.exchange,
+    typeof input.exchange === 'string' ? input.exchange : chartDoc?.exchange,
     DEFAULT_VENUE_EXCHANGE,
   );
   if (typeof input.exchange === 'string' && input.exchange.trim() && !isVenueExchangeId(exchange)) {
     return { ok: false, error: `invalid exchange: ${input.exchange}` };
   }
 
-  let barsPath = chartDoc.barsPath ?? '';
-  if (typeof input.barsPath === 'string') {
-    const raw = input.barsPath.trim();
-    if (!raw) {
-      barsPath = '';
-    } else {
-      const workspaceRoot = workspace.workspaceFolders?.[0]?.uri.fsPath;
-      const abs = raw.startsWith('/') || /^[A-Za-z]:[\\/]/.test(raw) ? raw : joinPath(workspaceRoot ?? '', raw);
-      if (!isCsvBarsPath(abs) && !isCsvBarsPath(raw)) {
-        return { ok: false, error: 'AXIS: barsPath must be a .csv path without "..".' };
-      }
-      barsPath = toStoredBarsPath(abs, workspaceRoot);
-    }
-  } else if (source === 'mock' || source === 'coinbase' || source === 'bybit') {
+  let barsPath: string | undefined;
+  if (source === 'mock' || source === 'coinbase' || source === 'bybit') {
     barsPath = '';
+  } else if (typeof input.barsPath === 'string') {
+    const classified = classifyLmCsvBarsPath(input.barsPath, workspaceBarsRoots());
+    if (!classified.ok) return { ok: false, error: classified.error };
+    barsPath = classified.stored;
+  } else if (source === 'csv') {
+    barsPath = chartDoc?.barsPath ?? '';
   }
 
-  const venuePick = source === 'coinbase' || source === 'bybit' ? source : undefined;
-  const nextDoc = applyDataPickToDoc(
-    chartDoc,
-    dataPickDocFields({
-      symbol,
-      interval,
-      barsPath,
-      venuePick,
-    }),
-  );
-  await workspace.fs.writeFile(
-    chartUri,
-    new TextEncoder().encode(serializeChartDocument(nextDoc)),
-  );
-  applyChartDocumentQuiet(chartUri, nextDoc);
+  const plan = planDataPickPersist({
+    chartPath: resolved.chartPath,
+    symbol: fallbackPickSymbol(symbolInput),
+    interval: intervalRaw ? intervalRaw : fallbackPickInterval(chartDoc?.interval),
+    source,
+    barsPath,
+  });
 
-  if (source) {
-    await applyPatches(planPickDataSettings(source));
+  let summarySymbol = fallbackPickSymbol(symbolInput);
+  let summaryInterval = intervalRaw || fallbackPickInterval(chartDoc?.interval);
+  let summaryBars = barsPath ?? chartDoc?.barsPath ?? '';
+  if (plan.chart && chartDoc && resolved.chartPath) {
+    const nextDoc = applyDataPickToDoc(chartDoc, plan.chart.fields);
+    const chartUri = Uri.file(resolved.chartPath);
+    await workspace.fs.writeFile(
+      chartUri,
+      new TextEncoder().encode(serializeChartDocument(nextDoc)),
+    );
+    applyChartDocumentQuiet(chartUri, nextDoc);
+    summarySymbol = nextDoc.symbol;
+    summaryInterval = nextDoc.interval;
+    summaryBars = nextDoc.barsPath;
   }
 
-  const sourceLabel = dataSourceLabel(source ?? (barsPath ? 'csv' : 'mock'), nextDoc.barsPath);
-  const summary = formatDataPickSummary(nextDoc.symbol, nextDoc.interval, sourceLabel);
+  if (plan.settings.length > 0) {
+    await applyPatches(
+      plan.settings.map((write) => ({
+        section: write.section,
+        key: write.key,
+        value: write.value,
+        target: 'workspace' as const,
+      })),
+    );
+  }
+
+  const sourceLabel = dataSourceLabel(source ?? (summaryBars ? 'csv' : 'mock'), summaryBars);
+  const summary = formatDataPickSummary(summarySymbol, summaryInterval, sourceLabel);
   return { ok: true, summary, scrubbed: scrubSecrets(summary) };
 }
 
@@ -546,13 +563,7 @@ export function registerAxisLanguageModelTools(
     }),
   });
 
-  // Guard: registration set must match the pure inventory.
-  const registered = new Set(tools.map((t) => t.name));
-  for (const name of LM_TOOL_NAMES) {
-    if (!registered.has(name)) {
-      throw new Error(`AXIS LM tool missing registration: ${name}`);
-    }
-  }
+  assertLmToolsRegistered(tools.map((t) => t.name));
 
   for (const { name, tool } of tools) {
     context.subscriptions.push(lm.registerTool(name, tool));

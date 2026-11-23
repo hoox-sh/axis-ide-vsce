@@ -153,6 +153,12 @@ export interface SiblingChartOptions {
   exchange?: string;
   /** Absolute Pine path for tmp-located charts so relative scripts still resolve. */
   sourceFile?: string;
+  /** `axis.chart.symbol`. Empty falls back to BTC/USDT on a named chart. */
+  symbol?: string;
+  /** `axis.chart.interval`. Empty falls back to 1m on a named chart. */
+  interval?: string;
+  /** `axis.chart.barsPath`. Copied onto a new chart; empty leaves the base path. */
+  barsPath?: string;
 }
 
 /**
@@ -251,6 +257,27 @@ export function resolveChartSourcePath(
   return siblingPineCandidates(chartPath)[0] ?? null;
 }
 
+function pickedSymbol(opts: SiblingChartOptions | undefined, fallback: string): string {
+  if (typeof opts?.symbol === 'string') {
+    const trimmed = opts.symbol.trim();
+    return trimmed || 'BTC/USDT';
+  }
+  return fallback;
+}
+
+function pickedInterval(opts: SiblingChartOptions | undefined, fallback: string): string {
+  if (typeof opts?.interval === 'string') {
+    const trimmed = opts.interval.trim();
+    return trimmed || '1m';
+  }
+  return fallback;
+}
+
+function pickedBarsPath(opts: SiblingChartOptions | undefined, fallback: string): string {
+  if (typeof opts?.barsPath === 'string') return opts.barsPath.trim();
+  return fallback;
+}
+
 /** Default chart doc for a new sibling, optionally linking the Pine basename. */
 export function defaultChartDocumentForPine(
   pineFileName: string,
@@ -269,7 +296,9 @@ export function defaultChartDocumentForPine(
   return {
     ...base,
     historyBars,
-    symbol: base.symbol || 'BTC/USDT',
+    symbol: pickedSymbol(opts, base.symbol || 'BTC/USDT'),
+    interval: pickedInterval(opts, base.interval || '1m'),
+    barsPath: pickedBarsPath(opts, base.barsPath),
     exchange: base.exchange || opts?.exchange || DEFAULT_VENUE_EXCHANGE,
     source: base.source || opts?.exchange || DEFAULT_VENUE_EXCHANGE,
     scripts: [{ id, uri: `./${name}`, inputs: {} }],
@@ -290,6 +319,24 @@ export function serializeSiblingChartDocument(
  * Pure plan for openChart create-or-open (unit-testable without VS Code fs).
  * Existing siblings are opened as-is (not rewritten).
  */
+function siblingCreateOpts(input: {
+  historyBarsSetting?: number;
+  exchange?: string;
+  symbol?: string;
+  interval?: string;
+  barsPath?: string;
+  sourceFile?: string;
+}): SiblingChartOptions {
+  const opts: SiblingChartOptions = {};
+  if (typeof input.historyBarsSetting === 'number') opts.historyBars = input.historyBarsSetting;
+  if (input.exchange) opts.exchange = input.exchange;
+  if (typeof input.symbol === 'string') opts.symbol = input.symbol;
+  if (typeof input.interval === 'string') opts.interval = input.interval;
+  if (typeof input.barsPath === 'string') opts.barsPath = input.barsPath;
+  if (input.sourceFile) opts.sourceFile = input.sourceFile;
+  return opts;
+}
+
 export function planSiblingChartOpen(input: {
   pinePath: string;
   pineFileName: string;
@@ -297,6 +344,12 @@ export function planSiblingChartOpen(input: {
   historyBarsSetting?: number;
   /** `axis.datafeed.exchange` for new siblings (bybit when unset). */
   exchange?: string;
+  /** `axis.chart.symbol` for a new sibling. Empty falls back to BTC/USDT. */
+  symbol?: string;
+  /** `axis.chart.interval` for a new sibling. Empty falls back to 1m. */
+  interval?: string;
+  /** `axis.chart.barsPath` copied onto a new sibling. */
+  barsPath?: string;
 }):
   | { ok: true; siblingPath: string; writeBytes: Uint8Array | null }
   | { ok: false; error: string } {
@@ -311,10 +364,7 @@ export function planSiblingChartOpen(input: {
     if (input.siblingExists) {
       return { ok: true, siblingPath, writeBytes: null };
     }
-    const writeBytes = serializeSiblingChartDocument(input.pineFileName, {
-      historyBars: input.historyBarsSetting,
-      ...(input.exchange ? { exchange: input.exchange } : {}),
-    });
+    const writeBytes = serializeSiblingChartDocument(input.pineFileName, siblingCreateOpts(input));
     return { ok: true, siblingPath, writeBytes };
   } catch (e) {
     const message = errorMessage(e);
@@ -333,6 +383,12 @@ export function planChartOpen(input: {
   historyBarsSetting?: number;
   /** `axis.datafeed.exchange` for new charts (bybit when unset). */
   exchange?: string;
+  /** `axis.chart.symbol` for a new chart. Empty falls back to BTC/USDT. */
+  symbol?: string;
+  /** `axis.chart.interval` for a new chart. Empty falls back to 1m. */
+  interval?: string;
+  /** `axis.chart.barsPath` copied onto a new chart. */
+  barsPath?: string;
   /** Default `tmp`. */
   location?: ChartSaveLocation;
   /** Override for tests; defaults to os.tmpdir(). */
@@ -349,11 +405,13 @@ export function planChartOpen(input: {
     if (input.chartExists) {
       return { ok: true, chartPath, writeBytes: null };
     }
-    const writeBytes = serializeSiblingChartDocument(input.pineFileName, {
-      historyBars: input.historyBarsSetting,
-      ...(input.exchange ? { exchange: input.exchange } : {}),
-      ...(location === 'tmp' ? { sourceFile: input.pinePath } : {}),
-    });
+    const writeBytes = serializeSiblingChartDocument(
+      input.pineFileName,
+      siblingCreateOpts({
+        ...input,
+        ...(location === 'tmp' ? { sourceFile: input.pinePath } : {}),
+      }),
+    );
     return { ok: true, chartPath, writeBytes };
   } catch (e) {
     const message = errorMessage(e);

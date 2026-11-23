@@ -23,8 +23,11 @@
  */
 
 import { buildConfirmGatePlan } from '../run/confirm-gate';
+import { LOCAL_ENGINE_DEFAULT_COMMAND } from '../run/local-engine';
 import { declarePineInputs } from '../run/pine-inputs';
+import { LOCAL_ENGINE_PACKAGE } from '../run/provision';
 import { scrubSecrets } from '../run/scrub';
+import { classifyLmCsvBarsPath } from './csv-bars';
 import {
   DEFAULT_VENUE_EXCHANGE,
   isVenueExchangeId,
@@ -138,6 +141,64 @@ export type LmConfirmSpec = {
 export type LmPrepareDecision = {
   invocationMessage: string;
   confirmation?: LmConfirmSpec;
+  /** Set when invoke will refuse (no confirm-and-patch). */
+  error?: string;
+};
+
+/** package.json `axis.engine.local.command` default. Copilot may only restore this. */
+export const LM_LOCAL_COMMAND_DEFAULT = LOCAL_ENGINE_DEFAULT_COMMAND;
+
+/** package.json `axis.engine.local.python` default. Copilot may only restore this. */
+export const LM_LOCAL_PYTHON_DEFAULT = 'python3';
+
+/** package.json `axis.engine.local.package` default. Copilot may only restore this. */
+export const LM_LOCAL_PACKAGE_DEFAULT = LOCAL_ENGINE_PACKAGE;
+
+/**
+ * Copilot may restore the pathless package.json default only (trimmed exact match).
+ * Absolute/relative paths, extra args, empty-after-trim, and other binaries are
+ * refused so auto-approve cannot spawn them (LLM06). Settings / axis.engine.setup stay open.
+ */
+export function isLmAllowedLocalSpawnValue(raw: unknown, defaultValue: string): boolean {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (/\s/.test(trimmed)) return false;
+  const posix = trimmed.replace(/\\/g, '/');
+  if (posix.startsWith('/') || posix.startsWith('~') || /^[A-Za-z]:\//.test(posix)) {
+    return false;
+  }
+  if (posix.includes('/')) return false;
+  return posix === defaultValue;
+}
+
+function lmLocalSpawnRefusal(
+  field: 'localCommand' | 'localPython' | 'localPackage',
+  setting: string,
+  defaultValue: string,
+): { ok: false; error: string } {
+  return {
+    ok: false,
+    error: `${field} must be the package default (${defaultValue}). Change ${setting} in Settings.`,
+  };
+}
+
+/** Guard used by `registerAxisLanguageModelTools`. Missing inventory names throw. */
+export function assertLmToolsRegistered(
+  registered: Iterable<string>,
+  required: readonly string[] = LM_TOOL_NAMES,
+): void {
+  const have = new Set(registered);
+  for (const name of required) {
+    if (!have.has(name)) {
+      throw new Error(`AXIS LM tool missing registration: ${name}`);
+    }
+  }
+}
+
+export type LmPrepareOpts = {
+  /** Workspace / chart dirs used to classify Copilot CSV `barsPath`. */
+  barsRoots?: readonly string[];
 };
 
 const EMPTY_SCHEMA: Record<string, unknown> = {
@@ -228,7 +289,8 @@ export const LM_TOOL_CONTRIBUTES: readonly LmToolContribute[] = [
         exchange: { type: 'string', enum: ['coinbase', 'bybit'] },
         barsPath: {
           type: 'string',
-          description: 'CSV path relative to workspace (source=csv). Empty clears.',
+          description:
+            'CSV path relative to the workspace (source=csv). Empty clears. Absolute or out-of-workspace paths require confirmation.',
         },
         interactive: {
           type: 'boolean',
@@ -242,7 +304,7 @@ export const LM_TOOL_CONTRIBUTES: readonly LmToolContribute[] = [
     name: 'axis_set_config',
     displayName: 'AXIS Set Config',
     modelDescription:
-      'Update AXIS settings the product already exposes (engine mode/endpoint, mock bars, Coinbase or Bybit, statusbar, profiler). Never accepts API keys — use axis_secrets_prompt. Returns the applied patch.',
+      'Update AXIS settings the product already exposes (engine mode/endpoint, mock bars, Coinbase or Bybit, statusbar, profiler). localCommand, localPython, and localPackage may only restore package.json defaults (pyne-backend, python3, hoox-pyne-backend); custom spawn values belong in Settings. Never accepts API keys — use axis_secrets_prompt. Returns the applied patch.',
     toolReferenceName: 'axis_set_config',
     canBeReferencedInPrompt: true,
     tags: ['axis', 'settings'],
@@ -253,9 +315,21 @@ export const LM_TOOL_CONTRIBUTES: readonly LmToolContribute[] = [
         engineEndpoint: { type: 'string' },
         allowRemoteEndpoint: { type: 'boolean' },
         allowPyodide: { type: 'boolean' },
-        localCommand: { type: 'string' },
-        localPython: { type: 'string' },
-        localPackage: { type: 'string' },
+        localCommand: {
+          type: 'string',
+          description:
+            'Must be the package default pyne-backend. Custom commands belong in Settings.',
+        },
+        localPython: {
+          type: 'string',
+          description:
+            'Must be the package default python3. Custom interpreters belong in Settings.',
+        },
+        localPackage: {
+          type: 'string',
+          description:
+            'Must be the package default hoox-pyne-backend. Custom specs belong in Settings.',
+        },
         localAllowDownload: { type: 'boolean' },
         useMockBars: { type: 'boolean' },
         historyBars: { type: 'number' },
@@ -585,12 +659,33 @@ export function planConfigUpdates(
     pushPatch(patches, 'axis.engine', 'allowPyodide', input.allowPyodide);
   }
   if (input.localCommand !== undefined) {
+    if (!isLmAllowedLocalSpawnValue(input.localCommand, LM_LOCAL_COMMAND_DEFAULT)) {
+      return lmLocalSpawnRefusal(
+        'localCommand',
+        'axis.engine.local.command',
+        LM_LOCAL_COMMAND_DEFAULT,
+      );
+    }
     pushPatch(patches, 'axis.engine', 'local.command', String(input.localCommand).trim());
   }
   if (input.localPython !== undefined) {
+    if (!isLmAllowedLocalSpawnValue(input.localPython, LM_LOCAL_PYTHON_DEFAULT)) {
+      return lmLocalSpawnRefusal(
+        'localPython',
+        'axis.engine.local.python',
+        LM_LOCAL_PYTHON_DEFAULT,
+      );
+    }
     pushPatch(patches, 'axis.engine', 'local.python', String(input.localPython).trim());
   }
   if (input.localPackage !== undefined) {
+    if (!isLmAllowedLocalSpawnValue(input.localPackage, LM_LOCAL_PACKAGE_DEFAULT)) {
+      return lmLocalSpawnRefusal(
+        'localPackage',
+        'axis.engine.local.package',
+        LM_LOCAL_PACKAGE_DEFAULT,
+      );
+    }
     pushPatch(patches, 'axis.engine', 'local.package', String(input.localPackage).trim());
   }
   if (input.localAllowDownload !== undefined) {
@@ -668,7 +763,7 @@ export function normalizePickDataSource(
   return undefined;
 }
 
-/** Map structured pick → settings patches. CSV only touches the doc. */
+/** Sample and venue flags only. Symbol, interval, and bars path go through planDataPickPersist. */
 export function planPickDataSettings(source: DataSourceId): LmConfigPatch[] {
   const patches: LmConfigPatch[] = [];
   if (source === 'mock') {
@@ -689,6 +784,7 @@ export function planPickDataSettings(source: DataSourceId): LmConfigPatch[] {
 export function prepareLmTool(
   name: LmToolName,
   input: Record<string, unknown> | null | undefined,
+  opts?: LmPrepareOpts,
 ): LmPrepareDecision {
   const body = input && typeof input === 'object' ? input : {};
   switch (name) {
@@ -721,6 +817,18 @@ export function prepareLmTool(
         typeof body.source === 'string' ? body.source : undefined,
       );
       const interactive = pickDataIsInteractive(body as PickDataToolInput);
+      if (typeof body.barsPath === 'string' && body.barsPath.trim()) {
+        const classified = classifyLmCsvBarsPath(body.barsPath, opts?.barsRoots ?? []);
+        if (classified.ok && classified.needsConfirm) {
+          return {
+            invocationMessage: 'AXIS set CSV barsPath (outside workspace)',
+            confirmation: {
+              title: 'AXIS: CSV bars path',
+              message: `Load OHLCV from \`${classified.stored}\`, which is outside the workspace. AXIS will read that file on the next chart/run.`,
+            },
+          };
+        }
+      }
       if (interactive) {
         return {
           invocationMessage: 'AXIS Pick Data (interactive)',
@@ -731,12 +839,12 @@ export function prepareLmTool(
         };
       }
       if (src === 'coinbase' || src === 'bybit') {
-        const name = src === 'coinbase' ? 'Coinbase' : 'Bybit';
+        const venueName = src === 'coinbase' ? 'Coinbase' : 'Bybit';
         return {
           invocationMessage: `AXIS set data source=${src}`,
           confirmation: {
             title: 'AXIS: Set chart data',
-            message: `Load public ${name} candles for this chart. No orders and no API key. Continues only if you confirm.`,
+            message: `Load public ${venueName} candles for this chart. No orders and no API key. Continues only if you confirm.`,
           },
         };
       }
@@ -744,37 +852,32 @@ export function prepareLmTool(
     }
     case 'axis_set_config': {
       const planned = planConfigUpdates(body as SetConfigInput);
+      if (!planned.ok) {
+        return {
+          invocationMessage: planned.error,
+          error: planned.error,
+        };
+      }
       const risky: string[] = [];
-      if (planned.ok) {
-        for (const p of planned.patches) {
-          if (p.section === 'axis.engine' && p.key === 'allowRemoteEndpoint' && p.value === true) {
-            risky.push('enable allowRemoteEndpoint (application scope)');
-          }
-          if (p.section === 'axis.engine' && p.key === 'endpoint' && typeof p.value === 'string') {
-            if (isRemoteHttpUrl(p.value)) risky.push(`engine endpoint ${p.value}`);
-          }
-          if (p.section === 'axis.datafeed' && p.key === 'exchange') {
-            risky.push(`public candles from ${String(p.value)}`);
-          }
-          if (p.section === 'axis.chart' && p.key === 'useMockBars' && p.value === false) {
-            risky.push('turn off Sample candles (public market data)');
-          }
-          if (
-            p.section === 'axis.engine' &&
-            p.key === 'local.allowDownload' &&
-            p.value === true
-          ) {
-            risky.push('allow local engine download');
-          }
-          if (p.section === 'axis.engine' && p.key === 'local.command') {
-            risky.push('change the local engine command');
-          }
-          if (p.section === 'axis.engine' && p.key === 'local.python') {
-            risky.push('change the local engine python');
-          }
-          if (p.section === 'axis.engine' && p.key === 'local.package') {
-            risky.push('change the local engine package');
-          }
+      for (const p of planned.patches) {
+        if (p.section === 'axis.engine' && p.key === 'allowRemoteEndpoint' && p.value === true) {
+          risky.push('enable allowRemoteEndpoint (application scope)');
+        }
+        if (p.section === 'axis.engine' && p.key === 'endpoint' && typeof p.value === 'string') {
+          if (isRemoteHttpUrl(p.value)) risky.push(`engine endpoint ${p.value}`);
+        }
+        if (p.section === 'axis.datafeed' && p.key === 'exchange') {
+          risky.push(`public candles from ${String(p.value)}`);
+        }
+        if (p.section === 'axis.chart' && p.key === 'useMockBars' && p.value === false) {
+          risky.push('turn off Sample candles (public market data)');
+        }
+        if (
+          p.section === 'axis.engine' &&
+          p.key === 'local.allowDownload' &&
+          p.value === true
+        ) {
+          risky.push('allow local engine download');
         }
       }
       if (risky.length > 0) {

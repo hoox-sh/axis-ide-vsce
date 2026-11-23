@@ -121,11 +121,6 @@
           "id": "axis",
           "title": "AXIS",
           "icon": "media/axis-activity.svg"
-        },
-        {
-          "id": "axisPanes",
-          "title": "AXIS Panes",
-          "icon": "media/axis-panes.svg"
         }
       ],
       "panel": [
@@ -146,7 +141,19 @@
           "visibility": "visible"
         }
       ],
-      "axisPanes": [
+      "axisPanel": [
+        {
+          "type": "webview",
+          "id": "axis.strategy",
+          "name": "Strategy Report",
+          "contextualTitle": "AXIS Strategy"
+        },
+        {
+          "type": "webview",
+          "id": "axis.logs",
+          "name": "Logs",
+          "contextualTitle": "AXIS Logs"
+        },
         {
           "type": "webview",
           "id": "axis.glyphs",
@@ -158,20 +165,6 @@
           "id": "axis.colors",
           "name": "Colors",
           "contextualTitle": "AXIS Colors"
-        },
-        {
-          "type": "webview",
-          "id": "axis.logs",
-          "name": "Logs",
-          "contextualTitle": "AXIS Logs"
-        }
-      ],
-      "axisPanel": [
-        {
-          "type": "webview",
-          "id": "axis.strategy",
-          "name": "Strategy Report",
-          "contextualTitle": "AXIS Strategy"
         }
       ]
     },
@@ -687,7 +680,7 @@
       {
         "name": "axis_open_chart",
         "displayName": "AXIS Open Chart",
-        "modelDescription": "Open or focus the sibling *.axis.json chart for the active Pine buffer (reuse-one-tab; never default Beside).",
+        "modelDescription": "Open or focus the *.axis.json chart for the active Pine buffer (reuse-one-tab; never default Beside; location follows the axis.chart.location setting).",
         "toolReferenceName": "axis_open_chart",
         "canBeReferencedInPrompt": true,
         "tags": [
@@ -746,7 +739,7 @@
             },
             "barsPath": {
               "type": "string",
-              "description": "CSV path relative to workspace (source=csv). Empty clears."
+              "description": "CSV path relative to the workspace (source=csv). Empty clears. Absolute or out-of-workspace paths require confirmation."
             },
             "interactive": {
               "type": "boolean",
@@ -759,7 +752,7 @@
       {
         "name": "axis_set_config",
         "displayName": "AXIS Set Config",
-        "modelDescription": "Update AXIS settings the product already exposes (engine mode/endpoint, mock bars, Coinbase or Bybit, statusbar, profiler). Never accepts API keys — use axis_secrets_prompt. Returns the applied patch.",
+        "modelDescription": "Update AXIS settings the product already exposes (engine mode/endpoint, mock bars, Coinbase or Bybit, statusbar, profiler). localCommand, localPython, and localPackage may only restore package.json defaults (pyne-backend, python3, hoox-pyne-backend); custom spawn values belong in Settings. Never accepts API keys — use axis_secrets_prompt. Returns the applied patch.",
         "toolReferenceName": "axis_set_config",
         "canBeReferencedInPrompt": true,
         "tags": [
@@ -788,13 +781,16 @@
               "type": "boolean"
             },
             "localCommand": {
-              "type": "string"
+              "type": "string",
+              "description": "Must be the package default pyne-backend. Custom commands belong in Settings."
             },
             "localPython": {
-              "type": "string"
+              "type": "string",
+              "description": "Must be the package default python3. Custom interpreters belong in Settings."
             },
             "localPackage": {
-              "type": "string"
+              "type": "string",
+              "description": "Must be the package default hoox-pyne-backend. Custom specs belong in Settings."
             },
             "localAllowDownload": {
               "type": "boolean"
@@ -1080,6 +1076,21 @@
             "type": "boolean",
             "default": true,
             "markdownDescription": "Default `true`: chart and run use built-in Sample candles (no network). Set `false` to load bars from the CSV at `barsPath` when the chart file sets one, otherwise live public candles from Coinbase or Bybit. A Coinbase or Bybit failure errors the chart/run; it never silently falls back to Sample. Toggle via the sidebar flowchart or Pick Data."
+          },
+          "axis.chart.symbol": {
+            "type": "string",
+            "default": "",
+            "markdownDescription": "Default symbol for a new chart, and the symbol Pick Data starts from when no Pine script or chart is open. Empty falls back to `BTC/USDT`. Pair form, such as `BTC/USDT`. Pick Data sets this. An existing chart file is not rewritten."
+          },
+          "axis.chart.interval": {
+            "type": "string",
+            "default": "",
+            "markdownDescription": "Default timeframe for a new chart, and the timeframe Pick Data starts from when no Pine script or chart is open. Empty falls back to `1m`. Pick Data sets this. An existing chart file is not rewritten."
+          },
+          "axis.chart.barsPath": {
+            "type": "string",
+            "default": "",
+            "markdownDescription": "Default CSV path copied onto a new chart. Workspace-relative when a folder is open. Empty means no file. A chart `barsPath` wins over Sample. Pick Data stores a path for CSV and clears this for Sample, Coinbase, and Bybit."
           },
           "axis.chart.location": {
             "type": "string",

@@ -85,6 +85,15 @@ export async function loadDeskChartState<T>(opts: {
   datafeedSource?: string;
   datafeedExchange?: string;
   engineFacts?: Partial<DeskEngineFacts>;
+  /**
+   * Saved Pick Data defaults used only when no chart tab is open.
+   * An open chart keeps its own symbol, interval, and bars path.
+   */
+  closedDefaults?: {
+    symbol?: string;
+    interval?: string;
+    barsPath?: string;
+  };
   uri: T | undefined;
   readText: (uri: T) => Promise<string | undefined>;
   parse: (text: string) => ParsedDeskChart;
@@ -94,8 +103,13 @@ export async function loadDeskChartState<T>(opts: {
   const datafeedExchange = typeof opts.datafeedExchange === 'string' ? opts.datafeedExchange : '';
   const engineFacts = normalizeDeskEngineFacts(opts.engineFacts);
   if (opts.uri === undefined) {
+    const closed = opts.closedDefaults;
+    const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
     return {
       ...emptyDeskChart(),
+      symbol: text(closed?.symbol),
+      interval: text(closed?.interval),
+      barsPath: text(closed?.barsPath),
       scriptName,
       engineLabel,
       useMockBars,

@@ -377,40 +377,93 @@ function paintEngineDrawing(
     text.setAttribute('fill', labelInk(d.textcolor, d.bgcolor));
     text.textContent = textValue;
     svg.appendChild(text);
-    return;
   }
+}
+
+type LinefillQuad = {
+  points: Array<{ x: number; y: number }>;
+  fill: string;
+  stroke?: string;
+};
+
+/** One SVG subpath per quad. Joined into a single `d` by the overlay. */
+export function linefillPathD(quads: ReadonlyArray<ReadonlyArray<{ x: number; y: number }>>): string {
+  const parts: string[] = [];
+  for (const quad of quads) {
+    if (quad.length < 3) continue;
+    const head = quad[0];
+    if (!head) continue;
+    let d = `M ${head.x} ${head.y}`;
+    for (let i = 1; i < quad.length; i++) {
+      const point = quad[i];
+      if (!point) continue;
+      d += ` L ${point.x} ${point.y}`;
+    }
+    parts.push(`${d} Z`);
+  }
+  return parts.join(' ');
+}
+
+/**
+ * Pixel quad for one `linefill`. Point order matches the old polygon
+ * (line1 start, line1 end, line2 end, line2 start). Null when a corner is off-scale.
+ */
+function linefillQuad(d: EngineDrawing, coords: CoordAdapter): LinefillQuad | null {
   if (
-    type === 'linefill' &&
-    d.t1 !== undefined &&
-    d.p1 !== undefined &&
-    d.t2 !== undefined &&
-    d.p2 !== undefined &&
-    d.t3 !== undefined &&
-    d.p3 !== undefined &&
-    d.t4 !== undefined &&
-    d.p4 !== undefined
+    d.t1 === undefined ||
+    d.p1 === undefined ||
+    d.t2 === undefined ||
+    d.p2 === undefined ||
+    d.t3 === undefined ||
+    d.p3 === undefined ||
+    d.t4 === undefined ||
+    d.p4 === undefined
   ) {
-    const pts = [
-      coords.toPixel({ time: chartTime(d.t1) ?? d.t1, price: d.p1 }),
-      coords.toPixel({ time: chartTime(d.t2) ?? d.t2, price: d.p2 }),
-      coords.toPixel({ time: chartTime(d.t4) ?? d.t4, price: d.p4 }),
-      coords.toPixel({ time: chartTime(d.t3) ?? d.t3, price: d.p3 }),
-    ];
-    if (pts.some((p) => !p)) return;
-    const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
-    poly.setAttribute(
-      'points',
-      pts
-        .filter((p): p is { x: number; y: number } => !!p)
-        .map((p) => `${p.x},${p.y}`)
-        .join(' '),
+    return null;
+  }
+  const pts = [
+    coords.toPixel({ time: chartTime(d.t1) ?? d.t1, price: d.p1 }),
+    coords.toPixel({ time: chartTime(d.t2) ?? d.t2, price: d.p2 }),
+    coords.toPixel({ time: chartTime(d.t4) ?? d.t4, price: d.p4 }),
+    coords.toPixel({ time: chartTime(d.t3) ?? d.t3, price: d.p3 }),
+  ];
+  if (pts.some((p) => !p)) return null;
+  const points = pts.filter((p): p is { x: number; y: number } => !!p);
+  if (points.length < 4) return null;
+  return {
+    points,
+    fill: translucent(d.bgcolor || d.color, 0.2) ?? 'rgba(110,231,245,0.18)',
+    stroke: readableStroke(d.color || d.bgcolor, '#39bae6'),
+  };
+}
+
+/**
+ * All linefills in this redraw become path nodes (one `d`, one subpath per quad).
+ * Quads are resolved first, then appended, so coordinate reads are not mixed with DOM writes.
+ * A different fill or stroke is its own path — one element cannot carry two paints.
+ */
+function appendLinefillPaths(svg: SVGSVGElement, quads: readonly LinefillQuad[]): void {
+  const groups = new Map<string, LinefillQuad[]>();
+  for (const quad of quads) {
+    const key = `${quad.fill}\0${quad.stroke ?? ''}`;
+    const list = groups.get(key);
+    if (list) list.push(quad);
+    else groups.set(key, [quad]);
+  }
+  for (const list of groups.values()) {
+    const first = list[0];
+    if (!first) continue;
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute(
+      'd',
+      linefillPathD(list.map((quad) => quad.points)),
     );
-    poly.setAttribute('class', 'drawing-overlay__fill');
-    poly.setAttribute('fill', translucent(d.bgcolor || d.color, 0.2) ?? 'rgba(110,231,245,0.18)');
-    const stroke = readableStroke(d.color || d.bgcolor, '#39bae6');
-    if (stroke) poly.setAttribute('stroke', stroke);
-    poly.setAttribute('stroke-width', '1');
-    svg.appendChild(poly);
+    path.setAttribute('class', 'drawing-overlay__fill');
+    path.setAttribute('fill', first.fill);
+    if (first.stroke) path.setAttribute('stroke', first.stroke);
+    path.setAttribute('stroke-width', '1');
+    path.setAttribute('aria-hidden', 'true');
+    svg.appendChild(path);
   }
 }
 
@@ -561,7 +614,26 @@ export function createDrawingOverlay(
       if (disposed) return;
       clearSvg(svg);
       const coords = getCoords();
-      for (const ed of engine ?? []) {
+      const engineList = engine ?? [];
+      const linefillQuads: LinefillQuad[] = [];
+      for (const ed of engineList) {
+        if (ed.type !== 'linefill') continue;
+        try {
+          const quad = linefillQuad(ed, coords);
+          if (quad) linefillQuads.push(quad);
+        } catch {
+          // skip hostile
+        }
+      }
+      let linefillPainted = false;
+      for (const ed of engineList) {
+        if (ed.type === 'linefill') {
+          if (!linefillPainted && linefillQuads.length > 0) {
+            appendLinefillPaths(svg, linefillQuads);
+            linefillPainted = true;
+          }
+          continue;
+        }
         try {
           paintEngineDrawing(svg, ed, coords);
         } catch {

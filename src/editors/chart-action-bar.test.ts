@@ -112,6 +112,7 @@ const ACTION_BAR_VIEW_TO_HOST_TYPES = [
   VIEW_TO_HOST.ChartViewport,
   VIEW_TO_HOST.ChartBarBreakpoint,
   VIEW_TO_HOST.ChartSelectTrade,
+  VIEW_TO_HOST.ChartFullscreen,
 ] as const;
 
 /** Extract all attribute values for a given attribute name from HTML (regex, no DOMParser). */
@@ -251,6 +252,7 @@ describe('chart action bar — view→host plumbing', () => {
     [VIEW_TO_HOST.ChartViewport]: { from: 0, to: 100 },
     [VIEW_TO_HOST.ChartBarBreakpoint]: { barIndex: 3 },
     [VIEW_TO_HOST.ChartSelectTrade]: { barIndex: 3 },
+    [VIEW_TO_HOST.ChartFullscreen]: {},
   };
 
   const expectedKinds: Record<string, string> = {
@@ -261,6 +263,7 @@ describe('chart action bar — view→host plumbing', () => {
     [VIEW_TO_HOST.ChartViewport]: 'viewport',
     [VIEW_TO_HOST.ChartBarBreakpoint]: 'barBreakpoint',
     [VIEW_TO_HOST.ChartSelectTrade]: 'selectTrade',
+    [VIEW_TO_HOST.ChartFullscreen]: 'fullscreen',
   };
 
   test('every action-bar view→host envelope type maps to a handled ChartMessageHandle kind', () => {
@@ -330,6 +333,27 @@ describe('chart action bar — view→host plumbing', () => {
     const result = handleChartWebviewMessage(env, session);
     expect(result.kind).toBe('selectTrade');
     if (result.kind === 'selectTrade') expect(result.barIndex).toBe(3);
+  });
+
+  test('fullscreen stays a labeled toggle and posts chart.fullscreen, not DOM fullscreen', () => {
+    const html = buildHtml();
+    expect(html).toContain('id="tool-fullscreen"');
+    expect(html).toContain('data-chrome="fullscreen"');
+    expect(html).toContain('title="Fullscreen"');
+    expect(html).toContain('aria-label="Fullscreen"');
+    expect(html).toContain('aria-pressed="false"');
+    expect(html).toContain('>Full</span>');
+    const match = CHART_MAIN_TS.match(/function toggleFullscreen\([\s\S]*?\n}\n/);
+    const body = match?.[0] ?? '';
+    expect(body, 'toggleFullscreen not found in main.ts').not.toBe('');
+    expect(body).toContain("type: 'chart.fullscreen'");
+    expect(body).toContain("setAttribute('aria-pressed'");
+    expect(body).toContain("classList.toggle('is-active'");
+    expect(body).not.toContain('requestFullscreen');
+    expect(body).not.toContain('fullscreenchange');
+    expect(CHART_MAIN_TS).not.toContain('requestFullscreen');
+    expect(CHART_MAIN_TS).not.toContain('fullscreenchange');
+    expect(CHART_STYLE_CSS).toContain(".chart-toolbar__btn[aria-pressed='true']");
   });
 
   test('host→view types are rejected when sent from the webview (wrong direction)', () => {

@@ -187,6 +187,21 @@ function isUnderRoot(abs: string, root: string): boolean {
   return a === r || a.startsWith(`${r}/`);
 }
 
+function isAbsoluteFsPath(posix: string): boolean {
+  return posix.startsWith('/') || /^[a-zA-Z]:\//.test(posix);
+}
+
+function cleanPathRoots(roots: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const raw of roots) {
+    const t = String(raw ?? '').trim().replace(/\\/g, '/');
+    if (!t) continue;
+    const stripped = t.replace(/\/+$/, '');
+    out.push(stripped || '/');
+  }
+  return out;
+}
+
 /**
  * Resolve a stored `barsPath` against workspace / chart directory.
  * Relative paths must stay under a supplied root. Absolute paths are allowed
@@ -201,21 +216,63 @@ export function resolveBarsFilePath(
     return { ok: false, error: 'AXIS CSV: barsPath must be a .csv file without .. segments' };
   }
   const posix = t.replace(/\\/g, '/');
-  const absolute = posix.startsWith('/') || /^[a-zA-Z]:\//.test(posix);
-  if (absolute) {
+  if (isAbsoluteFsPath(posix)) {
     return { ok: true, fsPath: posix };
   }
-  const cleanRoots = roots.map((r) => String(r ?? '').trim()).filter(Boolean);
+  const cleanRoots = cleanPathRoots(roots);
   if (cleanRoots.length === 0) {
     return { ok: false, error: 'AXIS CSV: relative barsPath needs a workspace or chart folder' };
   }
   for (const root of cleanRoots) {
     const joined = joinRoot(root, posix);
-    if (isUnderRoot(joined, root.replace(/\\/g, '/'))) {
+    if (isUnderRoot(joined, root)) {
       return { ok: true, fsPath: joined };
     }
   }
   return { ok: false, error: 'AXIS CSV: barsPath escaped the workspace' };
+}
+
+export type LmCsvBarsPathOk = {
+  ok: true;
+  stored: string;
+  needsConfirm: boolean;
+  kind: 'workspace' | 'external';
+};
+export type LmCsvBarsPathErr = { ok: false; error: string };
+export type LmCsvBarsPathDecision = LmCsvBarsPathOk | LmCsvBarsPathErr;
+
+/**
+ * Copilot `axis_pick_data` barsPath policy: workspace-relative applies silently;
+ * absolute / out-of-workspace CSV requires prepareInvocation confirmation.
+ */
+export function classifyLmCsvBarsPath(
+  raw: string,
+  roots: readonly string[],
+): LmCsvBarsPathDecision {
+  const t = String(raw ?? '').trim();
+  if (!t) {
+    return { ok: true, stored: '', needsConfirm: false, kind: 'workspace' };
+  }
+  if (!isCsvBarsPath(t)) {
+    return { ok: false, error: 'AXIS: barsPath must be a .csv path without "..".' };
+  }
+  const posix = t.replace(/\\/g, '/');
+  const cleanRoots = cleanPathRoots(roots);
+  if (!isAbsoluteFsPath(posix)) {
+    const resolved = resolveBarsFilePath(posix, cleanRoots);
+    if (!resolved.ok) return { ok: false, error: resolved.error };
+    return { ok: true, stored: posix, needsConfirm: false, kind: 'workspace' };
+  }
+  const under = cleanRoots.find((root) => isUnderRoot(posix, root));
+  if (under) {
+    return {
+      ok: true,
+      stored: toStoredBarsPath(posix, under),
+      needsConfirm: false,
+      kind: 'workspace',
+    };
+  }
+  return { ok: true, stored: posix, needsConfirm: true, kind: 'external' };
 }
 
 /** Prefer a workspace-relative path for persistence. */

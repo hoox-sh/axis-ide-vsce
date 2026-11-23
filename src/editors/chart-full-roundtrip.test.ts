@@ -929,9 +929,9 @@ describe('chart.delta merge + seq gap → requestReload', () => {
       [...band, ...ohlcPlots, hl],
     );
 
-    const types = added.map((a) => a.type);
-    expect(types).toContain(added.find((a) => a.opts.title === 'cloud')?.type);
-    expect(added.some((a) => a.opts.title === 'cloud')).toBe(true);
+    expect(added.some((a) => a.opts.title === 'cloud' || a.opts.title === 'cloud:band' || a.opts.title === 'cloud:low')).toBe(
+      false,
+    );
     expect(added.some((a) => a.opts.title === 'px')).toBe(true);
     expect(added.some((a) => a.opts.title === 'brs')).toBe(true);
     expect(added.some((a) => a.opts.title === 'sma')).toBe(true);
@@ -956,23 +956,14 @@ describe('chart.delta merge + seq gap → requestReload', () => {
     expect(fill).toBeDefined();
     if (!fill) return;
     const fillPts = toFillBandPoints(bars, fill);
-    expect(fillPts[0]).toEqual({
-      time: 1,
-      open: 2,
-      high: 2,
-      low: 0,
-      close: 0,
-      color: '#22d3ee',
-    });
-    const cloud = added.find((a) => a.opts.title === 'cloud');
-    expect(cloud?.data[0]).toEqual({ time: 1, value: 2, color: '#22d3ee' });
-    const cloudBand = added.find((a) => a.opts.title === 'cloud:band');
-    expect(cloudBand?.data[0]).toMatchObject({ time: 1, open: 2, high: 2, low: 0, close: 0 });
-    const bandColor = (cloudBand?.data[0] as { color?: string } | undefined)?.color ?? '';
-    expect(bandColor.startsWith('rgba(')).toBe(true);
-    const order = added.map((a) => String(a.opts.title));
-    expect(order.indexOf('cloud')).toBeLessThan(order.indexOf('sma'));
-    expect(order.indexOf('cloud')).toBeLessThan(order.indexOf('px'));
+    expect(fillPts).toHaveLength(1);
+    expect(fillPts[0]?.color).toBe('#22d3ee');
+    expect(fillPts[0]?.cross).toBeUndefined();
+    const ring = fillPts[0]?.rings[0] ?? [];
+    expect(ring[0]).toEqual({ time: 1, price: 2 });
+    expect(ring[ring.length - 1]).toEqual({ time: 1, price: 0 });
+    expect(ring).toContainEqual({ time: 4, price: 5 });
+    expect(ring).toContainEqual({ time: 4, price: 3 });
     const pxSeries = added.find((a) => a.opts.title === 'px');
     expect(pxSeries?.opts.upColor).toBe('#26a69a');
     expect(pxSeries?.opts.downColor).not.toBe(pxSeries?.opts.upColor);

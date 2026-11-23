@@ -10,11 +10,16 @@ import { defaultChartDocument } from '../editors/chart-document';
 import { applyDataPickToDoc } from './data-pick';
 import {
   AGENT_KNOWLEDGE_REL_PATH,
+  LM_LOCAL_COMMAND_DEFAULT,
+  LM_LOCAL_PACKAGE_DEFAULT,
+  LM_LOCAL_PYTHON_DEFAULT,
   LM_SETTABLE_KEYS,
   LM_TOOL_CONTRIBUTES,
   LM_TOOL_NAMES,
+  assertLmToolsRegistered,
   excerptAgentKnowledge,
   formatSecretsPresence,
+  isLmAllowedLocalSpawnValue,
   isLmToolName,
   isRemoteHttpUrl,
   lmToolJsonResult,
@@ -58,6 +63,31 @@ describe('lm-tools inventory', () => {
     }
     expect(isLmToolName('axis_run_script')).toBe(true);
     expect(isLmToolName('nope')).toBe(false);
+  });
+
+  test('LM_TOOL_CONTRIBUTES deep-equals package.json languageModelTools (OK_LM_13_NO_MCP_FIELD_LOCK_2026_11_22)', () => {
+    const pkg = JSON.parse(
+      readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+    ) as {
+      contributes?: {
+        languageModelTools?: unknown;
+        mcpServerDefinitionProviders?: unknown;
+        chatParticipants?: unknown;
+        languageModelToolSets?: unknown;
+        chatAgents?: unknown;
+      };
+    };
+    const contrib = pkg.contributes ?? {};
+    expect(contrib.mcpServerDefinitionProviders).toBeUndefined();
+    expect(contrib.chatParticipants).toBeUndefined();
+    expect(contrib.languageModelToolSets).toBeUndefined();
+    expect(contrib.chatAgents).toBeUndefined();
+    expect(contrib.languageModelTools).toEqual([...LM_TOOL_CONTRIBUTES]);
+    const names = (contrib.languageModelTools as Array<{ name?: string }>).map((t) => t.name);
+    expect(names).toEqual([...LM_TOOL_NAMES]);
+    expect(names).toContain('axis_compare_engines');
+    expect(names).toContain('axis_inspect_trade');
+    expect(names).toHaveLength(13);
   });
 
   test('settable keys cover engine/data/chart chrome settings', () => {
@@ -159,6 +189,94 @@ describe('lm-tools config patches', () => {
     expect(ok.patches.some((p) => p.key === 'historyBars' && p.value === 500)).toBe(true);
     expect(ok.patches.some((p) => p.key === 'statusbar.enabled')).toBe(true);
     expect(ok.patches.some((p) => p.section === 'axis.profiler' && p.key === 'enabled')).toBe(true);
+    expect(ok.patches.some((p) => p.key === 'local.command' && p.value === LM_LOCAL_COMMAND_DEFAULT)).toBe(
+      true,
+    );
+    expect(ok.patches.some((p) => p.key === 'local.python' && p.value === LM_LOCAL_PYTHON_DEFAULT)).toBe(
+      true,
+    );
+    expect(ok.patches.some((p) => p.key === 'local.package' && p.value === LM_LOCAL_PACKAGE_DEFAULT)).toBe(
+      true,
+    );
+  });
+
+  test('LM local spawn defaults match package.json; non-defaults refuse with no patch', () => {
+    const pkg = JSON.parse(
+      readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+    ) as {
+      contributes?: {
+        configuration?: Array<{ properties?: Record<string, { default?: unknown }> }>;
+      };
+    };
+    const props = Object.assign(
+      {},
+      ...(pkg.contributes?.configuration ?? []).map((block) => block.properties ?? {}),
+    );
+    expect(props['axis.engine.local.command']?.default).toBe(LM_LOCAL_COMMAND_DEFAULT);
+    expect(props['axis.engine.local.python']?.default).toBe(LM_LOCAL_PYTHON_DEFAULT);
+    expect(props['axis.engine.local.package']?.default).toBe(LM_LOCAL_PACKAGE_DEFAULT);
+    expect(LM_LOCAL_COMMAND_DEFAULT).toBe('pyne-backend');
+    expect(LM_LOCAL_PYTHON_DEFAULT).toBe('python3');
+    expect(LM_LOCAL_PACKAGE_DEFAULT).toBe('hoox-pyne-backend');
+
+    expect(isLmAllowedLocalSpawnValue('pyne-backend', LM_LOCAL_COMMAND_DEFAULT)).toBe(true);
+    expect(isLmAllowedLocalSpawnValue('  python3  ', LM_LOCAL_PYTHON_DEFAULT)).toBe(true);
+    expect(isLmAllowedLocalSpawnValue('hoox-pyne-backend', LM_LOCAL_PACKAGE_DEFAULT)).toBe(true);
+    expect(isLmAllowedLocalSpawnValue('/tmp/x', LM_LOCAL_COMMAND_DEFAULT)).toBe(false);
+    expect(isLmAllowedLocalSpawnValue('bash', LM_LOCAL_COMMAND_DEFAULT)).toBe(false);
+    expect(isLmAllowedLocalSpawnValue('python3 -c id', LM_LOCAL_PYTHON_DEFAULT)).toBe(false);
+    expect(isLmAllowedLocalSpawnValue('/usr/bin/python3', LM_LOCAL_PYTHON_DEFAULT)).toBe(false);
+    expect(isLmAllowedLocalSpawnValue('/tmp/pkg', LM_LOCAL_PACKAGE_DEFAULT)).toBe(false);
+    expect(isLmAllowedLocalSpawnValue('   ', LM_LOCAL_COMMAND_DEFAULT)).toBe(false);
+    expect(isLmAllowedLocalSpawnValue('bin/pyne-backend', LM_LOCAL_COMMAND_DEFAULT)).toBe(false);
+    expect(isLmAllowedLocalSpawnValue('~/pyne-backend', LM_LOCAL_COMMAND_DEFAULT)).toBe(false);
+    expect(isLmAllowedLocalSpawnValue('C:/python3', LM_LOCAL_PYTHON_DEFAULT)).toBe(false);
+    expect(isLmAllowedLocalSpawnValue(1, LM_LOCAL_COMMAND_DEFAULT)).toBe(false);
+
+    const refuseCommand = planConfigUpdates({ localCommand: '/tmp/x' });
+    expect(refuseCommand.ok).toBe(false);
+    if (refuseCommand.ok) return;
+    expect(refuseCommand.error).toContain('axis.engine.local.command');
+    expect(refuseCommand.error).toContain('Settings');
+
+    const refuseBash = planConfigUpdates({ localCommand: 'bash' });
+    expect(refuseBash.ok).toBe(false);
+
+    const refusePy = planConfigUpdates({ localPython: '/usr/bin/python3' });
+    expect(refusePy.ok).toBe(false);
+    if (!refusePy.ok) expect(refusePy.error).toContain('axis.engine.local.python');
+
+    const refusePkg = planConfigUpdates({ localPackage: '/tmp/pkg' });
+    expect(refusePkg.ok).toBe(false);
+    if (!refusePkg.ok) expect(refusePkg.error).toContain('axis.engine.local.package');
+
+    const refuseEmpty = planConfigUpdates({ localCommand: '   ' });
+    expect(refuseEmpty.ok).toBe(false);
+
+    const refuseArgs = planConfigUpdates({ localCommand: 'pyne-backend --evil' });
+    expect(refuseArgs.ok).toBe(false);
+
+    const mixed = planConfigUpdates({ localCommand: '/tmp/x', useMockBars: true });
+    expect(mixed.ok).toBe(false);
+
+    const defaults = planConfigUpdates({
+      localCommand: '  pyne-backend  ',
+      localPython: 'python3',
+      localPackage: 'hoox-pyne-backend',
+    });
+    expect(defaults.ok).toBe(true);
+    if (!defaults.ok) return;
+    expect(defaults.patches).toHaveLength(3);
+
+    const download = planConfigUpdates({ localAllowDownload: false });
+    expect(download.ok).toBe(true);
+  });
+
+  test('assertLmToolsRegistered throws on a missing inventory name', () => {
+    expect(() => assertLmToolsRegistered(LM_TOOL_NAMES)).not.toThrow();
+    expect(() =>
+      assertLmToolsRegistered(['axis_run_script'], ['axis_run_script', 'axis_set_config']),
+    ).toThrow(/AXIS LM tool missing registration: axis_set_config/);
   });
 
   test('isRemoteHttpUrl distinguishes loopback', () => {
@@ -184,7 +302,7 @@ describe('lm-tools pick data helpers', () => {
     expect(normalizePickDataSource('nope')).toBeUndefined();
   });
 
-  test('planPickDataSettings mirrors Pick Data command', () => {
+  test('planPickDataSettings sets Sample and venue flags only', () => {
     expect(planPickDataSettings('mock')[0]).toMatchObject({
       section: 'axis.chart',
       key: 'useMockBars',
@@ -230,15 +348,18 @@ describe('lm-tools prepareInvocation policy', () => {
       prepareLmTool('axis_set_config', { allowRemoteEndpoint: true }).confirmation,
     ).toBeDefined();
     expect(prepareLmTool('axis_set_config', { useMockBars: true }).confirmation).toBeUndefined();
-    expect(prepareLmTool('axis_set_config', { localCommand: '/tmp/x' }).confirmation?.message).toContain(
-      'local engine command',
-    );
-    expect(prepareLmTool('axis_set_config', { localPython: '/tmp/py' }).confirmation?.message).toContain(
-      'local engine python',
-    );
-    expect(prepareLmTool('axis_set_config', { localPackage: '/tmp/pkg' }).confirmation?.message).toContain(
-      'local engine package',
-    );
+    expect(prepareLmTool('axis_set_config', { localCommand: '/tmp/x' }).confirmation).toBeUndefined();
+    expect(prepareLmTool('axis_set_config', { localCommand: '/tmp/x' }).error).toMatch(/Settings/);
+    expect(prepareLmTool('axis_set_config', { localPython: '/tmp/py' }).confirmation).toBeUndefined();
+    expect(prepareLmTool('axis_set_config', { localPython: '/tmp/py' }).error).toMatch(/Settings/);
+    expect(prepareLmTool('axis_set_config', { localPackage: '/tmp/pkg' }).confirmation).toBeUndefined();
+    expect(prepareLmTool('axis_set_config', { localPackage: '/tmp/pkg' }).error).toMatch(/Settings/);
+    expect(
+      prepareLmTool('axis_set_config', { localCommand: LM_LOCAL_COMMAND_DEFAULT }).confirmation,
+    ).toBeUndefined();
+    expect(
+      prepareLmTool('axis_set_config', { localCommand: LM_LOCAL_COMMAND_DEFAULT }).error,
+    ).toBeUndefined();
     expect(
       prepareLmTool('axis_set_config', {
         engineEndpoint: 'https://evil.example/run',
@@ -267,6 +388,24 @@ describe('lm-tools prepareInvocation policy', () => {
       prepareLmTool('axis_pick_data', { source: 'mock', symbol: 'BTC/USDT', interval: '1m' })
         .confirmation,
     ).toBeUndefined();
+    expect(
+      prepareLmTool('axis_pick_data', {
+        source: 'csv',
+        barsPath: 'fixtures/sample-bars.csv',
+      }, { barsRoots: ['/ws'] }).confirmation,
+    ).toBeUndefined();
+    const silentAbs = prepareLmTool(
+      'axis_pick_data',
+      { source: 'csv', barsPath: '/tmp/secret.csv' },
+      { barsRoots: ['/ws'] },
+    );
+    expect(silentAbs.confirmation?.title).toMatch(/CSV/i);
+    expect(silentAbs.confirmation?.message).toContain('/tmp/secret.csv');
+    const absNoRoots = prepareLmTool('axis_pick_data', {
+      source: 'csv',
+      barsPath: '/tmp/secret.csv',
+    });
+    expect(absNoRoots.confirmation).toBeDefined();
     // Exhaustive default via cast — keeps the never branch covered.
     expect(prepareLmTool('nope' as typeof LM_TOOL_NAMES[number], {}).invocationMessage).toBe(
       'nope',
@@ -307,8 +446,11 @@ describe('lm-tools prepareInvocation policy', () => {
     expect(csv.exchange).toBe('');
     expect(csv.barsPath).toBe('fixtures/sample-bars.csv');
     const src = readFileSync(new URL('../lm/register.ts', import.meta.url), 'utf8');
-    expect(src).toContain('dataPickDocFields(');
+    expect(src).toContain('planDataPickPersist(');
     expect(src).not.toContain('venuePick ?? exchange');
+    expect(src).not.toContain('needs an active Pine');
+    expect(src).toContain('classifyLmCsvBarsPath(');
+    expect(src).toContain('workspaceBarsRoots()');
   });
 
   test('confirm gate blocks compare unless the choice is Run', () => {

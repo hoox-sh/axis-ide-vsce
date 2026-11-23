@@ -23,6 +23,7 @@
  */
 
 import type { AxisChartDocV1 } from '../editors/chart-document';
+import { PINE_LANGUAGE_ID, isPineFilePath } from './open-chart';
 import type { VenueExchangeId } from './venue-exchange';
 
 /** Timeframe quick-pick rows. `label` is the stored interval. */
@@ -138,4 +139,120 @@ export function applyDataPickToDoc(
     next.barsPath = pick.barsPath.trim();
   }
   return next;
+}
+
+/** Empty symbol in settings or a pick. Pair form. */
+export const DEFAULT_PICK_SYMBOL = 'BTC/USDT';
+
+/** Empty timeframe in settings or a pick. */
+export const DEFAULT_PICK_INTERVAL = '1m';
+
+export function fallbackPickSymbol(symbol: string | undefined): string {
+  const trimmed = typeof symbol === 'string' ? symbol.trim() : '';
+  return trimmed || DEFAULT_PICK_SYMBOL;
+}
+
+export function fallbackPickInterval(interval: string | undefined): string {
+  const trimmed = typeof interval === 'string' ? interval.trim() : '';
+  return trimmed || DEFAULT_PICK_INTERVAL;
+}
+
+export type PickDataEditorInput = {
+  scheme?: string;
+  fsPath?: string;
+  languageId?: string;
+};
+
+/** Active editor for Pick Data. Anything that is not Pine or `*.axis.json` is defaults-only. */
+export type PickDataEditorClass =
+  | { kind: 'pine'; pinePath: string }
+  | { kind: 'chart'; chartPath: string }
+  | { kind: 'defaults' };
+
+export function classifyPickDataEditor(
+  input: PickDataEditorInput | null | undefined,
+): PickDataEditorClass {
+  if (!input || input.scheme !== 'file') return { kind: 'defaults' };
+  const fsPath = String(input.fsPath ?? '');
+  if (!fsPath) return { kind: 'defaults' };
+  const langOk = input.languageId === PINE_LANGUAGE_ID;
+  if (langOk || isPineFilePath(fsPath)) return { kind: 'pine', pinePath: fsPath };
+  if (fsPath.toLowerCase().endsWith('.axis.json')) return { kind: 'chart', chartPath: fsPath };
+  return { kind: 'defaults' };
+}
+
+export type DataPickSettingWrite = {
+  section: 'axis.chart' | 'axis.datafeed';
+  key: 'symbol' | 'interval' | 'barsPath' | 'useMockBars' | 'exchange';
+  value: string | boolean;
+};
+
+export type DataPickChartFields = {
+  symbol: string;
+  interval: string;
+  barsPath?: string;
+  exchange?: string;
+};
+
+export type DataPickPersistPlan = {
+  settings: DataPickSettingWrite[];
+  /** Set only when a chart file is active and the pick was not cancelled. */
+  chart?: { path: string; fields: DataPickChartFields };
+};
+
+/**
+ * What one Pick Data choice writes.
+ * Cancel writes nothing. No chart path writes settings only — no file and no script.
+ * Sample and Coinbase/Bybit clear the default bars path so that source wins.
+ * CSV stores the path. A chart `barsPath` still wins over Sample when the file is loaded.
+ */
+export function planDataPickPersist(input: {
+  cancelled?: boolean;
+  /** Active `*.axis.json`. Omit when no Pine chart is open. */
+  chartPath?: string;
+  symbol?: string;
+  interval?: string;
+  source?: DataSourceId;
+  /** Stored CSV path. Ignored for Sample and venues — those clear the path. */
+  barsPath?: string;
+}): DataPickPersistPlan {
+  if (input.cancelled === true) return { settings: [] };
+
+  const symbol = fallbackPickSymbol(input.symbol);
+  const interval = fallbackPickInterval(input.interval);
+  const source = input.source;
+  const settings: DataPickSettingWrite[] = [
+    { section: 'axis.chart', key: 'symbol', value: symbol },
+    { section: 'axis.chart', key: 'interval', value: interval },
+  ];
+
+  let docBars: string | undefined;
+  let venuePick: string | undefined;
+  if (source === 'mock') {
+    settings.push({ section: 'axis.chart', key: 'useMockBars', value: true });
+    settings.push({ section: 'axis.chart', key: 'barsPath', value: '' });
+    docBars = '';
+  } else if (source === 'coinbase' || source === 'bybit') {
+    settings.push({ section: 'axis.chart', key: 'useMockBars', value: false });
+    settings.push({ section: 'axis.datafeed', key: 'exchange', value: source });
+    settings.push({ section: 'axis.chart', key: 'barsPath', value: '' });
+    docBars = '';
+    venuePick = source;
+  } else if (source === 'csv') {
+    const stored = typeof input.barsPath === 'string' ? input.barsPath.trim() : '';
+    settings.push({ section: 'axis.chart', key: 'barsPath', value: stored });
+    docBars = stored;
+  } else if (typeof input.barsPath === 'string') {
+    const stored = input.barsPath.trim();
+    settings.push({ section: 'axis.chart', key: 'barsPath', value: stored });
+    docBars = stored;
+  }
+
+  const chartPath = typeof input.chartPath === 'string' ? input.chartPath.trim() : '';
+  if (!chartPath) return { settings };
+
+  const fields: DataPickChartFields = { symbol, interval };
+  if (docBars !== undefined) fields.barsPath = docBars;
+  if (venuePick) fields.exchange = venuePick;
+  return { settings, chart: { path: chartPath, fields } };
 }

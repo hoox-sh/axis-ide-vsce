@@ -19,6 +19,7 @@
 import { describe, expect, test } from 'bun:test';
 import { PINE_COLOR_LIST } from '../pine/colors';
 import { PINE_SYMBOL_CATEGORIES, PINE_SYMBOLS } from '../pine/glyphs';
+import { renderColorChipButton } from './color-pane-html';
 import type { StrategyView } from '../shared/strategy-view';
 import {
   paneCsp,
@@ -295,19 +296,36 @@ describe('renderLogsPaneHtml', () => {
 describe('renderGlyphsPaneHtml', () => {
   const html = () => renderGlyphsPaneHtml(NONCE);
 
-  test('renders a search input, category chips and one cell per glyph', () => {
+  test('renders a search input, a category select, and one cell per glyph', () => {
     const out = html();
     expect(out).toContain('id="glyph-q"');
     expect(out).toContain('type="search"');
-    // All + one chip per category.
-    const chips = out.match(/<button type="button" class="chip/g) ?? [];
-    expect(chips.length).toBe(PINE_SYMBOL_CATEGORIES.length + 1);
-    // One cell per known glyph.
+    expect(out).not.toMatch(/class="chips"|class="chip[\s"]|data-cat=|aria-pressed/);
+    expect(out).not.toContain("querySelectorAll('[data-cat]')");
+    expect(out).toContain('<label class="field-label" for="glyph-cat">Glyph category</label>');
+    expect(out).toContain('<select id="glyph-cat" class="cat-select" name="category">');
+    const options = [
+      ...out.matchAll(/<option value="([^"]*)"(?: title="([^"]*)")?>([^<]*)<\/option>/g),
+    ];
+    expect(options.map((match) => match[1])).toEqual([
+      'all',
+      ...PINE_SYMBOL_CATEGORIES.map((cat) => cat.id),
+    ]);
+    expect(options[0]?.[3]).toBe('All');
+    expect(options[0]?.[2]).toBeUndefined();
+    for (const cat of PINE_SYMBOL_CATEGORIES) {
+      const match = options.find((row) => row[1] === cat.id);
+      expect(match?.[3]).toBe(cat.label);
+      expect(match?.[2]).toBe(cat.hint);
+    }
     const cells = out.match(/class="cell"/g) ?? [];
     expect(cells.length).toBe(PINE_SYMBOLS.length);
-    // Copy payload travels in data-copy; char is HTML-escaped.
     expect(out).toContain('data-copy=');
-    expect(out).toContain('aria-pressed="true"'); // the All chip starts active
+    expect(out).toContain('data-cell-cat=');
+    expect(out).toContain("getElementById('glyph-cat')");
+    expect(out).toContain("addEventListener('change', apply)");
+    expect(out).toContain('el.hidden = !ok');
+    expect(out).toMatch(/\.cell\[hidden\]\s*\{[^}]*display:\s*none/);
     expect(out).toContain('role="status"'); // role=status implies aria-live=polite
   });
 
@@ -357,5 +375,120 @@ describe('renderColorsPaneHtml', () => {
   test('copies color.<name> via data-copy', () => {
     const out = html();
     expect(out).toContain('data-copy="color.');
+  });
+
+  test('empty source shows the hint and still has the working-color controls', () => {
+    const out = html();
+    expect(out).toContain('id="color-empty"');
+    expect(out).not.toContain('id="color-empty" hidden');
+    expect(out).toContain('#RRGGBB');
+    expect(out).toContain('color.red');
+    expect(out).toContain('color.rgb(...)');
+    expect(out).toContain('color.new(...)');
+    expect(out).toContain('0 unique · 0 hits');
+    expect(out).toContain('id="color-picker"');
+    expect(out).toContain('type="range"');
+    expect(out).toContain('type="number"');
+    expect(out).toContain('name="write-as"');
+    expect(out).toContain('id="color-formats"');
+    expect(out).toContain('<details class="named-colors">');
+  });
+});
+
+const COLOR_FIXTURE = [
+  'plot(close, color=#F23645)',
+  'plot(open, color=#F23645)',
+  '// color.green #112233',
+  'plot(high, color=color.blue)',
+].join('\n');
+
+describe('renderColorsPaneHtml script colors', () => {
+  const out = () => renderColorsPaneHtml(NONCE, COLOR_FIXTURE, 'file:///tmp/demo.pine');
+
+  test('lists each distinct color with its occurrence count', () => {
+    const html = out();
+    const chips = html.slice(html.indexOf('id="color-chips"'), html.indexOf('id="color-tools"'));
+    expect(html).toContain('2 unique · 3 hits');
+    expect(chips).toContain('×2');
+    expect(chips).toContain('#F23645');
+    expect(chips).toContain('color.blue');
+    expect(chips).not.toContain('112233');
+    expect(chips).not.toContain('color.green');
+    expect(html).toContain('color.green');
+  });
+
+  test('seeds the working-color editor and the format converter', () => {
+    const html = out();
+    expect(html).toContain('id="color-picker"');
+    expect(html).toContain('value="#f23645"');
+    expect(html).toContain('id="color-value"');
+    expect(html).toContain('value="#F23645"');
+    expect(html).toContain('type="range"');
+    expect(html).toContain('id="color-transp-num"');
+    expect(html).toContain('name="write-as"');
+    expect(html).toContain('value="hex" checked');
+    expect(html).toContain('>Replace L1</button>');
+    expect(html).toContain('>Replace all 2</button>');
+    expect(html).toContain('>Copy</button>');
+    expect(html).toContain('>Jump L1</button>');
+    expect(html).toContain('data-format="hex6"');
+    expect(html).toContain('data-format="hex8"');
+    expect(html).toContain('data-format="css"');
+    expect(html).toContain('data-format="pineRgb"');
+    expect(html).toContain('data-format="pineRgbT"');
+    expect(html).toContain('data-format="pineNew"');
+    const named = html.match(/<button[^>]*data-format="named"[^>]*>/)?.[0] ?? '';
+    expect(named).not.toContain('hidden');
+    expect(named).toContain('data-copy="color.red"');
+    expect(html).toContain("'replaceAll'");
+    expect(html).toContain("type: 'jump'");
+    expect(html).toContain("msg.type === 'scan'");
+    expect(html).not.toContain('innerHTML');
+  });
+
+  test('omits Named when the color is not in the IDE catalog', () => {
+    const html = renderColorsPaneHtml(NONCE, 'x = #010203');
+    const named = html.match(/<button[^>]*data-format="named"[^>]*>/)?.[0] ?? '';
+    expect(named).toContain('hidden');
+    expect(html).toContain('id="write-named"');
+    expect(html).toMatch(/id="write-named"[^>]*disabled/);
+  });
+
+  test('escapes script-derived strings and keeps one nonce’d script', () => {
+    const evil = 'plot(close, color=#ABCDEF)\n<img src=x onerror=alert(1)>\n</script>';
+    const html = renderColorsPaneHtml(NONCE, evil);
+    expect(html).not.toContain('<img');
+    expect(html).not.toContain('onerror');
+    expect(html.match(/<script/g)).toHaveLength(1);
+    expect(html).toContain('#ABCDEF');
+    expect(html).not.toContain(' style="');
+    const chip = renderColorChipButton(
+      {
+        key: '1,2,3,0',
+        r: 1,
+        g: 2,
+        b: 3,
+        transp: 0,
+        label: 'a<b>&"',
+        shortLabel: 'a<b>&"',
+        count: 2,
+        first: {
+          from: 0,
+          to: 1,
+          line: 1,
+          text: 'a<b>&"',
+          kind: 'hex',
+          r: 1,
+          g: 2,
+          b: 3,
+          transp: 0,
+        },
+      },
+      0,
+      true,
+    );
+    expect(chip).not.toContain('a<b>');
+    expect(chip).toContain('a&lt;b&gt;&amp;&quot;');
+    expect(chip).toContain('×2');
   });
 });

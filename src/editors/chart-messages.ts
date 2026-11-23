@@ -49,7 +49,8 @@ export type ChartMessageHandle =
   | { kind: 'applyInputs'; inputs: Array<{ id: string; value: unknown }> }
   | { kind: 'viewport'; from: number; to: number }
   | { kind: 'barBreakpoint'; barIndex: number }
-  | { kind: 'selectTrade'; barIndex: number };
+  | { kind: 'selectTrade'; barIndex: number }
+  | { kind: 'fullscreen' };
 
 /**
  * VS Code theme CSS variables the chart shell inherits from the webview host.
@@ -102,7 +103,7 @@ export interface ChartHandshakeSession {
  * Handle one untrusted webview → host message for the chart editor.
  * Never throws. Accepts `webview.ready` (view=chart) and replies with `chart.init`
  * (+ `chart.full`). Handles `drawing.setTool` / `drawing.commit` /
- * `chart.requestReload`. Rejects host→view types and bad envelopes.
+ * `chart.requestReload` / `chart.fullscreen`. Rejects host→view types and bad envelopes.
  *
  * `getSession` is invoked only after a valid ready so callers rebuild from the
  * live document + settings instead of closing over resolve-time snapshots.
@@ -163,6 +164,9 @@ export function handleChartWebviewMessage(
     if (decoded.envelope.type === VIEW_TO_HOST.ChartSelectTrade) {
       const payload = decoded.envelope.payload as { barIndex: number };
       return { kind: 'selectTrade', barIndex: payload.barIndex };
+    }
+    if (decoded.envelope.type === VIEW_TO_HOST.ChartFullscreen) {
+      return { kind: 'fullscreen' };
     }
     if (decoded.envelope.type !== VIEW_TO_HOST.WebviewReady) {
       return { kind: 'ignore' };

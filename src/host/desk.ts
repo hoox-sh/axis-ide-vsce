@@ -597,7 +597,7 @@ function flowNode(
   const current = node.wiring === 'current' ? ' aria-current="true"' : '';
   const fed = fedBy ? ` data-fed-by="${fedBy}"` : '';
   const href = deskNodeHref(node.id, facts);
-  const inner = `<span class="flow__rail" aria-hidden="true">${flowGlyph(node.wiring)}</span><span class="flow__body"><span class="flow__head"><span class="flow__title" id="${titleId}">${escapeHtml(node.title)}</span><span class="flow__state" id="${stateId}">${escapeHtml(node.stateLabel)}</span></span><span class="flow__opp" id="${oppId}">${escapeHtml(node.opportunity)}</span></span>`;
+  const inner = `<span class="flow__rail" aria-hidden="true">${flowGlyph(node.wiring)}</span><span class="flow__body"><span class="flow__head"><span class="flow__lead"><span class="flow__title" id="${titleId}">${escapeHtml(node.title)}</span><span class="flow__opp" id="${oppId}">${escapeHtml(node.opportunity)}</span></span><span class="flow__state" id="${stateId}">${escapeHtml(node.stateLabel)}</span></span></span>`;
   const shell = href
     ? `<a class="flow__hit" href="${escapeHtml(href)}" aria-labelledby="${titleId} ${stateId}" aria-describedby="${oppId}">${inner}</a>`
     : `<span class="flow__plain">${inner}</span>`;
@@ -680,9 +680,9 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
   .flow {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    margin: 0 0 16px;
-    padding: 0 0 14px;
+    gap: 2px;
+    margin: 0 0 8px;
+    padding: 0 0 6px;
     border-bottom: 1px solid var(--desk-border);
     min-width: 0;
   }
@@ -692,6 +692,7 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     font-weight: 600;
     letter-spacing: var(--desk-label-tracking);
     text-transform: uppercase;
+    line-height: 1.15;
     color: var(--desk-dim);
   }
   .flow__nodes {
@@ -710,7 +711,7 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     min-width: 0;
     min-inline-size: 0;
     min-block-size: 24px;
-    padding-block: 3px;
+    padding-block: 1px;
     color: inherit;
     text-decoration: none;
   }
@@ -727,7 +728,7 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     justify-content: center;
     align-self: stretch;
     width: 16px;
-    min-height: 28px;
+    min-height: 16px;
   }
   .flow__rail::before {
     content: "";
@@ -736,48 +737,56 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     inset-inline-start: 7px;
     border-inline-start: 1px solid var(--desk-border);
   }
-  .flow__nodes:first-of-type .flow__node:first-child .flow__rail::before { inset-block-start: 11px; }
-  .flow__nodes:last-of-type .flow__node:last-child .flow__rail::before { inset-block-end: calc(100% - 19px); }
+  .flow__nodes:first-of-type .flow__node:first-child .flow__rail::before { inset-block-start: 10px; }
+  .flow__nodes:last-of-type .flow__node:last-child .flow__rail::before { inset-block-end: calc(100% - 10px); }
   .flow__glyph {
     position: relative;
     z-index: 1;
     display: block;
     width: 16px;
     height: 16px;
-    margin-block-start: 3px;
+    margin-block-start: 2px;
     color: var(--desk-dim);
   }
   .flow__body { min-width: 0; min-inline-size: 0; }
   .flow__head {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: baseline;
-    justify-content: space-between;
-    gap: 2px 8px;
+    column-gap: 6px;
+    row-gap: 0;
     min-width: 0;
+  }
+  .flow__lead {
+    min-width: 0;
+    min-inline-size: 0;
+    line-height: 1.2;
+    overflow-wrap: break-word;
   }
   .flow__title {
     font-weight: 600;
+    line-height: 1.2;
     min-width: 0;
     min-inline-size: 0;
     overflow-wrap: anywhere;
   }
   .flow__state {
-    flex: 0 0 auto;
     font-size: var(--desk-label);
     font-weight: 600;
     letter-spacing: 0.04em;
+    line-height: 1.2;
     text-transform: uppercase;
     color: var(--desk-dim);
   }
   .flow__opp {
-    display: block;
+    display: inline;
     margin: 0;
+    margin-inline-start: 0.35em;
     min-width: 0;
     min-inline-size: 0;
     color: var(--desk-dim);
     font-size: var(--desk-label);
-    line-height: 1.35;
+    line-height: 1.15;
     overflow-wrap: anywhere;
     text-wrap: pretty;
   }
@@ -799,7 +808,7 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     column-gap: 8px;
     align-items: center;
     min-width: 0;
-    min-block-size: 22px;
+    min-block-size: 16px;
   }
   .flow__share-rail {
     position: relative;
@@ -829,8 +838,18 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     font-size: var(--desk-label);
     font-weight: 500;
     letter-spacing: 0.04em;
+    line-height: 1.15;
     text-transform: uppercase;
     color: var(--desk-dim);
+  }
+  .flow__title,
+  .flow__opp,
+  .flow__state,
+  .flow__auto,
+  .flow__share-label,
+  .flow h2,
+  .flow h3 {
+    text-box: trim-both cap text;
   }
   .session {
     display: flex;
@@ -943,9 +962,9 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     color: var(--desk-dim);
     text-wrap: balance;
   }
-  .flow h2, .flow h3 { margin: 0; text-wrap: balance; }
+  .flow h2, .flow h3 { margin: 0; line-height: 1.15; text-wrap: balance; }
   .flow h3 {
-    margin-block-start: 10px;
+    margin-block-start: 2px;
     font-size: var(--desk-label);
     font-weight: 600;
     letter-spacing: var(--desk-label-tracking);

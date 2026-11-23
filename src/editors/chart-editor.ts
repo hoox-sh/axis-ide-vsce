@@ -35,6 +35,7 @@ import {
   EventEmitter,
   Uri as UriClass,
   ViewColumn,
+  commands,
   window,
   workspace,
 } from 'vscode';
@@ -973,6 +974,17 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
         }
         return;
       }
+      if (result.kind === 'fullscreen') {
+        // DOM requestFullscreen cannot enlarge the workbench. Zen Mode can.
+        try {
+          void Promise.resolve(commands.executeCommand(CHART_FULLSCREEN_COMMAND)).catch(() => {
+            // zen toggle must not tear down the editor
+          });
+        } catch {
+          // zen toggle must not tear down the editor
+        }
+        return;
+      }
       if (result.kind === 'init') {
         if (disposed) return;
         try {
@@ -1097,6 +1109,12 @@ export function postChartReload(
 
 /** Webview `drawing.setTool` value — host runs the existing `axis.stopRun` command. */
 export const CHART_STOP_RUN_TOOL = 'axis.stopRun';
+
+/**
+ * Chart toolbar Fullscreen. `requestFullscreen` inside the webview cannot
+ * enlarge the workbench; Zen Mode hides the side bar, panel, and activity bar.
+ */
+export const CHART_FULLSCREEN_COMMAND = 'workbench.action.toggleZenMode';
 
 /** Register `axis.chart` CustomEditorProvider (editable, not Readonly). */
 export type ChartEditorProviderOptions = {

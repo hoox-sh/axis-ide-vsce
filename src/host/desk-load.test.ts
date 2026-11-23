@@ -17,7 +17,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, test } from 'bun:test';
-import { DeskSession, emptyDeskChart } from './desk';
+import { DeskSession, deskCurrentBars, emptyDeskChart } from './desk';
 import {
   type DeskTabGroup,
   findChartUri,
@@ -85,6 +85,47 @@ describe('loadDeskChartState', () => {
     expect(chart.scriptName).toBe('sma.pine');
     expect(chart.engineLabel).toBe('Local');
     expect(chart.useMockBars).toBe(true);
+  });
+
+  test('a closed chart uses saved pick defaults so the data node matches', async () => {
+    const chart = await loadDeskChartState({
+      scriptName: '',
+      engineLabel: 'Server',
+      useMockBars: false,
+      datafeedExchange: 'bybit',
+      uri: undefined,
+      closedDefaults: {
+        symbol: ' ETH/USDT ',
+        interval: '1h',
+        barsPath: ' fixtures/sample-bars.csv ',
+      },
+      readText: async () => '{}',
+      parse: () => ({ ok: false }),
+    });
+    expect(chart.chartOpen).toBe(false);
+    expect(chart.symbol).toBe('ETH/USDT');
+    expect(chart.interval).toBe('1h');
+    expect(chart.barsPath).toBe('fixtures/sample-bars.csv');
+    expect(deskCurrentBars(chart)).toBe('csv');
+  });
+
+  test('an open chart ignores closed pick defaults', async () => {
+    const chart = await loadDeskChartState({
+      scriptName: 'sma.pine',
+      engineLabel: 'Server',
+      useMockBars: true,
+      uri: 'file',
+      closedDefaults: { symbol: 'NO', interval: '1d', barsPath: 'ignored.csv' },
+      readText: async () => '{}',
+      parse: () => ({
+        ok: true,
+        doc: { symbol: 'BTC/USDT', interval: '1m', barsPath: '' },
+      }),
+    });
+    expect(chart.symbol).toBe('BTC/USDT');
+    expect(chart.interval).toBe('1m');
+    expect(chart.barsPath).toBe('');
+    expect(deskCurrentBars(chart)).toBe('mock');
   });
 
   test('an unreadable or invalid document still counts as open', async () => {

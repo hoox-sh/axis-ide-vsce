@@ -106,6 +106,23 @@ describe('openChart sibling helper', () => {
     expect(doc.historyBars).toBe(220);
   });
 
+  test('defaultChartDocumentForPine copies default symbol, interval, and barsPath', () => {
+    const doc = defaultChartDocumentForPine('rsi.pyne', {
+      symbol: ' ETH/USDT ',
+      interval: '1h',
+      barsPath: ' fixtures/sample-bars.csv ',
+      exchange: 'coinbase',
+    });
+    expect(doc.symbol).toBe('ETH/USDT');
+    expect(doc.interval).toBe('1h');
+    expect(doc.barsPath).toBe('fixtures/sample-bars.csv');
+    expect(doc.exchange).toBe('coinbase');
+    const blank = defaultChartDocumentForPine('rsi.pyne', { symbol: '  ', interval: '', barsPath: '' });
+    expect(blank.symbol).toBe('BTC/USDT');
+    expect(blank.interval).toBe('1m');
+    expect(blank.barsPath).toBe('');
+  });
+
   test('defaultChartDocumentForPine empty name returns base defaults', () => {
     const doc = defaultChartDocumentForPine('  ');
     expect(doc.schema).toBe(CHART_SCHEMA);
@@ -151,6 +168,27 @@ describe('openChart sibling helper', () => {
     if (openExisting.ok) {
       expect(openExisting.writeBytes).toBeNull();
     }
+  });
+
+  test('planSiblingChartOpen copies symbol, interval, and barsPath onto a new sibling', () => {
+    const create = planSiblingChartOpen({
+      pinePath: '/w/rsi.pyne',
+      pineFileName: 'rsi.pyne',
+      siblingExists: false,
+      symbol: 'ETH/USDT',
+      interval: '4h',
+      barsPath: 'fixtures/sample-bars.csv',
+      exchange: 'bybit',
+    });
+    expect(create.ok).toBe(true);
+    if (!create.ok || !(create.writeBytes instanceof Uint8Array)) return;
+    const parsed = parseChartDocument(new TextDecoder().decode(create.writeBytes));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.doc.symbol).toBe('ETH/USDT');
+    expect(parsed.doc.interval).toBe('4h');
+    expect(parsed.doc.barsPath).toBe('fixtures/sample-bars.csv');
+    expect(parsed.doc.exchange).toBe('bybit');
   });
 
   test('planSiblingChartOpen rejects non-Pine paths', () => {
@@ -297,6 +335,29 @@ describe('chartPathForPine / planChartOpen (location setting)', () => {
     const fileDoc = parseChartDocument(fileText);
     expect(fileDoc.ok).toBe(true);
     if (fileDoc.ok) expect(fileDoc.doc.sourceFile).toBe('');
+
+    const withDefaults = planChartOpen({
+      pinePath: '/proj/rsi.pyne',
+      pineFileName: 'rsi.pyne',
+      chartExists: false,
+      location: 'file',
+      symbol: 'ETH/USDT',
+      interval: '15m',
+      barsPath: 'a/bars.csv',
+      exchange: 'coinbase',
+    });
+    if (!withDefaults.ok || !(withDefaults.writeBytes instanceof Uint8Array)) {
+      throw new Error('expected new chart bytes');
+    }
+    const copied = parseChartDocument(new TextDecoder().decode(withDefaults.writeBytes));
+    expect(copied.ok).toBe(true);
+    if (copied.ok) {
+      expect(copied.doc.symbol).toBe('ETH/USDT');
+      expect(copied.doc.interval).toBe('15m');
+      expect(copied.doc.barsPath).toBe('a/bars.csv');
+      expect(copied.doc.exchange).toBe('coinbase');
+      expect(copied.doc.sourceFile).toBe('');
+    }
 
     const existsPlan = planChartOpen({
       pinePath: '/proj/rsi.pyne',

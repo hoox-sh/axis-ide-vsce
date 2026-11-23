@@ -22,6 +22,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { RUN_NO_PINE_MESSAGE } from '../constants';
 import { CHART_VIEW_TYPE } from '../editors/chart-document';
+import { LM_TOOL_CONTRIBUTES, LM_TOOL_NAMES } from '../host/lm-tools';
 import { OPEN_CHART_NO_PINE_MESSAGE } from '../host/open-chart';
 import { isVersionOlderThan } from '../semver';
 
@@ -92,6 +93,12 @@ const EXPECTED_COMMANDS = [
   'axis.start',
   'axis.desk.select',
   'axis.previewPost',
+  'axis.strategy.show',
+  'axis.strategy.copyCsv',
+  'axis.logs.show',
+  'axis.logs.clear',
+  'axis.glyphs.show',
+  'axis.colors.show',
 ] as const;
 const EXPECTED_SETTINGS = [
   'axis.telemetry.offline',
@@ -108,6 +115,9 @@ const EXPECTED_SETTINGS = [
   'axis.engine.local.allowDownload',
   'axis.chart.historyBars',
   'axis.chart.useMockBars',
+  'axis.chart.symbol',
+  'axis.chart.interval',
+  'axis.chart.barsPath',
   'axis.chart.location',
   'axis.datafeed.exchange',
   'axis.debug.adapter',
@@ -132,22 +142,15 @@ const ALLOWED_CONTRIBUTE_KEYS = new Set([
   'languageModelTools',
 ]);
 /** Copilot languageModelTools inventory — keep in sync with src/host/lm-tools.ts. */
-const EXPECTED_LM_TOOLS = [
-  'axis_run_script',
-  'axis_compare_engines',
-  'axis_stop_run',
-  'axis_show_run_output',
-  'axis_open_chart',
-  'axis_pick_data',
-  'axis_set_config',
-  'axis_get_status',
-  'axis_inspect_trade',
-  'axis_engine_control',
-  'axis_secrets_prompt',
-  'axis_desk',
-  'axis_agent_knowledge',
+const EXPECTED_LM_TOOLS = LM_TOOL_NAMES;
+const EXPECTED_ON_VIEWS = [
+  'onView:axis.desk',
+  'onView:axis.strategy',
+  'onView:axis.logs',
+  'onView:axis.glyphs',
+  'onView:axis.colors',
 ] as const;
-/** Old studio ids. One charting desk replaces them. */
+/** Old studio ids. Desk activity bar + axisPanel are current chrome. */
 const FORBIDDEN_VIEWS = [
   'axis.watchlist',
   'axis.alerts',
@@ -157,7 +160,6 @@ const FORBIDDEN_VIEWS = [
   'axis.plugins',
   'axis.workers',
   'axis.results',
-  'axis.strategy',
   'axis.profiler',
   'axis.scripts',
   'axis.runOutput',
@@ -236,7 +238,7 @@ suite('AXIS IDE Extension Structure', () => {
         ...EXPECTED_COMMANDS.map((id) => `onCommand:${id}`),
         `onCustomEditor:${CHART_VIEW_TYPE}`,
         'onDebug:axis-bar',
-        'onView:axis.desk',
+        ...EXPECTED_ON_VIEWS,
         ...EXPECTED_WORKSPACE_CONTAINS,
       ].sort(),
       'activationEvents inventory drifted',
@@ -261,9 +263,8 @@ suite('AXIS IDE Extension Structure', () => {
     }
   });
 
-  test('one AXIS activity-bar desk, no studio views, LM tools present, no MCP provider', () => {
+  test('desk + axisPanel, no studio views, 13 LM tools, no MCP/chatParticipants', () => {
     const containers = pkg.contributes?.viewsContainers;
-    assert.strictEqual(containers?.panel, undefined);
     assert.deepStrictEqual(
       (containers?.activitybar ?? []).map((entry) => ({
         id: entry.id,
@@ -272,18 +273,35 @@ suite('AXIS IDE Extension Structure', () => {
       })),
       [{ id: 'axis', title: 'AXIS', icon: 'media/axis-activity.svg' }],
     );
+    assert.deepStrictEqual(
+      (containers?.panel ?? []).map((entry) => ({
+        id: entry.id,
+        title: entry.title,
+        icon: entry.icon,
+      })),
+      [{ id: 'axisPanel', title: 'AXIS', icon: 'media/axis-panel.svg' }],
+    );
     assert.ok(
       fs.existsSync(path.resolve(__dirname, '../../media/axis-activity.svg')),
       'activity bar icon missing',
     );
-    const views = pkg.contributes?.views?.axis ?? [];
+    assert.ok(
+      fs.existsSync(path.resolve(__dirname, '../../media/axis-panel.svg')),
+      'panel icon missing',
+    );
+    const views = pkg.contributes?.views ?? {};
+    assert.deepStrictEqual(Object.keys(views), ['axis', 'axisPanel']);
     assert.deepStrictEqual(
-      views.map((view) => view.id),
+      (views.axis ?? []).map((view) => view.id),
       ['axis.desk'],
     );
-    assert.strictEqual(views[0]?.type, 'webview');
-    assert.strictEqual(views[0]?.name, 'Chart');
-    const ids = Object.values(pkg.contributes?.views ?? {})
+    assert.strictEqual(views.axis?.[0]?.type, 'webview');
+    assert.strictEqual(views.axis?.[0]?.name, 'Chart');
+    assert.deepStrictEqual(
+      (views.axisPanel ?? []).map((view) => view.id),
+      ['axis.strategy', 'axis.logs', 'axis.glyphs', 'axis.colors'],
+    );
+    const ids = Object.values(views)
       .flat()
       .map((view) => view.id);
     for (const forbidden of FORBIDDEN_VIEWS) {
@@ -291,15 +309,26 @@ suite('AXIS IDE Extension Structure', () => {
     }
     const asRecord = pkg.contributes as Record<string, unknown> | undefined;
     assert.strictEqual(asRecord?.mcpServerDefinitionProviders, undefined);
+    assert.strictEqual(asRecord?.chatParticipants, undefined);
+    assert.strictEqual(asRecord?.languageModelToolSets, undefined);
+    assert.strictEqual(asRecord?.chatAgents, undefined);
     const lmTools = (asRecord?.languageModelTools ?? []) as Array<{ name?: string }>;
     const lmNames = lmTools.map((t) => t.name);
     for (const name of EXPECTED_LM_TOOLS) {
       assert.ok(lmNames.includes(name), `missing languageModelTool ${name}`);
     }
     assert.deepStrictEqual(
-      [...lmNames].sort(),
-      [...EXPECTED_LM_TOOLS].sort(),
+      lmNames,
+      [...EXPECTED_LM_TOOLS],
       'languageModelTools inventory drifted',
+    );
+    assert.ok(lmNames.includes('axis_compare_engines'));
+    assert.ok(lmNames.includes('axis_inspect_trade'));
+    assert.strictEqual(lmNames.length, 13);
+    assert.deepStrictEqual(
+      lmTools,
+      [...LM_TOOL_CONTRIBUTES],
+      'languageModelTools fields drifted from LM_TOOL_CONTRIBUTES',
     );
     assert.ok(
       fs.existsSync(path.resolve(__dirname, '../../media/agent/axis-ecosystem.md')),
@@ -446,8 +475,23 @@ suite('AXIS IDE Extension Structure', () => {
       'view/title stopRun while a run is going',
     );
     assert.ok(
-      viewTitle.every((entry) => entry.when?.includes('view == axis.desk')),
-      'view/title entries stay on the AXIS desk',
+      viewTitle.some(
+        (entry) =>
+          entry.command === 'axis.logs.clear' && entry.when?.includes('view == axis.logs'),
+      ),
+      'view/title logs.clear for AXIS Logs',
+    );
+    assert.ok(
+      viewTitle.some(
+        (entry) =>
+          entry.command === 'axis.strategy.copyCsv' &&
+          entry.when?.includes('view == axis.strategy'),
+      ),
+      'view/title strategy.copyCsv for AXIS Strategy',
+    );
+    assert.ok(
+      viewTitle.every((entry) => /view == axis\.(desk|logs|strategy)/.test(entry.when ?? '')),
+      'view/title entries stay on desk / logs / strategy',
     );
     assert.strictEqual(menus?.['view/item/context'], undefined);
     assert.strictEqual(menus?.['webview/context'], undefined);

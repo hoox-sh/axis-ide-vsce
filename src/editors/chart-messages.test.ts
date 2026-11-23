@@ -158,6 +158,13 @@ describe('chart webview message handler', () => {
     }
   });
 
+  test('chart.fullscreen → fullscreen kind, not a drawing tool', () => {
+    const msg = encode(VIEW_TO_HOST.ChartFullscreen, {});
+    const result = handleChartWebviewMessage(msg, session);
+    expect(result.kind).toBe('fullscreen');
+    expect(result.kind).not.toBe('setTool');
+  });
+
   test('ignores non-ready view→host types', () => {
     const focus = encode(VIEW_TO_HOST.ResultsFocus, { runId: 'run-1' });
     const result = handleChartWebviewMessage(focus, session);

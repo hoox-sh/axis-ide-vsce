@@ -634,6 +634,11 @@ function validatePayload(
       }
       return { error: null, payload };
     }
+    case VIEW_TO_HOST.ChartFullscreen: {
+      const empty = requireEmptyObject(type, payload);
+      if (empty) return { error: empty };
+      return { error: null, payload };
+    }
     default: {
       const _exhaustive: never = type;
       return {

@@ -490,25 +490,26 @@ function toggleLegend(): void {
   btn?.classList.toggle('is-active', !legend.hidden);
 }
 
-function toggleFullscreen(): void {
-  const shell = document.getElementById('chart-shell');
-  if (!shell) return;
-  const doc = shell.ownerDocument;
+/**
+ * Toolbar Fullscreen. DOM fullscreen cannot enlarge the workbench, so the
+ * click asks the host to toggle Zen Mode and flips the pressed state itself.
+ * Label stays "Full" / "Fullscreen" — aria-pressed carries the on/off state.
+ */
+function toggleFullscreen(api: VsCodeApi, btn: HTMLElement): void {
+  const pressed = btn.getAttribute('aria-pressed') !== 'true';
+  btn.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+  btn.classList.toggle('is-active', pressed);
+  if (disposed) return;
   try {
-    if (doc.fullscreenElement) {
-      void doc.exitFullscreen();
-      return;
-    }
-  } catch {
-    // fall through to class toggle
-  }
-  if (typeof shell.requestFullscreen === 'function') {
-    void shell.requestFullscreen().catch(() => {
-      shell.classList.toggle('is-fullscreen');
+    api.postMessage({
+      v: PROTOCOL_VERSION,
+      type: 'chart.fullscreen',
+      payload: {},
+      ts: Date.now(),
     });
-    return;
+  } catch {
+    // host may be gone
   }
-  shell.classList.toggle('is-fullscreen');
 }
 
 function applyHiddenPlots(): void {
@@ -2091,7 +2092,7 @@ function onToolbarClick(event: Event): void {
       return;
     }
     if (action === 'fullscreen') {
-      toggleFullscreen();
+      toggleFullscreen(apiRef, chromeBtn);
       return;
     }
     if (action === 'open-source') {
@@ -2464,14 +2465,6 @@ function main(): void {
   });
   const stage = document.getElementById('chart-stage') ?? document.getElementById('chart-host');
   stage?.addEventListener('click', onStageClick);
-  document.addEventListener('fullscreenchange', () => {
-    const shell = document.getElementById('chart-shell');
-    const btn = document.getElementById('tool-fullscreen');
-    const on = Boolean(document.fullscreenElement);
-    shell?.classList.toggle('is-fullscreen', on);
-    btn?.setAttribute('aria-pressed', on ? 'true' : 'false');
-    btn?.classList.toggle('is-active', on);
-  });
 
   ensurePainter();
   ensureOverlay();

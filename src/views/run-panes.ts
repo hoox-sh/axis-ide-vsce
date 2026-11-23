@@ -17,13 +17,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * Standalone AXIS panes: Strategy report (bottom panel), Logs, Glyphs and
- * Colors (activity bar). Each pane is a WebviewView that repaints from the
+ * Standalone AXIS panes in the bottom panel (`axisPanel`): Strategy Report,
+ * Logs, Glyphs, and Colors. Each pane is a WebviewView that repaints from the
  * host-side run-results store; the chart webview is not involved.
  *
- * Glyphs/Colors carry one nonce'd inline script (click-to-copy / filter).
- * Strategy/Logs are script-free; their actions (Copy CSV, Clear, Inspect
- * trade) are `command:` links allowlisted via `enableCommandUris`.
+ * Glyphs carry one nonce'd inline script (click-to-copy / filter). Colors
+ * keeps that script and posts scan updates so a working-color draft survives
+ * keystrokes. Strategy/Logs are script-free; their actions (Copy CSV, Clear,
+ * Inspect trade) are `command:` links allowlisted via `enableCommandUris`.
  */
 
 import { randomBytes } from 'node:crypto';
@@ -36,14 +37,16 @@ import {
   renderStrategyPaneHtml,
 } from '../host/run-panes';
 import { getLatestRunResults, startRunResultsStore, subscribeRunResults } from '../run/run-results';
+import { registerColorsPane } from './colors-pane';
 
 export const STRATEGY_VIEW_ID = 'axis.strategy';
 export const LOGS_VIEW_ID = 'axis.logs';
 export const GLYPHS_VIEW_ID = 'axis.glyphs';
 export const COLORS_VIEW_ID = 'axis.colors';
 
-export const AXIS_PANES_CONTAINER = 'axisPanes';
 export const AXIS_PANEL_CONTAINER = 'axisPanel';
+/** Same id as AXIS_PANEL_CONTAINER. The activity-bar container `axisPanes` is not contributed. */
+export const AXIS_PANES_CONTAINER = AXIS_PANEL_CONTAINER;
 
 export const RUN_PANE_VIEW_IDS = [STRATEGY_VIEW_ID, LOGS_VIEW_ID, GLYPHS_VIEW_ID, COLORS_VIEW_ID] as const;
 export type RunPaneKind = 'strategy' | 'logs' | 'glyphs' | 'colors';
@@ -89,8 +92,7 @@ class RunPaneProvider implements WebviewViewProvider {
       localResourceRoots: [],
     };
     this.paint();
-    // Live panes (strategy/logs) follow the run store; static reference panes
-    // paint once.
+    // Live panes follow the run store. Colors posts scans from its own provider.
     if (this.kind === 'strategy' || this.kind === 'logs') {
       this.unsubscribe?.();
       const sub = subscribeRunResults(() => this.paint());
@@ -120,12 +122,12 @@ export function registerRunPanes(): Disposable[] {
     ['strategy', STRATEGY_VIEW_ID],
     ['logs', LOGS_VIEW_ID],
     ['glyphs', GLYPHS_VIEW_ID],
-    ['colors', COLORS_VIEW_ID],
   ];
   // Start the run-results store at activation so runs that finish before a
   // pane is first opened are retained for when it is.
   startRunResultsStore();
-  return kinds.map(([kind, id]) =>
-    window.registerWebviewViewProvider(id, new RunPaneProvider(kind)),
-  );
+  return [
+    ...kinds.map(([kind, id]) => window.registerWebviewViewProvider(id, new RunPaneProvider(kind))),
+    registerColorsPane(COLORS_VIEW_ID),
+  ];
 }

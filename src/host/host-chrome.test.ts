@@ -42,7 +42,16 @@ const pkg = JSON.parse(
     menus?: Record<string, Array<{ command: string; when?: string }>>;
     keybindings?: Array<{ command: string; when?: string }>;
     views?: unknown;
+    viewsContainers?: {
+      activitybar?: Array<{ id?: string }>;
+      panel?: Array<{ id?: string }>;
+    };
     debuggers?: Array<{ type?: string }>;
+    languageModelTools?: Array<{ name?: string }>;
+    mcpServerDefinitionProviders?: unknown;
+    chatParticipants?: unknown;
+    languageModelToolSets?: unknown;
+    chatAgents?: unknown;
   };
 };
 
@@ -62,14 +71,14 @@ describe('host chrome manifest (P0 Stop / when / output / P1 capabilities)', () 
     const views = pkg.contributes?.views as
       | Record<string, Array<{ id?: string }>>
       | undefined;
-    expect(Object.keys(views ?? {})).toEqual(['axis', 'axisPanes', 'axisPanel']);
+    expect(Object.keys(views ?? {})).toEqual(['axis', 'axisPanel']);
     expect(views?.axis?.map((view) => view.id)).toEqual(['axis.desk']);
-    expect(views?.axisPanes?.map((view) => view.id)).toEqual([
+    expect(views?.axisPanel?.map((view) => view.id)).toEqual([
+      'axis.strategy',
+      'axis.logs',
       'axis.glyphs',
       'axis.colors',
-      'axis.logs',
     ]);
-    expect(views?.axisPanel?.map((view) => view.id)).toEqual(['axis.strategy']);
     const dap = pkg.contributes?.debuggers ?? [];
     expect(dap.map((d) => d.type)).toEqual(['axis-bar']);
     expect(dap.some((d) => d.type === 'pyne')).toBe(false);
@@ -115,5 +124,31 @@ describe('host chrome manifest (P0 Stop / when / output / P1 capabilities)', () 
     expect(pkg.capabilities?.virtualWorkspaces?.supported).toBe(false);
     expect(pkg.capabilities?.untrustedWorkspaces?.description).toContain('Run');
     expect(pkg.capabilities?.virtualWorkspaces?.description).toContain('axis.json');
+  });
+
+  test('OK_LM_13_NO_MCP_FIELD_LOCK_2026_11_22: 13 LM tools, no MCP/chatParticipants', () => {
+    const contrib = pkg.contributes ?? {};
+    expect(contrib.mcpServerDefinitionProviders).toBeUndefined();
+    expect(contrib.chatParticipants).toBeUndefined();
+    expect(contrib.languageModelToolSets).toBeUndefined();
+    expect(contrib.chatAgents).toBeUndefined();
+    const names = (contrib.languageModelTools ?? []).map((t) => t.name);
+    expect(names).toEqual([
+      'axis_run_script',
+      'axis_compare_engines',
+      'axis_stop_run',
+      'axis_show_run_output',
+      'axis_open_chart',
+      'axis_pick_data',
+      'axis_set_config',
+      'axis_get_status',
+      'axis_inspect_trade',
+      'axis_engine_control',
+      'axis_secrets_prompt',
+      'axis_desk',
+      'axis_agent_knowledge',
+    ]);
+    expect(contrib.viewsContainers?.activitybar?.map((c) => c.id)).toEqual(['axis']);
+    expect(contrib.viewsContainers?.panel?.map((c) => c.id)).toEqual(['axisPanel']);
   });
 });

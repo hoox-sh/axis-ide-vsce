@@ -58,6 +58,7 @@ import {
   CHART_VIEW_TYPE,
   parseChartDocument,
   serializeChartDocument,
+  type AxisChartDocV1,
 } from './editors/chart-document';
 import { isCsvBarsPath, toStoredBarsPath } from './host/csv-bars';
 import {
@@ -73,11 +74,15 @@ import {
   DATA_PICK_COPY,
   DATA_TIMEFRAME_CHOICES,
   applyDataPickToDoc,
+  classifyPickDataEditor,
   dataSourceChoices,
   dataSourceLabel,
+  fallbackPickInterval,
+  fallbackPickSymbol,
   formatDataPickSummary,
   isDataTimeframe,
-  venueIdForSource,
+  planDataPickPersist,
+  type DataPickSettingWrite,
 } from './host/data-pick';
 import { DEFAULT_VENUE_EXCHANGE, legacyDatafeedSource, normalizeVenueExchange } from './host/venue-exchange';
 import { planDeskSelect, deskSelectArg } from './host/desk-select';
@@ -200,7 +205,6 @@ import {
 import { registerAxisLanguageModelTools } from './lm/register';
 import {
   confirmChoiceAllowsRun,
-  dataPickDocFields,
   type AxisSettingsSnapshot,
 } from './host/lm-tools';
 import { errorMessage } from './shared/guards';
@@ -399,6 +403,35 @@ function readEngineSettings(): {
   };
 }
 
+/** Saved Pick Data defaults. Empty symbol and interval stay empty here; callers fall back. */
+function readChartPickSettings(): { symbol: string; interval: string; barsPath: string } {
+  let symbol = '';
+  let interval = '';
+  let barsPath = '';
+  try {
+    const chartCfg = workspace.getConfiguration('axis.chart');
+    const symbolRaw = chartCfg.get<string>('symbol');
+    if (typeof symbolRaw === 'string') symbol = symbolRaw.trim();
+    const intervalRaw = chartCfg.get<string>('interval');
+    if (typeof intervalRaw === 'string') interval = intervalRaw.trim();
+    const barsRaw = chartCfg.get<string>('barsPath');
+    if (typeof barsRaw === 'string') barsPath = barsRaw.trim();
+  } catch {
+    // settings host missing — keep empty; new charts fall back to BTC/USDT and 1m
+  }
+  return { symbol, interval, barsPath };
+}
+
+async function writeDataPickSettings(settings: readonly DataPickSettingWrite[]): Promise<void> {
+  if (settings.length === 0) return;
+  const target = workspace.workspaceFolders?.length
+    ? ConfigurationTarget.Workspace
+    : ConfigurationTarget.Global;
+  for (const write of settings) {
+    await workspace.getConfiguration(write.section).update(write.key, write.value, target);
+  }
+}
+
 /** Read `axis.profiler.enabled` (default true; never throws). */
 function readProfilerEnabled(): boolean {
   try {
@@ -590,6 +623,7 @@ async function loadDeskChart(
   facts: DeskEngineFacts,
 ): Promise<DeskChartState> {
   const settings = readEngineSettings();
+  const pick = readChartPickSettings();
   return loadDeskChartState({
     scriptName,
     engineLabel: deskWiringLabel(facts),
@@ -597,6 +631,7 @@ async function loadDeskChart(
     useMockBars: settings.useMockBars,
     datafeedSource: settings.datafeedSource,
     datafeedExchange: settings.datafeedExchange,
+    closedDefaults: pick,
     uri: findOpenChartUri(),
     readText: (uri) => readUriText(uri),
     parse: (text) => parseChartDocument(text),
@@ -1928,12 +1963,16 @@ async function ensureSiblingChart(
     historyBarsSetting = undefined;
   }
   const exchange = readEngineSettings().datafeedExchange;
+  const pick = readChartPickSettings();
   const plan = planChartOpen({
     pinePath,
     pineFileName,
     chartExists: exists,
     historyBarsSetting,
     exchange,
+    symbol: pick.symbol,
+    interval: pick.interval,
+    barsPath: pick.barsPath,
     location,
   });
   if (!plan.ok) return;
@@ -1975,49 +2014,54 @@ async function pickDataCommand(): Promise<string | undefined> {
   try {
     const editor = window.activeTextEditor;
     const doc = editor?.document;
-    const fsPath = doc?.uri?.scheme === 'file' ? (doc.uri.fsPath ?? '') : '';
-    const langOk = doc?.languageId === PINE_LANGUAGE_ID;
-    const pineOk = Boolean(fsPath) && (langOk || isPineFilePath(fsPath));
-    const chartOk = Boolean(fsPath) && fsPath.toLowerCase().endsWith('.axis.json');
-    if (!doc || doc.uri.scheme !== 'file' || (!pineOk && !chartOk)) {
-      const err =
-        'AXIS: Pick Data needs an active Pine Script™ or *.axis.json file.';
-      void window.showErrorMessage(err);
-      return err;
-    }
+    const classified = classifyPickDataEditor(
+      doc
+        ? { scheme: doc.uri.scheme, fsPath: doc.uri.fsPath ?? '', languageId: doc.languageId }
+        : null,
+    );
 
-    let chartPath = fsPath;
-    if (pineOk) {
-      await ensureSiblingChart(fsPath, doc, true);
-      const chartPathNew = chartPathForPineSetting(fsPath);
+    let chartPath: string | undefined;
+    let chartDoc: AxisChartDocV1 | undefined;
+    if (classified.kind === 'pine' && doc) {
+      await ensureSiblingChart(classified.pinePath, doc, true);
+      const chartPathNew = chartPathForPineSetting(classified.pinePath);
       if (!chartPathNew) {
         void window.showErrorMessage(OPEN_CHART_NO_PINE_MESSAGE);
         return OPEN_CHART_NO_PINE_MESSAGE;
       }
       chartPath = chartPathNew;
+    } else if (classified.kind === 'chart') {
+      chartPath = classified.chartPath;
     }
 
-    const chartUri = Uri.file(chartPath);
-    let diskText: string | null = null;
-    try {
-      const bytes = await workspace.fs.readFile(chartUri);
-      diskText = new TextDecoder().decode(bytes);
-    } catch {
-      diskText = null;
+    if (chartPath) {
+      const chartUri = Uri.file(chartPath);
+      let diskText: string | null = null;
+      try {
+        const bytes = await workspace.fs.readFile(chartUri);
+        diskText = new TextDecoder().decode(bytes);
+      } catch {
+        diskText = null;
+      }
+      const picked = resolveChartDocForPick(chartUri, diskText);
+      if (!picked.ok) {
+        const err = `AXIS: Pick Data failed: ${picked.error}`;
+        void window.showErrorMessage(err);
+        return err;
+      }
+      chartDoc = picked.doc;
     }
-    const picked = resolveChartDocForPick(chartUri, diskText);
-    if (!picked.ok) {
-      const err = `AXIS: Pick Data failed: ${picked.error}`;
-      void window.showErrorMessage(err);
-      return err;
-    }
-    const chartDoc = picked.doc;
+
+    const saved = chartDoc ? undefined : readChartPickSettings();
+    const seedSymbol = fallbackPickSymbol(chartDoc?.symbol || saved?.symbol);
+    const seedInterval = fallbackPickInterval(chartDoc?.interval || saved?.interval);
+    const seedBars = chartDoc?.barsPath || saved?.barsPath || '';
 
     const symbol = await window.showInputBox({
       title: DATA_PICK_COPY.symbolTitle,
       prompt: DATA_PICK_COPY.symbolPrompt,
       placeHolder: 'BTC/USDT',
-      value: chartDoc.symbol || 'BTC/USDT',
+      value: seedSymbol,
       ignoreFocusOut: true,
     });
     if (deactivated || symbol === undefined) return 'cancelled';
@@ -2029,7 +2073,7 @@ async function pickDataCommand(): Promise<string | undefined> {
       })),
       {
         title: DATA_PICK_COPY.timeframeTitle,
-        placeHolder: chartDoc.interval || DATA_PICK_COPY.timeframePlaceholder,
+        placeHolder: seedInterval || DATA_PICK_COPY.timeframePlaceholder,
         ignoreFocusOut: true,
       },
     );
@@ -2038,7 +2082,7 @@ async function pickDataCommand(): Promise<string | undefined> {
 
     const workspaceRoot = workspace.workspaceFolders?.[0]?.uri.fsPath;
     const barsMode = await window.showQuickPick(
-      dataSourceChoices({ barsPath: chartDoc.barsPath }),
+      dataSourceChoices({ barsPath: seedBars }),
       {
         title: DATA_PICK_COPY.sourceTitle,
         placeHolder: DATA_PICK_COPY.sourcePlaceholder,
@@ -2048,7 +2092,6 @@ async function pickDataCommand(): Promise<string | undefined> {
     if (deactivated || !barsMode) return 'cancelled';
 
     let barsPath = '';
-    const venuePick = venueIdForSource(barsMode.id);
     if (barsMode.id === 'csv') {
       const found = await workspace.findFiles(
         '**/*.csv',
@@ -2091,33 +2134,32 @@ async function pickDataCommand(): Promise<string | undefined> {
       barsPath = toStoredBarsPath(abs, workspaceRoot);
     }
 
-    const nextDoc = applyDataPickToDoc(
-      chartDoc,
-      dataPickDocFields({
-        symbol,
-        interval: tf,
-        barsPath,
-        venuePick,
-      }),
-    );
-    await workspace.fs.writeFile(
-      chartUri,
-      new TextEncoder().encode(serializeChartDocument(nextDoc)),
-    );
-    applyChartDocumentQuiet(chartUri, nextDoc);
-
-    const target = workspace.workspaceFolders?.length
-      ? ConfigurationTarget.Workspace
-      : ConfigurationTarget.Global;
-    if (barsMode.id === 'mock') {
-      await workspace.getConfiguration('axis.chart').update('useMockBars', true, target);
-    } else if (venuePick) {
-      await workspace.getConfiguration('axis.chart').update('useMockBars', false, target);
-      await workspace.getConfiguration('axis.datafeed').update('exchange', venuePick, target);
+    const plan = planDataPickPersist({
+      chartPath,
+      symbol,
+      interval: tf,
+      source: barsMode.id,
+      barsPath,
+    });
+    let summarySymbol = fallbackPickSymbol(symbol);
+    let summaryInterval: string = tf;
+    let summaryBars = barsPath;
+    if (plan.chart && chartDoc && chartPath) {
+      const nextDoc = applyDataPickToDoc(chartDoc, plan.chart.fields);
+      const chartUri = Uri.file(chartPath);
+      await workspace.fs.writeFile(
+        chartUri,
+        new TextEncoder().encode(serializeChartDocument(nextDoc)),
+      );
+      applyChartDocumentQuiet(chartUri, nextDoc);
+      summarySymbol = nextDoc.symbol;
+      summaryInterval = nextDoc.interval;
+      summaryBars = nextDoc.barsPath;
     }
+    await writeDataPickSettings(plan.settings);
 
-    const sourceLabel = dataSourceLabel(barsMode.id, nextDoc.barsPath);
-    const summary = formatDataPickSummary(nextDoc.symbol, nextDoc.interval, sourceLabel);
+    const sourceLabel = dataSourceLabel(barsMode.id, summaryBars);
+    const summary = formatDataPickSummary(summarySymbol, summaryInterval, sourceLabel);
     void window.showInformationMessage(`AXIS: ${summary}`);
     void refreshDesk();
     return summary;

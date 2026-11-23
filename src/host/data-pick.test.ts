@@ -22,10 +22,12 @@ import {
   DATA_TIMEFRAMES,
   DATA_TIMEFRAME_CHOICES,
   applyDataPickToDoc,
+  classifyPickDataEditor,
   dataSourceChoices,
   dataSourceLabel,
   formatDataPickSummary,
   isDataTimeframe,
+  planDataPickPersist,
   venueIdForSource,
 } from './data-pick';
 
@@ -95,5 +97,168 @@ describe('data pick', () => {
     expect(withPath.barsPath).toBe('fixtures/sample-bars.csv');
     const cleared = applyDataPickToDoc(withPath, { barsPath: '' });
     expect(cleared.barsPath).toBe('');
+  });
+});
+
+describe('planDataPickPersist', () => {
+  test('no editor is defaults; markdown and untitled editors are not charts', () => {
+    expect(classifyPickDataEditor(null)).toEqual({ kind: 'defaults' });
+    expect(classifyPickDataEditor(undefined)).toEqual({ kind: 'defaults' });
+    expect(classifyPickDataEditor({ scheme: 'untitled', fsPath: 'a.pyne', languageId: 'pinescript' })).toEqual({
+      kind: 'defaults',
+    });
+    expect(classifyPickDataEditor({ scheme: 'file', fsPath: '/w/readme.md', languageId: 'markdown' })).toEqual({
+      kind: 'defaults',
+    });
+    expect(classifyPickDataEditor({ scheme: 'file', fsPath: '', languageId: 'pinescript' })).toEqual({
+      kind: 'defaults',
+    });
+    expect(classifyPickDataEditor({ scheme: 'file', fsPath: '/w/rsi.pyne', languageId: 'pinescript' })).toEqual({
+      kind: 'pine',
+      pinePath: '/w/rsi.pyne',
+    });
+    expect(
+      classifyPickDataEditor({ scheme: 'file', fsPath: '/w/notes.txt', languageId: 'pinescript' }),
+    ).toEqual({ kind: 'pine', pinePath: '/w/notes.txt' });
+    expect(classifyPickDataEditor({ scheme: 'file', fsPath: '/w/rsi.PINE' })).toEqual({
+      kind: 'pine',
+      pinePath: '/w/rsi.PINE',
+    });
+    expect(classifyPickDataEditor({ scheme: 'file', fsPath: '/w/rsi.axis.json', languageId: 'json' })).toEqual({
+      kind: 'chart',
+      chartPath: '/w/rsi.axis.json',
+    });
+  });
+
+  test('no editor + Sample writes mock and clears bars path', () => {
+    const plan = planDataPickPersist({
+      source: 'mock',
+      symbol: 'ETH/USDT',
+      interval: '5m',
+      barsPath: 'old.csv',
+    });
+    expect(plan.chart).toBeUndefined();
+    expect(plan.settings).toEqual([
+      { section: 'axis.chart', key: 'symbol', value: 'ETH/USDT' },
+      { section: 'axis.chart', key: 'interval', value: '5m' },
+      { section: 'axis.chart', key: 'useMockBars', value: true },
+      { section: 'axis.chart', key: 'barsPath', value: '' },
+    ]);
+    expect(plan.settings.some((write) => write.key === 'exchange')).toBe(false);
+  });
+
+  test('no editor + Bybit writes exchange and useMockBars false', () => {
+    const plan = planDataPickPersist({
+      source: 'bybit',
+      symbol: '  ',
+      interval: '',
+      barsPath: 'stale.csv',
+    });
+    expect(plan.chart).toBeUndefined();
+    expect(plan.settings).toContainEqual({ section: 'axis.chart', key: 'symbol', value: 'BTC/USDT' });
+    expect(plan.settings).toContainEqual({ section: 'axis.chart', key: 'interval', value: '1m' });
+    expect(plan.settings).toContainEqual({ section: 'axis.chart', key: 'useMockBars', value: false });
+    expect(plan.settings).toContainEqual({ section: 'axis.datafeed', key: 'exchange', value: 'bybit' });
+    expect(plan.settings).toContainEqual({ section: 'axis.chart', key: 'barsPath', value: '' });
+    const coinbase = planDataPickPersist({ source: 'coinbase', symbol: 'BTC/USD', interval: '1h' });
+    expect(coinbase.settings).toContainEqual({
+      section: 'axis.datafeed',
+      key: 'exchange',
+      value: 'coinbase',
+    });
+    expect(coinbase.settings).toContainEqual({ section: 'axis.chart', key: 'barsPath', value: '' });
+  });
+
+  test('no editor + CSV stores the path and does not write a venue', () => {
+    const plan = planDataPickPersist({
+      source: 'csv',
+      symbol: 'BTC/USDT',
+      interval: '1m',
+      barsPath: ' fixtures/sample-bars.csv ',
+    });
+    expect(plan.chart).toBeUndefined();
+    expect(plan.settings).toContainEqual({
+      section: 'axis.chart',
+      key: 'barsPath',
+      value: 'fixtures/sample-bars.csv',
+    });
+    expect(plan.settings.some((write) => write.section === 'axis.datafeed')).toBe(false);
+    expect(plan.settings.some((write) => write.key === 'useMockBars')).toBe(false);
+  });
+
+  test('cancel writes nothing', () => {
+    const plan = planDataPickPersist({
+      cancelled: true,
+      chartPath: '/w/rsi.axis.json',
+      source: 'bybit',
+      symbol: 'ETH/USDT',
+      interval: '5m',
+      barsPath: 'x.csv',
+    });
+    expect(plan.settings).toEqual([]);
+    expect(plan.chart).toBeUndefined();
+  });
+
+  test('an active chart still updates that document', () => {
+    const plan = planDataPickPersist({
+      chartPath: ' /w/rsi.axis.json ',
+      source: 'mock',
+      symbol: 'ETH/USDT',
+      interval: '15m',
+      barsPath: 'old.csv',
+    });
+    expect(plan.chart?.path).toBe('/w/rsi.axis.json');
+    const doc = applyDataPickToDoc(
+      { ...defaultChartDocument(), symbol: 'BTC/USDT', interval: '1m', exchange: 'bybit', barsPath: 'old.csv' },
+      plan.chart?.fields ?? {},
+    );
+    expect(doc.symbol).toBe('ETH/USDT');
+    expect(doc.interval).toBe('15m');
+    expect(doc.barsPath).toBe('');
+    expect(doc.exchange).toBe('bybit');
+    const csv = planDataPickPersist({
+      chartPath: '/w/rsi.axis.json',
+      source: 'csv',
+      symbol: 'BTC/USDT',
+      interval: '1h',
+      barsPath: 'fixtures/sample-bars.csv',
+    });
+    expect(csv.chart?.fields).toEqual({
+      symbol: 'BTC/USDT',
+      interval: '1h',
+      barsPath: 'fixtures/sample-bars.csv',
+    });
+    expect(csv.chart?.fields.exchange).toBeUndefined();
+  });
+
+  test('a missing source stores symbol and an explicit bars path only', () => {
+    const bare = planDataPickPersist({ symbol: 'ETH/USDT', interval: '5m' });
+    expect(bare.settings.map((write) => write.key)).toEqual(['symbol', 'interval']);
+    expect(bare.chart).toBeUndefined();
+    const pathOnly = planDataPickPersist({
+      chartPath: '/w/a.axis.json',
+      symbol: 'ETH/USDT',
+      interval: '5m',
+      barsPath: ' only.csv ',
+    });
+    expect(pathOnly.chart?.fields).toEqual({
+      symbol: 'ETH/USDT',
+      interval: '5m',
+      barsPath: 'only.csv',
+    });
+    expect(pathOnly.settings.some((write) => write.key === 'useMockBars')).toBe(false);
+    const emptyCsv = planDataPickPersist({ source: 'csv', symbol: 'BTC/USDT', interval: '1m' });
+    expect(emptyCsv.settings).toContainEqual({ section: 'axis.chart', key: 'barsPath', value: '' });
+  });
+
+  test('a blank chart path does not invent a file', () => {
+    const plan = planDataPickPersist({
+      chartPath: '   ',
+      source: 'mock',
+      symbol: 'ETH/USDT',
+      interval: '1m',
+    });
+    expect(plan.chart).toBeUndefined();
+    expect(plan.settings.some((write) => write.key === 'useMockBars' && write.value === true)).toBe(true);
   });
 });

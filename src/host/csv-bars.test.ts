@@ -20,6 +20,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
+  classifyLmCsvBarsPath,
   isCsvBarsPath,
   loadOhlcvCsvFile,
   parseOhlcvCsv,
@@ -98,6 +99,45 @@ describe('barsPath resolve', () => {
   test('toStoredBarsPath strips workspace root', () => {
     expect(toStoredBarsPath('/ws/a/b.csv', '/ws')).toBe('a/b.csv');
     expect(toStoredBarsPath('/other/x.csv', '/ws')).toBe('/other/x.csv');
+  });
+
+  test('classifyLmCsvBarsPath confirms absolute/out-of-workspace and keeps workspace relative silent', () => {
+    const roots = ['/ws'];
+    const rel = classifyLmCsvBarsPath('data/bars.csv', roots);
+    expect(rel).toEqual({
+      ok: true,
+      stored: 'data/bars.csv',
+      needsConfirm: false,
+      kind: 'workspace',
+    });
+    const insideAbs = classifyLmCsvBarsPath('/ws/data/bars.csv', roots);
+    expect(insideAbs.ok).toBe(true);
+    if (insideAbs.ok) {
+      expect(insideAbs.needsConfirm).toBe(false);
+      expect(insideAbs.kind).toBe('workspace');
+      expect(insideAbs.stored).toBe('data/bars.csv');
+    }
+    const external = classifyLmCsvBarsPath('/tmp/secret.csv', roots);
+    expect(external.ok).toBe(true);
+    if (external.ok) {
+      expect(external.needsConfirm).toBe(true);
+      expect(external.kind).toBe('external');
+      expect(external.stored).toBe('/tmp/secret.csv');
+    }
+    const noRootsAbs = classifyLmCsvBarsPath('/tmp/secret.csv', []);
+    expect(noRootsAbs.ok).toBe(true);
+    if (noRootsAbs.ok) expect(noRootsAbs.needsConfirm).toBe(true);
+    expect(classifyLmCsvBarsPath('../x.csv', roots).ok).toBe(false);
+    expect(classifyLmCsvBarsPath('bars.json', roots).ok).toBe(false);
+    const cleared = classifyLmCsvBarsPath('  ', roots);
+    expect(cleared).toEqual({
+      ok: true,
+      stored: '',
+      needsConfirm: false,
+      kind: 'workspace',
+    });
+    const relNoRoot = classifyLmCsvBarsPath('data/bars.csv', []);
+    expect(relNoRoot.ok).toBe(false);
   });
 
   test('loadOhlcvCsvFile uses readText', async () => {
