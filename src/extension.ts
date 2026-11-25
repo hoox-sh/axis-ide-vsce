@@ -19,7 +19,7 @@
 /**
  * AXIS IDE — charting VS Code extension.
  * AXIS chart custom editor (*.axis.json) + run orchestration + one activity-bar
- * desk (`axis.desk`), Post editor (`axis.post`), a status-bar symbol button, and Copilot languageModelTools.
+ * desk (`axis.desk`), Post language (`post`), a status-bar symbol button, and Copilot languageModelTools.
  * No live, mcp, plugins, or the old studio set (watchlist, alerts, layers,
  * scripts, workers).
  */
@@ -199,11 +199,12 @@ import {
   type StatusbarHost,
 } from './statusbar';
 import { registerAxisDesk } from './views/axis-desk';
-import { POST_VIEW_ID, registerPostPane } from './views/post-pane';
 import { registerRunPanes } from './views/run-panes';
 import { clearRunResultLogs, getLatestRunResults } from './run/run-results';
 import { strategyTradesCsv } from './shared/strategy-metrics';
 import { PreviewPanel } from './preview/preview-panel';
+import { registerPostLanguage } from './post/post-language';
+import { choosePostLayout, savePostVersion, setPostStatus } from './post/post-commands';
 import { type StartPanel, registerStartPanel } from './views/start-panel';
 import { probeHost, runStartChoice } from './host/start-apply';
 import {
@@ -248,14 +249,16 @@ export const COMMANDS = {
   profilerShow: 'axis.profiler.show',
   profilerToggle: 'axis.profiler.toggle',
   deskSelect: 'axis.desk.select',
-  previewPost: 'axis.previewPost',
+  postOpenPreview: 'axis.post.openPreview',
+  postOpenPreviewToSide: 'axis.post.openPreviewToSide',
   strategyShow: 'axis.strategy.show',
   strategyCopyCsv: 'axis.strategy.copyCsv',
   logsShow: 'axis.logs.show',
   logsClear: 'axis.logs.clear',
   glyphsShow: 'axis.glyphs.show',
   colorsShow: 'axis.colors.show',
-  postShow: 'axis.post.show',
+  postSaveVersion: 'axis.post.saveVersion',
+  postSetStatus: 'axis.post.setStatus',
   postChooseLayout: 'axis.post.chooseLayout',
   addTypeDeclarations: 'axis.addTypeDeclarations',
 } as const;
@@ -284,10 +287,8 @@ let statusbar: AxisStatusbar | undefined;
 let desk: DeskSession | undefined;
 /** How-to-run panel. One instance for the session. */
 let startPanel: StartPanel | undefined;
-/** Post preview panel (axis.previewPost). One per window. */
+/** Post preview panel (axis.post.openPreview). One per window. */
 let previewPanel: PreviewPanel | undefined;
-/** Sidebar Post editor (axis.post). */
-let postPane: ReturnType<typeof registerPostPane> | undefined;
 /** Stale-refresh guard for desk snapshots (bumped on every refresh). */
 const deskGuard = makeGenerationGuard();
 let deskScriptName = '';
@@ -2631,18 +2632,16 @@ export function activate(context: ExtensionContext): void {
     commands.registerCommand(COMMANDS.profilerShow, () => void profilerShowCommand()),
     commands.registerCommand(COMMANDS.profilerToggle, () => void profilerToggleCommand()),
     commands.registerCommand(COMMANDS.deskSelect, (choice?: unknown) => deskSelectCommand(choice)),
-    commands.registerCommand(COMMANDS.previewPost, () => previewPanel?.reveal()),
+    commands.registerCommand(COMMANDS.postOpenPreview, () => previewPanel?.reveal(ViewColumn.Active)),
+    commands.registerCommand(COMMANDS.postOpenPreviewToSide, () => previewPanel?.reveal(ViewColumn.Beside)),
     commands.registerCommand(COMMANDS.strategyShow, () => revealViewCommand('axis.strategy')),
     commands.registerCommand(COMMANDS.logsShow, () => revealViewCommand('axis.logs')),
     commands.registerCommand(COMMANDS.glyphsShow, () => revealViewCommand('axis.glyphs')),
     commands.registerCommand(COMMANDS.colorsShow, () => revealViewCommand('axis.colors')),
-    commands.registerCommand(COMMANDS.postShow, () => revealViewCommand(POST_VIEW_ID)),
+    commands.registerCommand(COMMANDS.postSaveVersion, () => savePostVersion()),
+    commands.registerCommand(COMMANDS.postSetStatus, () => setPostStatus()),
+    commands.registerCommand(COMMANDS.postChooseLayout, () => choosePostLayout()),
     commands.registerCommand(COMMANDS.addTypeDeclarations, () => addTypeDeclarationsCommand()),
-    commands.registerCommand(COMMANDS.postChooseLayout, async () => {
-      postPane?.openLayoutDialog();
-      await revealViewCommand(POST_VIEW_ID);
-      postPane?.openLayoutDialog();
-    }),
     commands.registerCommand(COMMANDS.logsClear, () => clearRunResultLogs()),
     commands.registerCommand(COMMANDS.strategyCopyCsv, () => copyStrategyCsvCommand()),
   );
@@ -2666,12 +2665,11 @@ export function activate(context: ExtensionContext): void {
   const unsubDesk = session.subscribe((snap) => {
     statusbar?.setSession(deskStatusText(snap), deskStatusTooltip(snap));
   });
-  postPane = registerPostPane();
+  registerPostLanguage(context);
   context.subscriptions.push(
     { dispose: () => unsubDesk() },
     registerAxisDesk(session),
     ...registerRunPanes(),
-    postPane,
     window.onDidChangeActiveTextEditor(() => {
       void refreshDesk();
     }),

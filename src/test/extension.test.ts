@@ -92,14 +92,16 @@ const EXPECTED_COMMANDS = [
   'axis.engine.menu',
   'axis.start',
   'axis.desk.select',
-  'axis.previewPost',
+  'axis.post.openPreview',
+  'axis.post.openPreviewToSide',
   'axis.strategy.show',
   'axis.strategy.copyCsv',
   'axis.logs.show',
   'axis.logs.clear',
   'axis.glyphs.show',
   'axis.colors.show',
-  'axis.post.show',
+  'axis.post.saveVersion',
+  'axis.post.setStatus',
   'axis.post.chooseLayout',
   'axis.addTypeDeclarations',
 ] as const;
@@ -135,6 +137,7 @@ const EXPECTED_WORKSPACE_CONTAINS = ['workspaceContains:**/*.axis.json'] as cons
 const ALLOWED_CONTRIBUTE_KEYS = new Set([
   'commands',
   'configuration',
+  'configurationDefaults',
   'customEditors',
   'viewsContainers',
   'views',
@@ -145,6 +148,9 @@ const ALLOWED_CONTRIBUTE_KEYS = new Set([
   'walkthroughs',
   'themes',
   'languageModelTools',
+  'languages',
+  'grammars',
+  'snippets',
 ]);
 /** Copilot languageModelTools inventory — keep in sync with src/host/lm-tools.ts. */
 const EXPECTED_LM_TOOLS = LM_TOOL_NAMES;
@@ -154,8 +160,8 @@ const EXPECTED_ON_VIEWS = [
   'onView:axis.logs',
   'onView:axis.glyphs',
   'onView:axis.colors',
-  'onView:axis.post',
 ] as const;
+const EXPECTED_ON_LANGUAGES = ['onLanguage:post'] as const;
 /** Old studio ids. Desk activity bar + axisPanel are current chrome. */
 const FORBIDDEN_VIEWS = [
   'axis.watchlist',
@@ -245,6 +251,7 @@ suite('AXIS IDE Extension Structure', () => {
         `onCustomEditor:${CHART_VIEW_TYPE}`,
         'onDebug:axis-bar',
         ...EXPECTED_ON_VIEWS,
+        ...EXPECTED_ON_LANGUAGES,
         ...EXPECTED_WORKSPACE_CONTAINS,
       ].sort(),
       'activationEvents inventory drifted',
@@ -299,12 +306,10 @@ suite('AXIS IDE Extension Structure', () => {
     assert.deepStrictEqual(Object.keys(views), ['axis', 'axisPanel']);
     assert.deepStrictEqual(
       (views.axis ?? []).map((view) => view.id),
-      ['axis.desk', 'axis.post'],
+      ['axis.desk'],
     );
     assert.strictEqual(views.axis?.[0]?.type, 'webview');
     assert.strictEqual(views.axis?.[0]?.name, 'Chart');
-    assert.strictEqual(views.axis?.[1]?.type, 'webview');
-    assert.strictEqual(views.axis?.[1]?.name, 'Post');
     assert.deepStrictEqual(
       (views.axisPanel ?? []).map((view) => view.id),
       ['axis.strategy', 'axis.logs', 'axis.glyphs', 'axis.colors'],
@@ -503,6 +508,48 @@ suite('AXIS IDE Extension Structure', () => {
     );
     assert.strictEqual(menus?.['view/item/context'], undefined);
     assert.strictEqual(menus?.['webview/context'], undefined);
+  });
+
+  test('contributes the post language with grammar, snippets, and icon', () => {
+    const raw = JSON.parse(fs.readFileSync(PACKAGE_PATH, 'utf8')) as {
+      contributes?: {
+        languages?: Array<{
+          id: string;
+          aliases?: string[];
+          extensions?: string[];
+          icon?: string;
+          configuration?: string;
+        }>;
+        grammars?: Array<{ language: string; scopeName: string; path: string }>;
+        snippets?: Array<{ language: string; path: string }>;
+        configurationDefaults?: Record<string, Record<string, unknown>>;
+      };
+    };
+    const post = raw.contributes?.languages?.find((l) => l.id === 'post');
+    assert.ok(post, 'languages must contribute the post language');
+    assert.deepStrictEqual(post.aliases, ['AXIS Post', 'Post']);
+    assert.deepStrictEqual(post.extensions, ['.post', '.tvpost']);
+    const root = path.resolve(__dirname, '../..');
+    assert.ok(post.icon && fs.existsSync(path.join(root, post.icon)), 'post icon missing');
+    assert.ok(
+      post.configuration && fs.existsSync(path.join(root, post.configuration)),
+      'language-configuration.json missing',
+    );
+    const grammar = raw.contributes?.grammars?.find((g) => g.language === 'post');
+    assert.ok(grammar, 'grammar for post missing');
+    assert.strictEqual(grammar?.scopeName, 'source.post');
+    const grammarPath = grammar ? path.join(root, grammar.path) : '';
+    assert.ok(fs.existsSync(grammarPath), 'grammar file missing');
+    const grammarJson = JSON.parse(fs.readFileSync(grammarPath, 'utf8')) as {
+      scopeName: string;
+      repository: Record<string, unknown>;
+    };
+    assert.strictEqual(grammarJson.scopeName, 'source.post');
+    assert.ok(grammarJson.repository['pine-block'], 'pine block rule missing');
+    const snippets = raw.contributes?.snippets?.find((s) => s.language === 'post');
+    assert.ok(snippets, 'snippets for post missing');
+    assert.ok(fs.existsSync(path.join(root, snippets.path)), 'snippets file missing');
+    assert.strictEqual(raw.contributes?.configurationDefaults?.['[post]']?.['editor.wordWrap'], 'on');
   });
 
   test('commandPalette includes axis.runScriptSilent for pinescript', () => {

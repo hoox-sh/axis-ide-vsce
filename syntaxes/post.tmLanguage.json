@@ -1,0 +1,54 @@
+{
+  "$schema": "https://raw.github.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "AXIS Post",
+  "scopeName": "source.post",
+  "fileTypes": ["post", "tvpost"],
+  "patterns": [
+    { "include": "#pine-block" },
+    { "include": "#list-marker" },
+    { "include": "#tag" },
+    { "include": "#entity" }
+  ],
+  "repository": {
+    "pine-block": {
+      "name": "meta.embedded.block.post",
+      "begin": "(\\[)(pine)(\\])",
+      "beginCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.post" },
+        "2": { "name": "entity.name.tag.post" },
+        "3": { "name": "punctuation.definition.tag.end.post" }
+      },
+      "end": "(\\[)(/)(pine)(\\])",
+      "endCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.post" },
+        "2": { "name": "punctuation.definition.tag.begin.post" },
+        "3": { "name": "entity.name.tag.post" },
+        "4": { "name": "punctuation.definition.tag.end.post" }
+      },
+      "contentName": "string.unquoted.raw.post"
+    },
+    "list-marker": {
+      "match": "(\\[)(\\*)(\\])",
+      "captures": {
+        "1": { "name": "punctuation.definition.tag.begin.post" },
+        "2": { "name": "keyword.control.list.post" },
+        "3": { "name": "punctuation.definition.tag.end.post" }
+      }
+    },
+    "tag": {
+      "match": "(\\[)(/)?(?i:b|i|s|url|quote|image|list)(?:(=)([^\\]\\n]*))?(\\s*)(\\])",
+      "captures": {
+        "1": { "name": "punctuation.definition.tag.begin.post" },
+        "2": { "name": "punctuation.definition.tag.begin.post" },
+        "3": { "name": "entity.name.tag.post" },
+        "4": { "name": "keyword.operator.assignment.post" },
+        "5": { "name": "string.unquoted.attribute-value.post" },
+        "7": { "name": "punctuation.definition.tag.end.post" }
+      }
+    },
+    "entity": {
+      "match": "&(?:[A-Za-z][A-Za-z0-9]*|#[0-9]+|#[xX][0-9A-Fa-f]+);",
+      "name": "constant.character.entity.post"
+    }
+  }
+}

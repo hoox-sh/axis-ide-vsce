@@ -32,7 +32,7 @@ export const PROTOCOL_MIN = 100;
 
 /**
  * Pure-host INCLUDE — paths under these prefixes contribute to the BASELINE.
- * Lightweight core only: protocol | host | secrets | editors | run.
+ * Lightweight core only: protocol | host | secrets | editors | run | preview | post.
  */
 export const INCLUDE = [
   'src/protocol/',
@@ -41,6 +41,7 @@ export const INCLUDE = [
   'src/editors/',
   'src/run/',
   'src/preview/',
+  'src/post/',
 ];
 
 /** Unanchored substrings so relative SF paths like `out/x` still match. */
@@ -59,6 +60,9 @@ export const EXCLUDE = [
   'editors/chart-editor.ts',
   // VS Code API shim (webview panel) — pure helpers are covered instead.
   'preview/preview-panel.ts',
+  // VS Code API glue for the Post language — pure helpers are covered instead.
+  'post/post-language.ts',
+  'post/post-commands.ts',
 ];
 
 export function normalize(file) {

@@ -1,0 +1,47 @@
+{
+  "Bold": {
+    "prefix": "b",
+    "body": "[b]${1:text}[/b]",
+    "description": "Bold text"
+  },
+  "Italic": {
+    "prefix": "i",
+    "body": "[i]${1:text}[/i]",
+    "description": "Italic text"
+  },
+  "Strikethrough": {
+    "prefix": "s",
+    "body": "[s]${1:text}[/s]",
+    "description": "Strikethrough text"
+  },
+  "Link": {
+    "prefix": "url",
+    "body": "[url=${1:https://}]${2:label}[/url]",
+    "description": "HTTPS link with a label"
+  },
+  "Image": {
+    "prefix": "image",
+    "body": "[image]${1:https://}[/image]",
+    "description": "Image by URL (renders as a placeholder)"
+  },
+  "List": {
+    "prefix": "list",
+    "body": ["[list]", "\t[*] ${1:item}", "[/list]"],
+    "description": "Bulleted list"
+  },
+  "Ordered list": {
+    "prefix": "list1",
+    "body": ["[list=1]", "\t[*] ${1:item}", "[/list]"],
+    "description": "Numbered list"
+  },
+  "Quote": {
+    "prefix": "quote",
+    "body": ["[quote]", "\t${1}", "[/quote]"],
+    "description": "Block quote"
+  },
+  "Pine code block": {
+    "prefix": "pine",
+    "body": ["[pine]", "${1}", "[/pine]"],
+    "description": "Pine code block (raw, not parsed)"
+  }
+}

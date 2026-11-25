@@ -37,12 +37,14 @@ function lcovFile(path: string, lines: Array<[number, number]>): string {
 }
 
 describe('check-coverage helpers', () => {
-  test('INCLUDE lists lightweight pure-host dirs (protocol/host/secrets/editors/run)', () => {
+  test('INCLUDE lists lightweight pure-host dirs (protocol/host/secrets/editors/run/preview/post)', () => {
     expect(INCLUDE).toContain('src/protocol/');
     expect(INCLUDE).toContain('src/host/');
     expect(INCLUDE).toContain('src/secrets/');
     expect(INCLUDE).toContain('src/editors/');
     expect(INCLUDE).toContain('src/run/');
+    expect(INCLUDE).toContain('src/preview/');
+    expect(INCLUDE).toContain('src/post/');
     expect(INCLUDE).not.toContain('src/views/');
     expect(INCLUDE).not.toContain('src/live/');
     expect(INCLUDE).not.toContain('src/mcp/');
@@ -54,6 +56,10 @@ describe('check-coverage helpers', () => {
     expect(excluded('webview/vendor/lwc.js')).toBe(true);
     expect(excluded('src/protocol/codec.ts')).toBe(false);
     expect(excluded('src/editors/chart-editor.ts')).toBe(true);
+    expect(excluded('src/post/post-language.ts')).toBe(true);
+    expect(excluded('src/post/post-commands.ts')).toBe(true);
+    expect(excluded('src/post/completions.ts')).toBe(false);
+    expect(excluded('src/post/versioning.ts')).toBe(false);
     expect(excluded('src/editors/chart-document.ts')).toBe(false);
     expect(excluded('src/host/logger.ts')).toBe(false);
     expect(excluded('src/run/orchestrator.ts')).toBe(false);

@@ -17,6 +17,12 @@ Format: **Term** — one line. _Avoid:_ the near-synonym that causes drift.
 - **Engineering** — TODO: what the engineering slice owns, and what it never does.
 - **Identity** — TODO: what the identity slice owns, and what it never does.
 - **Design** — TODO: what the design slice owns, and what it never does.
+- **AXIS Post** — first-class `.post` language (a BBCode-like dialect) for TradingView posts: TextMate grammar, snippets, completions, hover docs and diagnostics, all driven by the same parser the preview uses. _Avoid:_ "post snippet".
+- **.tvpost** — legacy file-extension alias for `.post`; same language, grammar and commands. _Avoid:_ treating it as a separate language.
+- **Post preview** — offline, read-only BBCode renderer webview (`axis.post.openPreview`); no scripts, `default-src 'none'`, `[image]` renders as a placeholder and is never fetched. _Avoid:_ "rendered view".
+- **axis.post.layout** — workspace setting choosing where Post saves go: `root` | `media` | `post` | `per-post` (`posts/<slug>/v<N>/`). _Avoid:_ "save path".
+- **Post version (save-version)** — `axis.post.saveVersion` writes the next `v<N>` snapshot as `draft`; status lives in a sidecar, never in the file name. _Avoid:_ "autosave".
+- **Post status** — lifecycle state of a versioned Post: `draft` | `review` | `published` | `archived`, stored in the version's `.status.json` sidecar. _Avoid:_ "post state".
 
 <!-- oo:glossary:begin -->
 ## Engineering vocabulary

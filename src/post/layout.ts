@@ -244,10 +244,12 @@ export function planPostWrites(input: {
 }): { ok: true; plan: PostWritePlan } | { ok: false; error: string } {
   const slug = slugFromTitle(input.title);
   if (!slug.ok) return slug;
-  if (!acceptVersion(input.version)) {
+  // `save-version` takes the highest existing version (0 when none exist) and
+  // writes the next one, so validate the post-bump value, not the input.
+  const version = input.kind === 'save-version' ? input.version + 1 : input.version;
+  if (!acceptVersion(version)) {
     return { ok: false, error: 'Version must be an integer starting at 1.' };
   }
-  const version = input.kind === 'save-version' ? input.version + 1 : input.version;
   const status: PostStatus = input.kind === 'save-version' ? 'draft' : input.status;
   const imageName = input.imageName.trim();
   const paths = planPostPaths({
@@ -277,56 +279,4 @@ export function planPostWrites(input: {
       imagePath: imageName ? paths.plan.imageFile : null,
     },
   };
-}
-
-export type PostViewMessage =
-  | { type: 'ready' }
-  | { type: 'preview'; body: string }
-  | { type: 'save'; title: string; body: string; imageName: string }
-  | { type: 'saveVersion'; title: string; body: string; imageName: string }
-  | { type: 'setStatus'; status: string; title: string }
-  | { type: 'layoutConfirm'; mode: string }
-  | { type: 'layoutCancel' }
-  | { type: 'attachImage' };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function asString(value: unknown): string | null {
-  return typeof value === 'string' ? value : null;
-}
-
-export function readPostViewMessage(message: unknown): PostViewMessage | null {
-  if (!isRecord(message)) return null;
-  switch (message.type) {
-    case 'ready':
-    case 'layoutCancel':
-    case 'attachImage':
-      return { type: message.type };
-    case 'preview': {
-      const body = asString(message.body);
-      return body === null ? null : { type: 'preview', body };
-    }
-    case 'save':
-    case 'saveVersion': {
-      const title = asString(message.title);
-      const body = asString(message.body);
-      const imageName = asString(message.imageName);
-      if (title === null || body === null || imageName === null) return null;
-      return { type: message.type, title, body, imageName };
-    }
-    case 'setStatus': {
-      const status = asString(message.status);
-      const title = asString(message.title);
-      if (status === null || title === null) return null;
-      return { type: 'setStatus', status, title };
-    }
-    case 'layoutConfirm': {
-      const mode = asString(message.mode);
-      return mode === null ? null : { type: 'layoutConfirm', mode };
-    }
-    default:
-      return null;
-  }
 }

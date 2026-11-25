@@ -17,7 +17,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * `axis.previewPost` webview panel (spec §5). Read-only, no scripts, no
+ * Post preview webview panel (spec §5). Read-only, no scripts, no
  * local resources, no command links. The host pushes complete static
  * documents; the webview has no executable content at all.
  *
@@ -58,10 +58,15 @@ export class PreviewPanel {
     this.refresh = createDebouncer(() => this.render(), DEBOUNCE_MS);
   }
 
-  reveal(): void {
+  /**
+   * Reveal the preview. Pass `ViewColumn.Beside` (default) to open beside the
+   * editor, or `ViewColumn.Active` to replace the active editor column
+   * (Markdown-preview style).
+   */
+  reveal(column: ViewColumn = ViewColumn.Beside): void {
     if (this.disposed) return;
     if (this.panel) {
-      this.panel.reveal(ViewColumn.Beside);
+      this.panel.reveal(column);
       this.bindFromActiveEditor();
       this.render();
       return;
@@ -69,9 +74,9 @@ export class PreviewPanel {
     this.bindFromActiveEditor();
     const title = this.bound?.fileName ? `${PREVIEW_PANEL_TITLE} — ${this.bound.fileName}` : PREVIEW_PANEL_TITLE;
     const panel = window.createWebviewPanel(
-      'axis.previewPost',
+      'axis.post.preview',
       title,
-      ViewColumn.Beside,
+      column,
       {
         enableScripts: false,
         enableCommandUris: false,

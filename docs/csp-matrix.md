@@ -19,7 +19,7 @@ micropip).
 
 ## Enforced (chart primary + AXIS desk + start screen + post preview) — default
 
-| Directive | Chart (`axis.chart`) | Desk (`axis.desk`) | Start (`axis.start`) | Preview (`axis.previewPost`) |
+| Directive | Chart (`axis.chart`) | Desk (`axis.desk`) | Start (`axis.start`) | Preview (`axis.post.openPreview` / `axis.post.openPreviewToSide`) |
 | --- | --- | --- | --- | --- |
 | `default-src` | `'none'` | `'none'` | `'none'` | `'none'` |
 | `base-uri` | `'none'` | `'none'` | `'none'` | `'none'` |
@@ -43,7 +43,7 @@ The chart keeps `style-src 'unsafe-inline'` because the chart runtime sets eleme
 
 The desk and the start screen inline one `<style nonce>` block and do not use `'unsafe-inline'`. They load no extension files. The start screen is the only webview whose `script-src` is a nonce instead of `${webview.cspSource}`. Neither view sets `retainContextWhenHidden`. The extension repaints the document from host state when the view is shown again.
 
-The post preview (`axis.previewPost`, `src/preview/preview-html.ts`) has no script at all — not even a nonce — and no images, fonts, media, objects or frames. It declares `font-src`, `media-src`, `object-src` and `frame-src` as `'none'` in addition to the shared directives. Its single `<style nonce>` carries the preview theme; the body is escaped at render time by `src/preview/render.ts` and the panel sets `enableScripts: false`, `enableCommandUris: false`, `localResourceRoots: []`, `retainContextWhenHidden: false`. The preview never fetches anything; `[image]` renders a placeholder figure with the (escaped) URL as text.
+The post preview (`axis.post.openPreview` / `axis.post.openPreviewToSide`, `src/preview/preview-html.ts`) has no script at all — not even a nonce — and no images, fonts, media, objects or frames. It declares `font-src`, `media-src`, `object-src` and `frame-src` as `'none'` in addition to the shared directives. Its single `<style nonce>` carries the preview theme; the body is escaped at render time by `src/preview/render.ts` and the panel sets `enableScripts: false`, `enableCommandUris: false`, `localResourceRoots: []`, `retainContextWhenHidden: false`. The preview never fetches anything; `[image]` renders a placeholder figure with the (escaped) URL as text.
 
 ## vs AXIS PWA (`public/_headers`)
 
@@ -123,13 +123,14 @@ Notes:
 - `axis.inspectTrade?[barIndex]` decoding in the command handler has **not** been verified in a
   live VS Code session (no visual smoke run yet).
 
-## Post editor (`axis.post`)
+## Post language and preview (`post`, `axis.post.openPreview`)
 
-Sidebar webview from `src/views/post-pane.ts`, painted by `src/post/post-html.ts`. Same paint-only
-network policy as the other panes: `default-src 'none'`, `connect-src 'none'`, `img-src 'none'`,
-`font-src 'none'`. One nonce `<style>` and one nonce `<script>` (`script-src 'nonce-<random>'`,
-`enableScripts: true`, `enableCommandUris` empty). `form-action` stays `'none'`; the layout dialog
-uses `<form method="dialog">` and the script calls `dialog.close()` so a blocked form navigation
-cannot leave the webview. Preview HTML is the existing BBCode renderer (`src/preview/render.ts`);
-`[image]` stays a placeholder and the view never fetches. `retainContextWhenHidden` is set on the
-view provider so the editor draft survives a sidebar switch.
+There is no Post webview anymore: the sidebar Post view (`axis.post`) was removed. `.post` /
+`.tvpost` files are a plain editor language (grammar, snippets, completions, hover, diagnostics —
+no webviews, no CSP surface). Two commands open the same preview panel as before:
+`axis.post.openPreview` (reveals in the active column) and `axis.post.openPreviewToSide`
+(reveals beside the editor, `ViewColumn.Beside`). The panel keeps the CSP documented in the
+preview row above: `default-src 'none'`, one nonced `<style>`, no scripts, no images, no network;
+`[image]` stays a placeholder. The panel id is now `axis.post.preview` and the CSP is unchanged
+from the previous `axis.previewPost` panel. The save flow (`axis.post.saveVersion`,
+`axis.post.setStatus`, `axis.post.chooseLayout`) is host-side file I/O only; no webview is involved.

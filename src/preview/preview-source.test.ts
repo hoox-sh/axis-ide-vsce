@@ -30,6 +30,16 @@ describe('resolvePreviewSource', () => {
     expect(out).toEqual({ kind: 'file', badge: '.tvpost', text: 'full', fileName: 'notes.tvpost' });
   });
 
+  test('.post file previews whole document', () => {
+    const out = resolvePreviewSource({ fileName: '/home/a/draft.post', text: 'doc' });
+    expect(out).toEqual({ kind: 'file', badge: '.post', text: 'doc', fileName: 'draft.post' });
+  });
+
+  test('.POST extension is case-insensitive', () => {
+    const out = resolvePreviewSource({ fileName: 'draft.POST', text: 'doc' });
+    expect(out).toEqual({ kind: 'file', badge: '.post', text: 'doc', fileName: 'draft.POST' });
+  });
+
   test('.tvpost file previews whole document', () => {
     const out = resolvePreviewSource({ fileName: 'C:\\posts\\draft.tvpost', text: 'doc' });
     expect(out).toEqual({ kind: 'file', badge: '.tvpost', text: 'doc', fileName: 'draft.tvpost' });

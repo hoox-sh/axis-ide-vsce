@@ -19,11 +19,13 @@
 import { describe, expect, test } from 'bun:test';
 import { DESK_ACTIONS } from '../host/desk';
 import {
+  acceptImageName,
   LAYOUT_CHOICES,
   layoutChoiceResult,
+  parseStatus,
   planPostPaths,
   planPostWrites,
-  readPostViewMessage,
+  safeRelativeParts,
   slugFromTitle,
   statusSidecarText,
 } from './layout';
@@ -149,23 +151,96 @@ describe('layout choice', () => {
   });
 });
 
-describe('post view messages', () => {
-  test('reads known messages and drops anything else', () => {
-    expect(readPostViewMessage({ type: 'layoutCancel' })).toEqual({ type: 'layoutCancel' });
-    expect(readPostViewMessage({ type: 'save', title: 'A', body: 'B', imageName: '' })).toEqual({
-      type: 'save',
-      title: 'A',
-      body: 'B',
-      imageName: '',
-    });
-    expect(readPostViewMessage({ type: 'save', title: 'A' })).toBeNull();
-    expect(readPostViewMessage(null)).toBeNull();
+describe('desk Panes', () => {
+  test('no longer includes Post (the Post sidebar was removed)', () => {
+    const panes = DESK_ACTIONS.find((group) => group.id === 'panes');
+    expect(panes?.actions.some((action) => action.command === 'axis.post.show')).toBe(false);
   });
 });
 
-describe('desk Panes', () => {
-  test('includes Post', () => {
-    const panes = DESK_ACTIONS.find((group) => group.id === 'panes');
-    expect(panes?.actions).toContainEqual({ label: 'Post', command: 'axis.post.show' });
+describe('parseStatus', () => {
+  test('accepts the four known statuses and rejects anything else', () => {
+    expect(parseStatus('draft')).toBe('draft');
+    expect(parseStatus('review')).toBe('review');
+    expect(parseStatus('published')).toBe('published');
+    expect(parseStatus('archived')).toBe('archived');
+    expect(parseStatus('Draft')).toBeNull();
+    expect(parseStatus('')).toBeNull();
+    expect(parseStatus(7)).toBeNull();
+    expect(parseStatus(null)).toBeNull();
+  });
+});
+
+describe('acceptImageName', () => {
+  test('rejects drive letters and characters outside the image name class', () => {
+    expect(acceptImageName('C:evil.png').ok).toBe(false);
+    expect(acceptImageName('bad name!.png').ok).toBe(false);
+    expect(acceptImageName('..').ok).toBe(false);
+    expect(acceptImageName('../x.png').ok).toBe(false);
+    expect(acceptImageName('plain.png')).toEqual({ ok: true, name: 'plain.png' });
+  });
+});
+
+describe('safeRelativeParts', () => {
+  test('rejects absolute paths, drive letters, empty segments and traversal', () => {
+    expect(safeRelativeParts('/abs/path')).toBeNull();
+    expect(safeRelativeParts('\\\\server\\share')).toBeNull();
+    expect(safeRelativeParts('C:/abs')).toBeNull();
+    expect(safeRelativeParts('')).toBeNull();
+    expect(safeRelativeParts('a//b')).toBeNull();
+    expect(safeRelativeParts('a/./b')).toBeNull();
+    expect(safeRelativeParts('a/../b')).toBeNull();
+    expect(safeRelativeParts('a\\b')).toBeNull();
+    expect(safeRelativeParts('posts/my-post/v1/post.tvpost')).toEqual([
+      'posts',
+      'my-post',
+      'v1',
+      'post.tvpost',
+    ]);
+  });
+});
+
+describe('planPostWrites validation', () => {
+  test('save-version with zero existing versions writes v1', () => {
+    const first = planPostWrites({
+      mode: 'root',
+      title: 'My Post',
+      body: 'body',
+      version: 0,
+      status: 'draft',
+      kind: 'save-version',
+      imageName: '',
+    });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    expect(first.plan.version).toBe(1);
+    expect(first.plan.status).toBe('draft');
+    expect(first.plan.postFile).toBe('my-post.v1.tvpost');
+  });
+
+  test('save-version rejects a bump that lands below 1', () => {
+    const bad = planPostWrites({
+      mode: 'root',
+      title: 'My Post',
+      body: 'body',
+      version: -1,
+      status: 'draft',
+      kind: 'save-version',
+      imageName: '',
+    });
+    expect(bad.ok).toBe(false);
+  });
+
+  test('rejects a non-integer or zero version before planning', () => {
+    const base = {
+      mode: 'root' as const,
+      title: 'My Post',
+      body: 'body',
+      status: 'draft' as const,
+      kind: 'save' as const,
+      imageName: '',
+    };
+    expect(planPostWrites({ ...base, version: 0 }).ok).toBe(false);
+    expect(planPostWrites({ ...base, version: 1.5 }).ok).toBe(false);
   });
 });

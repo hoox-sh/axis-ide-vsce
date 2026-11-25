@@ -89,7 +89,8 @@
     "onView:axis.desk",
     "onDebug:axis-bar",
     "workspaceContains:**/*.axis.json",
-    "onCommand:axis.previewPost",
+    "onCommand:axis.post.openPreview",
+    "onCommand:axis.post.openPreviewToSide",
     "onCommand:axis.strategy.show",
     "onCommand:axis.strategy.copyCsv",
     "onCommand:axis.logs.show",
@@ -100,13 +101,47 @@
     "onView:axis.logs",
     "onView:axis.glyphs",
     "onView:axis.colors",
-    "onCommand:axis.post.show",
+    "onCommand:axis.post.saveVersion",
+    "onCommand:axis.post.setStatus",
     "onCommand:axis.post.chooseLayout",
-    "onView:axis.post",
+    "onLanguage:post",
     "onCommand:axis.addTypeDeclarations"
   ],
   "main": "./out/extension.js",
   "contributes": {
+    "languages": [
+      {
+        "id": "post",
+        "aliases": [
+          "AXIS Post",
+          "Post"
+        ],
+        "extensions": [
+          ".post",
+          ".tvpost"
+        ],
+        "icon": "./media/icons/post.svg",
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "post",
+        "scopeName": "source.post",
+        "path": "./syntaxes/post.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "post",
+        "path": "./snippets/post.json"
+      }
+    ],
+    "configurationDefaults": {
+      "[post]": {
+        "editor.wordWrap": "on"
+      }
+    },
     "customEditors": [
       {
         "viewType": "axis.chart",
@@ -142,13 +177,6 @@
           "id": "axis.desk",
           "name": "Chart",
           "contextualTitle": "AXIS Chart",
-          "visibility": "visible"
-        },
-        {
-          "type": "webview",
-          "id": "axis.post",
-          "name": "Post",
-          "contextualTitle": "AXIS Post",
           "visibility": "visible"
         }
       ],
@@ -326,9 +354,16 @@
         "category": "AXIS"
       },
       {
-        "command": "axis.previewPost",
-        "title": "AXIS: Preview Post",
-        "category": "AXIS"
+        "command": "axis.post.openPreview",
+        "title": "Open Post Preview",
+        "category": "AXIS",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "axis.post.openPreviewToSide",
+        "title": "Open Post Preview to the Side",
+        "category": "AXIS",
+        "icon": "$(split-horizontal)"
       },
       {
         "command": "axis.strategy.show",
@@ -364,8 +399,13 @@
         "category": "AXIS"
       },
       {
-        "command": "axis.post.show",
-        "title": "Show Post",
+        "command": "axis.post.saveVersion",
+        "title": "Save Post Version",
+        "category": "AXIS"
+      },
+      {
+        "command": "axis.post.setStatus",
+        "title": "Set Post Status",
         "category": "AXIS"
       },
       {
@@ -453,6 +493,16 @@
           "command": "axis.addTypeDeclarations",
           "when": "resourceLangId == pinescript || resourceExtname == .pyne || resourceExtname == .pine || resourceExtname == .pinev5 || resourceExtname == .pinev6 || resourceExtname == .pinescript",
           "group": "navigation@3"
+        },
+        {
+          "command": "axis.post.openPreview",
+          "when": "resourceLangId == post",
+          "group": "navigation@1"
+        },
+        {
+          "command": "axis.post.openPreviewToSide",
+          "when": "resourceLangId == post",
+          "group": "navigation@2"
         }
       ],
       "editor/context": [
@@ -467,8 +517,8 @@
           "group": "axis@2"
         },
         {
-          "command": "axis.previewPost",
-          "when": "editorHasSelection || resourceExtname == .tvpost",
+          "command": "axis.post.openPreviewToSide",
+          "when": "resourceLangId == post || resourceExtname == .post || resourceExtname == .tvpost",
           "group": "navigation@9"
         },
         {
@@ -569,8 +619,18 @@
           "command": "axis.engine.menu"
         },
         {
-          "command": "axis.previewPost",
-          "when": "editorTextFocus"
+          "command": "axis.post.openPreview"
+        },
+        {
+          "command": "axis.post.openPreviewToSide"
+        },
+        {
+          "command": "axis.post.saveVersion",
+          "when": "editorLangId == post"
+        },
+        {
+          "command": "axis.post.setStatus",
+          "when": "editorLangId == post"
         },
         {
           "command": "axis.strategy.show"
@@ -1191,7 +1251,7 @@
               "post",
               "per-post"
             ],
-            "markdownDescription": "Where the Post view saves a post and its images. Unset until you choose in the Post view. `root`: post and images in the workspace root. `media`: post in the root, images in `media/`. `post`: both under `post/`. `per-post`: `posts/<slug>/v<N>/`. Changing this does not move files already written."
+            "markdownDescription": "Where `AXIS: Save Post Version` and `AXIS: Set Post Status` write a post and its images. Unset until you run either command or `AXIS: Choose Post Save Layout`. `root`: post and images in the workspace root. `media`: post in the root, images in `media/`. `post`: both under `post/`. `per-post`: `posts/<slug>/v<N>/`. Changing this does not move files already written."
           }
         }
       }

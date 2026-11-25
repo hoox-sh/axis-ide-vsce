@@ -24,7 +24,7 @@
 
 export type PreviewSource =
   | { kind: 'selection'; badge: 'Selection'; text: string; fileName: string }
-  | { kind: 'file'; badge: '.tvpost' | 'Whole file'; text: string; fileName: string }
+  | { kind: 'file'; badge: '.post' | '.tvpost' | 'Whole file'; text: string; fileName: string }
   | { kind: 'empty' };
 
 export interface PreviewSourceInput {
@@ -46,7 +46,7 @@ export function baseName(fileName: string): string {
 /**
  * Resolution order (spec §5.2):
  * 1. Non-empty selection wins (badge "Selection").
- * 2. `.tvpost` file → whole document (badge ".tvpost").
+ * 2. `.post` / `.tvpost` file → whole document (badge ".post" / ".tvpost").
  * 3. `.txt` / `.md` file → whole document (badge "Whole file").
  * 4. Anything else (or no editor) → empty state.
  */
@@ -59,6 +59,9 @@ export function resolvePreviewSource(input: PreviewSourceInput): PreviewSource {
   if (name.length === 0) return { kind: 'empty' };
   const lower = name.toLowerCase();
   const text = input.text ?? '';
+  if (lower.endsWith('.post')) {
+    return { kind: 'file', badge: '.post', text, fileName: name };
+  }
   if (lower.endsWith('.tvpost')) {
     return { kind: 'file', badge: '.tvpost', text, fileName: name };
   }
