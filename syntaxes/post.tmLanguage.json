@@ -6,19 +6,20 @@
   "patterns": [
     { "include": "#pine-block" },
     { "include": "#list-marker" },
-    { "include": "#tag" },
+    { "include": "#tag-open" },
+    { "include": "#tag-close" },
     { "include": "#entity" }
   ],
   "repository": {
     "pine-block": {
       "name": "meta.embedded.block.post",
-      "begin": "(\\[)(pine)(\\])",
+      "begin": "(\\[)((?i:pine))(\\])",
       "beginCaptures": {
         "1": { "name": "punctuation.definition.tag.begin.post" },
         "2": { "name": "entity.name.tag.post" },
         "3": { "name": "punctuation.definition.tag.end.post" }
       },
-      "end": "(\\[)(/)(pine)(\\])",
+      "end": "(\\[)(/)((?i:pine))(\\])",
       "endCaptures": {
         "1": { "name": "punctuation.definition.tag.begin.post" },
         "2": { "name": "punctuation.definition.tag.begin.post" },
@@ -35,15 +36,23 @@
         "3": { "name": "punctuation.definition.tag.end.post" }
       }
     },
-    "tag": {
-      "match": "(\\[)(/)?(?i:b|i|s|url|quote|image|list)(?:(=)([^\\]\\n]*))?(\\s*)(\\])",
+    "tag-open": {
+      "match": "(\\[)((?i:b|i|s|url|quote|image|list|pine))(?:(=)([^\\]\\n]*))?(\\s*)(\\])",
+      "captures": {
+        "1": { "name": "punctuation.definition.tag.begin.post" },
+        "2": { "name": "entity.name.tag.post" },
+        "3": { "name": "keyword.operator.assignment.post" },
+        "4": { "name": "string.unquoted.attribute-value.post" },
+        "6": { "name": "punctuation.definition.tag.end.post" }
+      }
+    },
+    "tag-close": {
+      "match": "(\\[)(/)((?i:b|i|s|url|quote|image|list|pine))(\\s*)(\\])",
       "captures": {
         "1": { "name": "punctuation.definition.tag.begin.post" },
         "2": { "name": "punctuation.definition.tag.begin.post" },
         "3": { "name": "entity.name.tag.post" },
-        "4": { "name": "keyword.operator.assignment.post" },
-        "5": { "name": "string.unquoted.attribute-value.post" },
-        "7": { "name": "punctuation.definition.tag.end.post" }
+        "5": { "name": "punctuation.definition.tag.end.post" }
       }
     },
     "entity": {

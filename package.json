@@ -1293,6 +1293,8 @@
     "esbuild": "^0.25.1",
     "mocha": "^11.1.0",
     "typescript": "^5.8.2",
-    "vite": "^6.2.0"
+    "vite": "^6.2.0",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.3.2"
   }
 }
