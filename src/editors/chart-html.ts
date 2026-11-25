@@ -209,10 +209,10 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
       <div id="chart-inputs-fields" class="chart-inputs__fields"></div>
       <p id="chart-inputs-errors" class="chart-inputs__announcer" aria-live="polite"></p>
       <footer class="chart-modal__foot">
-        <button type="button" id="chart-inputs-dismiss" class="chart-toolbar__btn" title="Dismiss inputs" aria-label="Dismiss inputs">Close</button>
-        <button type="button" id="chart-inputs-apply" class="chart-toolbar__btn" title="Apply these values and run" aria-label="Apply these values and run">${axisIconLabel('apply', 'Apply', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
-        <button type="button" id="chart-inputs-confirm-cancel" class="chart-toolbar__btn" title="Back to inputs" aria-label="Back to inputs" hidden>Back</button>
-        <button type="button" id="chart-inputs-confirm-run" class="chart-toolbar__btn" title="Confirm these values and run" aria-label="Confirm these values and run" hidden>${axisIconLabel('apply', 'Apply and run', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
+        <button type="button" id="chart-inputs-dismiss" class="chart-toolbar__btn chart-modal__btn chart-modal__btn--ghost" title="Cancel and close">Cancel</button>
+        <button type="button" id="chart-inputs-apply" class="chart-toolbar__btn chart-modal__btn chart-modal__btn--primary" title="Apply these values and run" aria-label="Apply these values and run">${axisIconLabel('apply', 'Apply', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
+        <button type="button" id="chart-inputs-confirm-cancel" class="chart-toolbar__btn chart-modal__btn chart-modal__btn--ghost" title="Back to inputs" aria-label="Back to inputs" hidden>Back</button>
+        <button type="button" id="chart-inputs-confirm-run" class="chart-toolbar__btn chart-modal__btn chart-modal__btn--primary" title="Confirm these values and run" aria-label="Confirm these values and run" hidden>${axisIconLabel('apply', 'Apply and run', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
       </footer>
     </dialog>
   </div>

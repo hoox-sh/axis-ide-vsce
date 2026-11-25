@@ -28,7 +28,9 @@ describe('PREVIEW_CSS', () => {
       '--pv-leading: 28px',
       '--pv-measure: 800px',
       '--pv-bg: #ffffff',
-      '--pv-link: #2457c5',
+      '--pv-link: #2962ff',
+      '--pv-code: 16px',
+      '--pv-code-leading: 24px',
     ]) {
       expect(PREVIEW_CSS).toContain(token);
     }
@@ -37,7 +39,7 @@ describe('PREVIEW_CSS', () => {
   test('has a dark token set via body.vscode-dark and prefers-color-scheme', () => {
     expect(PREVIEW_CSS).toContain('body.vscode-dark');
     expect(PREVIEW_CSS).toContain('@media (prefers-color-scheme: dark)');
-    expect(PREVIEW_CSS).toContain('--pv-bg: #16181d');
+    expect(PREVIEW_CSS).toContain('--pv-bg: #000000');
   });
 
   test('declares color-scheme and never loads remote assets', () => {
