@@ -205,6 +205,7 @@ import { strategyTradesCsv } from './shared/strategy-metrics';
 import { PreviewPanel } from './preview/preview-panel';
 import { registerPostLanguage } from './post/post-language';
 import { choosePostLayout, savePostVersion, setPostStatus } from './post/post-commands';
+import { createPostPreview } from './post/create';
 import { type StartPanel, registerStartPanel } from './views/start-panel';
 import { probeHost, runStartChoice } from './host/start-apply';
 import {
@@ -260,6 +261,7 @@ export const COMMANDS = {
   postSaveVersion: 'axis.post.saveVersion',
   postSetStatus: 'axis.post.setStatus',
   postChooseLayout: 'axis.post.chooseLayout',
+  postCreate: 'axis.post.create',
   addTypeDeclarations: 'axis.addTypeDeclarations',
 } as const;
 
@@ -2641,6 +2643,7 @@ export function activate(context: ExtensionContext): void {
     commands.registerCommand(COMMANDS.postSaveVersion, () => savePostVersion()),
     commands.registerCommand(COMMANDS.postSetStatus, () => setPostStatus()),
     commands.registerCommand(COMMANDS.postChooseLayout, () => choosePostLayout()),
+    commands.registerCommand(COMMANDS.postCreate, () => createPostPreview()),
     commands.registerCommand(COMMANDS.addTypeDeclarations, () => addTypeDeclarationsCommand()),
     commands.registerCommand(COMMANDS.logsClear, () => clearRunResultLogs()),
     commands.registerCommand(COMMANDS.strategyCopyCsv, () => copyStrategyCsvCommand()),

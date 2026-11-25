@@ -34,6 +34,12 @@ export interface PreviewSourceInput {
   selection?: string;
   /** Full text of the active document. */
   text?: string;
+  /**
+   * Editor language id of the active document, when known. Untitled `post`
+   * documents have no `.post` file name, so the language id is what routes
+   * them to the whole-file path.
+   */
+  languageId?: string;
 }
 
 /** Base name without directories or drive prefixes. */
@@ -48,17 +54,18 @@ export function baseName(fileName: string): string {
  * 1. Non-empty selection wins (badge "Selection").
  * 2. `.post` / `.tvpost` file → whole document (badge ".post" / ".tvpost").
  * 3. `.txt` / `.md` file → whole document (badge "Whole file").
- * 4. Anything else (or no editor) → empty state.
+ * 4. Untitled `post` language documents (no `.post` name to sniff) → whole
+ *    document (badge ".post").
+ * 5. Anything else (or no editor) → empty state.
  */
 export function resolvePreviewSource(input: PreviewSourceInput): PreviewSource {
   const selection = input.selection ?? '';
   const name = input.fileName ? baseName(input.fileName) : '';
+  const text = input.text ?? '';
   if (selection.trim().length > 0) {
     return { kind: 'selection', badge: 'Selection', text: selection, fileName: name };
   }
-  if (name.length === 0) return { kind: 'empty' };
   const lower = name.toLowerCase();
-  const text = input.text ?? '';
   if (lower.endsWith('.post')) {
     return { kind: 'file', badge: '.post', text, fileName: name };
   }
@@ -67,6 +74,9 @@ export function resolvePreviewSource(input: PreviewSourceInput): PreviewSource {
   }
   if (lower.endsWith('.txt') || lower.endsWith('.md')) {
     return { kind: 'file', badge: 'Whole file', text, fileName: name };
+  }
+  if (input.languageId === 'post') {
+    return { kind: 'file', badge: '.post', text, fileName: name };
   }
   return { kind: 'empty' };
 }

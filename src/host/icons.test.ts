@@ -82,6 +82,7 @@ describe('axis icons', () => {
     expect(deskActionIcon('axis.stopRun')).toBe('stop');
     expect(deskActionIcon('axis.openChart')).toBe('chart');
     expect(deskActionIcon('axis.pickData')).toBe('data');
+    expect(deskActionIcon('axis.post.create')).toBe('text');
     expect(deskActionIcon('axis.debug.start')).toBe('debug-start');
     expect(deskActionIcon('axis.debug.stepBar')).toBe('debug-step');
     expect(deskActionIcon('axis.debug.toggleBarBreakpoint')).toBe('breakpoint');

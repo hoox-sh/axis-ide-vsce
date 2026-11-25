@@ -236,6 +236,8 @@ export function deskActionIcon(command: string): AxisIconId | undefined {
       return 'chart';
     case 'axis.pickData':
       return 'data';
+    case 'axis.post.create':
+      return 'text';
     case 'axis.debug.start':
       return 'debug-start';
     case 'axis.debug.stepBar':

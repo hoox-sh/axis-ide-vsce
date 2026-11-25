@@ -130,6 +130,7 @@ export class PreviewPanel {
       fileName,
       selection: doc.getText(editor.selection),
       text: doc.getText(),
+      languageId: doc.languageId,
     });
     if (resolved.kind === 'empty') {
       this.bound = { kind: 'empty', uriString: doc.uri.toString(), fileName, badge: '', lastText: '' };

@@ -25,6 +25,33 @@ describe('resolvePreviewSource', () => {
     expect(out).toEqual({ kind: 'selection', badge: 'Selection', text: '[b]hi[/b]', fileName: 'notes.tvpost' });
   });
 
+  test('selection wins over the untitled post language id', () => {
+    const out = resolvePreviewSource({
+      fileName: 'Untitled-1',
+      languageId: 'post',
+      selection: '[b]hi[/b]',
+      text: 'full',
+    });
+    expect(out).toEqual({ kind: 'selection', badge: 'Selection', text: '[b]hi[/b]', fileName: 'Untitled-1' });
+  });
+
+  test('untitled post document resolves to whole file with .post badge', () => {
+    const out = resolvePreviewSource({ fileName: 'Untitled-1', languageId: 'post', text: 'doc' });
+    expect(out).toEqual({ kind: 'file', badge: '.post', text: 'doc', fileName: 'Untitled-1' });
+  });
+
+  test('untitled post with no fileName at all still resolves via language id', () => {
+    const out = resolvePreviewSource({ languageId: 'post', text: 'doc' });
+    expect(out).toEqual({ kind: 'file', badge: '.post', text: 'doc', fileName: '' });
+  });
+
+  test('non-post untitled document stays empty', () => {
+    expect(resolvePreviewSource({ fileName: 'Untitled-1', languageId: 'pine', text: 'code' })).toEqual({
+      kind: 'empty',
+    });
+    expect(resolvePreviewSource({ languageId: 'markdown', text: 'doc' })).toEqual({ kind: 'empty' });
+  });
+
   test('whitespace-only selection falls through to the file', () => {
     const out = resolvePreviewSource({ fileName: 'notes.tvpost', selection: '   \n ', text: 'full' });
     expect(out).toEqual({ kind: 'file', badge: '.tvpost', text: 'full', fileName: 'notes.tvpost' });

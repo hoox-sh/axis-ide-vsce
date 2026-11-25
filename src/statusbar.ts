@@ -55,7 +55,6 @@ export const POPUP_ITEMS = [
   { label: 'Glyphs', command: 'axis.glyphs.show' },
   { label: 'Strategy Results', command: 'axis.strategy.show' },
   { label: 'Set Pro API Key', command: 'axis.secrets.setProKey' },
-  { label: 'Set Worker Key (CF)', command: 'axis.secrets.setWorkerKey' },
   { label: 'Clear Stored Secrets', command: 'axis.secrets.clear' },
   { label: 'Start Bar Debug', command: 'axis.debug.start' },
   { label: 'Step Bar', command: 'axis.debug.stepBar' },

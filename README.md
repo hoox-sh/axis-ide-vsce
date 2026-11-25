@@ -73,13 +73,13 @@ Sample candles are the default, so a fresh install paints and runs without calli
 
 ## AXIS side panel
 
-The **AXIS** icon on the activity bar opens the chart desk. It shows the symbol, the timeframe, where the bars come from (**CSV**, **Sample**, **Coinbase**, or **Bybit**), and the engine. Run, Stop, Open Chart, Pick Data, bar debug, and the engine menu are buttons on that panel. The same Run and Open Chart actions sit in the panel's title bar.
+The **AXIS** icon on the activity bar opens the chart desk. It shows the symbol, the timeframe, where the bars come from (**CSV**, **Sample**, **Coinbase**, or **Bybit**), and the engine. Run, Stop, Open Chart, Pick Data, bar debug, the engine menu, and **Create Post (Preview)** (Post group) are buttons on that panel. The same Run and Open Chart actions sit in the panel's title bar.
 
 ## Post files
 
 `.post` and `.tvpost` files are a first-class language. You get tag completions, hover docs, and diagnostics for the BBCode subset (`[b]`, `[i]`, `[s]`, `[url=]`, `[pine]`, `[list]`, `[list=1]`, `[*]`, `[quote]`, `[image]`) — driven by the same parser that renders the preview, so the editor never warns about something the preview accepts. Unknown tags render as literal text in the preview, and `[pine]` blocks are raw.
 
-**AXIS: Open Post Preview** shows the rendered file. **AXIS: Open Post Preview to the Side** opens it next to the editor, Markdown-preview style. The preview is offline and read-only; `[image]` renders a placeholder and nothing is ever fetched.
+**AXIS: Create Post (Preview)** (also the desk sidebar's **Post** group) opens an untitled `post` document seeded with a short starter scaffold and shows the preview to the side — no save required. **AXIS: Open Post Preview** shows the rendered file. **AXIS: Open Post Preview to the Side** opens it next to the editor, Markdown-preview style. The preview is offline and read-only; `[image]` renders a placeholder and nothing is ever fetched.
 
 Ctrl+S saves a `.post` file like any other file. When you want a versioned snapshot, **AXIS: Save Post Version** writes the next `v<N>` next to the post; **AXIS: Set Post Status** (`draft`, `review`, `published`, `archived`) writes a `.status.json` sidecar (never part of the file name); **AXIS: Choose Post Save Layout** picks where versions go — workspace root, `media/`, `post/`, or `posts/<slug>/v<N>/` (stored in `axis.post.layout`). Cancelling the layout dialog writes nothing. To embed an image, use `[image]https://…[/image]`; there is no upload button.
 

@@ -128,6 +128,11 @@ export const DESK_ACTIONS: readonly DeskActionGroup[] = [
     ],
   },
   {
+    id: 'post',
+    title: 'Post',
+    actions: [{ label: 'Create Post (Preview)', command: 'axis.post.create' }],
+  },
+  {
     id: 'engine',
     title: 'Engine',
     actions: [
@@ -143,7 +148,6 @@ export const DESK_ACTIONS: readonly DeskActionGroup[] = [
       { label: 'Walkthrough', command: 'axis.openWalkthroughFixture' },
       { label: 'Profiler', command: 'axis.profiler.show' },
       { label: 'Pro Key', command: 'axis.secrets.setProKey' },
-      { label: 'Worker Key', command: 'axis.secrets.setWorkerKey' },
       { label: 'Clear Secrets', command: 'axis.secrets.clear' },
       { label: 'All Commands', command: 'axis.statusbar.showPopup' },
     ],

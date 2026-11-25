@@ -71,7 +71,6 @@ const EXPECTED_COMMANDS = [
   'axis.runScriptSilent',
   'axis.compareEngines',
   'axis.secrets.setProKey',
-  'axis.secrets.setWorkerKey',
   'axis.secrets.clear',
   'axis.stopRun',
   'axis.showRunOutput',
@@ -103,8 +102,16 @@ const EXPECTED_COMMANDS = [
   'axis.post.saveVersion',
   'axis.post.setStatus',
   'axis.post.chooseLayout',
+  'axis.post.create',
   'axis.addTypeDeclarations',
 ] as const;
+/**
+ * Commands whose `onCommand` activation event is intentionally kept even
+ * though the command is no longer contributed to the palette — kept for
+ * programmatic / LM-tool callers. `axis.secrets.setWorkerKey` stays registered
+ * (src/extension.ts) and activatable; only the palette entry was removed.
+ */
+const KEPT_ACTIVATION_ONLY = ['onCommand:axis.secrets.setWorkerKey'] as const;
 const EXPECTED_SETTINGS = [
   'axis.telemetry.offline',
   'axis.engine.mode',
@@ -241,6 +248,9 @@ suite('AXIS IDE Extension Structure', () => {
         `missing onCommand activation for ${id}`,
       );
     }
+    for (const event of KEPT_ACTIVATION_ONLY) {
+      assert.ok(events.includes(event), `missing kept activation event ${event}`);
+    }
     for (const glob of EXPECTED_WORKSPACE_CONTAINS) {
       assert.ok(events.includes(glob), `missing activationEvent ${glob}`);
     }
@@ -248,6 +258,7 @@ suite('AXIS IDE Extension Structure', () => {
       [...events].sort(),
       [
         ...EXPECTED_COMMANDS.map((id) => `onCommand:${id}`),
+        ...KEPT_ACTIVATION_ONLY,
         `onCustomEditor:${CHART_VIEW_TYPE}`,
         'onDebug:axis-bar',
         ...EXPECTED_ON_VIEWS,
@@ -576,6 +587,12 @@ suite('AXIS IDE Extension Activation', () => {
     for (const id of EXPECTED_COMMANDS) {
       assert.ok(commands.includes(id), `Command not registered: ${id}`);
     }
+    // Palette contribution removed, but the command stays registered for
+    // programmatic / LM-tool callers.
+    assert.ok(
+      commands.includes('axis.secrets.setWorkerKey'),
+      'axis.secrets.setWorkerKey must stay registered (palette entry removed, command kept)',
+    );
   });
 
   test('axis.openChart without active Pine returns clear error (no await UI)', async () => {

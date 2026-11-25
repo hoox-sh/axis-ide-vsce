@@ -104,6 +104,7 @@
     "onCommand:axis.post.saveVersion",
     "onCommand:axis.post.setStatus",
     "onCommand:axis.post.chooseLayout",
+    "onCommand:axis.post.create",
     "onLanguage:post",
     "onCommand:axis.addTypeDeclarations"
   ],
@@ -245,12 +246,6 @@
       {
         "command": "axis.secrets.setProKey",
         "title": "Set Pro API Key",
-        "category": "AXIS",
-        "icon": "$(key)"
-      },
-      {
-        "command": "axis.secrets.setWorkerKey",
-        "title": "Set Worker API Key (CF)",
         "category": "AXIS",
         "icon": "$(key)"
       },
@@ -412,6 +407,12 @@
         "command": "axis.post.chooseLayout",
         "title": "Choose Post Save Layout",
         "category": "AXIS"
+      },
+      {
+        "command": "axis.post.create",
+        "title": "Create Post (Preview)",
+        "category": "AXIS",
+        "icon": "$(new-file)"
       },
       {
         "command": "axis.addTypeDeclarations",

@@ -78,6 +78,7 @@ Palette / contributed commands only (`package.json` `contributes.commands`). Do 
 | Compare Engines | `axis.compareEngines` |
 | Pick Data | `axis.pickData` |
 | Inspect Selected Trade | `axis.inspectTrade` |
+| Create Post (Preview) | `axis.post.create` (untitled `post` doc from a starter scaffold + side preview) |
 | Post preview (beside / active column) | `axis.post.openPreviewToSide` / `axis.post.openPreview` |
 | Save Post version / set status | `axis.post.saveVersion` / `axis.post.setStatus` |
 | Choose Post save layout | `axis.post.chooseLayout` |
@@ -87,7 +88,7 @@ Palette / contributed commands only (`package.json` `contributes.commands`). Do 
 | Profiler | `axis.profiler.show` / `axis.profiler.toggle` |
 | Install / engine menu | `axis.engine.setup`, `axis.engine.menu`, `axis.engine.start` / `axis.engine.stop` / `axis.engine.status` |
 | Bar debug | `axis.debug.start`, `axis.debug.stepBar`, `axis.debug.toggleBarBreakpoint` |
-| Secrets (Pro / Worker keys) | `axis.secrets.setProKey`, `axis.secrets.setWorkerKey`, `axis.secrets.clear` |
+| Secrets (Pro / Worker keys) | `axis.secrets.setProKey`, `axis.secrets.setWorkerKey` (programmatic / LM callers only — no palette, desk, or status-bar entry), `axis.secrets.clear` |
 | Status / walkthrough | `axis.statusbar.showPopup`, `axis.statusbar.toggle`, `axis.openWalkthroughFixture` |
 
 Hard dependency: `extensionDependencies: ["hoox-sh.pyne"]`.

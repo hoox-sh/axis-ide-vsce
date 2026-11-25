@@ -63,6 +63,8 @@ export const EXCLUDE = [
   // VS Code API glue for the Post language — pure helpers are covered instead.
   'post/post-language.ts',
   'post/post-commands.ts',
+  // VS Code API glue (open doc, show, executeCommand) — no pure logic to unit-test.
+  'post/create.ts',
 ];
 
 export function normalize(file) {

@@ -252,6 +252,20 @@ describe('desk labels', () => {
     expect(labels).toContain('Install Local');
     expect(labels).toContain('Profiler');
   });
+
+  test('post group exposes Create Post (Preview); Worker Key desk action is gone', () => {
+    const post = DESK_ACTIONS.find((group) => group.id === 'post');
+    expect(post).toBeDefined();
+    expect(post?.title).toBe('Post');
+    expect(post?.actions).toEqual([
+      { label: 'Create Post (Preview)', command: 'axis.post.create' },
+    ]);
+    const commands = DESK_ACTIONS.flatMap((group) => group.actions.map((action) => action.command));
+    expect(commands).toContain('axis.post.create');
+    expect(commands).not.toContain('axis.secrets.setWorkerKey');
+    expect(deskCommandIds()).toContain('axis.post.create');
+    expect(deskCommandIds()).not.toContain('axis.secrets.setWorkerKey');
+  });
 });
 
 describe('desk webview options', () => {
