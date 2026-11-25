@@ -18,8 +18,8 @@
 
 /**
  * Thin Pro `/run` HTTP adapter (PR-06). Injectable fetch for unit tests.
- * Body: `{ script, data, mode, symbol?, inputs?, timeframe?, from_bar?, to_bar? }`.
- * `timeframe` is retried off once on Flask `UNKNOWN_FIELDS` (schema landing in parallel).
+ * Body: `{ script, data, mode, symbol?, inputs?, timeframe?, from_bar?, to_bar?, libraries? }`.
+ * `libraries` is omitted when missing or empty. The `UNKNOWN_FIELDS` retry deletes only `timeframe`.
  */
 
 import type { OhlcvBar } from '../host/mock-bars';
@@ -84,6 +84,12 @@ export interface EngineHttpRequest {
   /** Inclusive envelope end (bar index). Omitted when unset. */
   toBar?: number;
   /**
+   * Pine library sources for `import namespace/name/version`.
+   * Omitted from the body when missing or empty. Not stripped on the
+   * `UNKNOWN_FIELDS` retry (that retry deletes only `timeframe`).
+   */
+  libraries?: EngineRunLibrary[];
+  /**
    * Bearer token (`pyn_…` / `pn_…`). Optional during open beta: when absent the
    * request still goes out with `X-AXIS-Client: ide` and no Authorization header.
    * When present, both `Authorization: Bearer` and `X-API-Key` are sent.
@@ -100,6 +106,14 @@ export interface EngineHttpRequest {
   allowRemote?: boolean;
   fetchImpl?: FetchLike;
 }
+
+/** One `POST /run` library source. Alias is not sent. */
+export type EngineRunLibrary = {
+  namespace: string;
+  name: string;
+  version: number;
+  source: string;
+};
 
 export interface EngineCompileDiagnostic {
   message: string;
@@ -214,7 +228,7 @@ function finiteInt(value: unknown): number | undefined {
   return Math.trunc(value);
 }
 
-function buildRunBody(req: EngineHttpRequest): Record<string, unknown> {
+export function buildRunBody(req: EngineHttpRequest): Record<string, unknown> {
   const body: Record<string, unknown> = {
     script: req.script,
     data: barsForPine(req.bars),
@@ -230,6 +244,14 @@ function buildRunBody(req: EngineHttpRequest): Record<string, unknown> {
   if (fromBar !== undefined) body.from_bar = fromBar;
   const toBar = finiteInt(req.toBar);
   if (toBar !== undefined) body.to_bar = toBar;
+  if (Array.isArray(req.libraries) && req.libraries.length > 0) {
+    body.libraries = req.libraries.map((lib) => ({
+      namespace: lib.namespace,
+      name: lib.name,
+      version: lib.version,
+      source: lib.source,
+    }));
+  }
   return body;
 }
 

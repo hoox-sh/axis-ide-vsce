@@ -1352,6 +1352,8 @@ describe('chart.delta merge + seq gap → requestReload', () => {
     expect(pts).toHaveLength(2);
     expect(pts[0]?.value).toBe(10);
     expect(pts[0]?.time).toBe(1);
+    expect(pts[0]?.color).toBe('rgba(47, 158, 144, 0.40)');
+    expect(pts[0]?.color).not.toBe('#aad94c');
   });
 
   test('stub painter exposes volume/oscillator pane attrs and collapse toggles', () => {

@@ -403,3 +403,23 @@ describe('pyodide calculator session', () => {
     expect((await again.ensureLoaded(true)).ready).toBe(true);
   });
 });
+
+describe('run abort landing after the Python call returns', () => {
+  test('maps to an aborted error result instead of success', async () => {
+    const ready = createPyodideCalculator({ load: async () => mockRuntime() });
+    await ready.ensureLoaded(true);
+    // Signal reads inside run(): calc precheck, ensureLoaded, calc post-load
+    // check, bridge pre-check, bridge post-exec check — then the calculator's
+    // post-run check. Only that last read may flip to aborted.
+    let reads = 0;
+    const late = {
+      get aborted() {
+        reads += 1;
+        return reads > 5;
+      },
+    } as AbortSignal;
+    const r = await ready.run(true, { script: FIXTURE, bars: BARS, signal: late });
+    expect(r.status).toBe('error');
+    expect(r.errorKind).toBe('aborted');
+  });
+});

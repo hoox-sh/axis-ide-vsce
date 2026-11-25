@@ -154,12 +154,10 @@ function nextNonCancel(
 ): Record<string, unknown> | undefined {
   for (let j = index + 1; j < events.length; j++) {
     const next = events[j];
-    if (!next) continue;
     const nk = eventKind(next);
     if (nk === 'cancel' || nk === 'cancel_all') continue;
     return next;
   }
-  return undefined;
 }
 
 /**

@@ -19,7 +19,7 @@
 import { describe, expect, test } from 'bun:test';
 import { PINE_NAMED_COLORS } from '../pine/colors';
 import { colorFormats, formatReplacement, parseColorInput, type ColorOutStyle } from '../pine/color-scan';
-import { colorToolsLibJs, embedJsonForScript } from './color-pane-script';
+import { colorToolsBootJs, colorToolsLibJs, embedJsonForScript } from './color-pane-script';
 
 type ClientApi = {
   parseColorInput: (raw: string) => { r: number; g: number; b: number; a: number } | null;
@@ -77,6 +77,17 @@ describe('color tools webview lib', () => {
     const web = api.colorFormats({ r: 0xf2, g: 0x36, b: 0x45, a: 255 });
     expect(web.hex6).toBe(host.hex6);
     expect(web.pineRgb).toBe(host.pineRgb);
+  });
+
+  test('boot keeps listbox Home/End and skips unchanged swatch CSS writes', () => {
+    const boot = colorToolsBootJs();
+    expect(boot).toContain("event.key === 'Home'");
+    expect(boot).toContain("event.key === 'End'");
+    expect(boot).toContain('paintDraftCss');
+    expect(boot).toContain('sameChipSet');
+    expect(boot).toContain('styleEl.textContent === next');
+    expect(boot).toContain('chip-mark');
+    expect(boot).not.toContain('innerHTML');
   });
 
   test('embedJsonForScript cannot close the script tag', () => {

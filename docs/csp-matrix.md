@@ -122,3 +122,14 @@ Notes:
   (`src/run/run-results.ts`) on resolve.
 - `axis.inspectTrade?[barIndex]` decoding in the command handler has **not** been verified in a
   live VS Code session (no visual smoke run yet).
+
+## Post editor (`axis.post`)
+
+Sidebar webview from `src/views/post-pane.ts`, painted by `src/post/post-html.ts`. Same paint-only
+network policy as the other panes: `default-src 'none'`, `connect-src 'none'`, `img-src 'none'`,
+`font-src 'none'`. One nonce `<style>` and one nonce `<script>` (`script-src 'nonce-<random>'`,
+`enableScripts: true`, `enableCommandUris` empty). `form-action` stays `'none'`; the layout dialog
+uses `<form method="dialog">` and the script calls `dialog.close()` so a blocked form navigation
+cannot leave the webview. Preview HTML is the existing BBCode renderer (`src/preview/render.ts`);
+`[image]` stays a placeholder and the view never fetches. `retainContextWhenHidden` is set on the
+view provider so the editor draft survives a sidebar switch.

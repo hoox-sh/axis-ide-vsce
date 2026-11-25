@@ -72,7 +72,7 @@ describe('host chrome manifest (P0 Stop / when / output / P1 capabilities)', () 
       | Record<string, Array<{ id?: string }>>
       | undefined;
     expect(Object.keys(views ?? {})).toEqual(['axis', 'axisPanel']);
-    expect(views?.axis?.map((view) => view.id)).toEqual(['axis.desk']);
+    expect(views?.axis?.map((view) => view.id)).toEqual(['axis.desk', 'axis.post']);
     expect(views?.axisPanel?.map((view) => view.id)).toEqual([
       'axis.strategy',
       'axis.logs',

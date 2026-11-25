@@ -374,3 +374,39 @@ describe('chart document helpers', () => {
     }
   });
 });
+
+describe('normalizeChartDocument historyBars with non-primitive values', () => {
+  test('object historyBars warns with its JSON text instead of being silent', () => {
+    const warns: string[] = [];
+    setLogSink((level, message) => {
+      if (level === 'warn') warns.push(message);
+    });
+    try {
+      const doc = normalizeChartDocument({ historyBars: { count: 5 } });
+      expect(doc.historyBars).toBe(1500);
+      expect(
+        warns.some((line) => line.includes('historyBars') && line.includes('{"count":5}')),
+      ).toBe(true);
+    } finally {
+      setLogSink(null);
+    }
+  });
+
+  test('circular historyBars warns with the typeof fallback', () => {
+    const warns: string[] = [];
+    setLogSink((level, message) => {
+      if (level === 'warn') warns.push(message);
+    });
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    try {
+      const doc = normalizeChartDocument({ historyBars: circular });
+      expect(doc.historyBars).toBe(1500);
+      expect(warns.some((line) => line.includes('historyBars') && line.includes('object'))).toBe(
+        true,
+      );
+    } finally {
+      setLogSink(null);
+    }
+  });
+});

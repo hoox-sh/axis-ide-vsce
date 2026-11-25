@@ -340,3 +340,19 @@ describe('planInputApply', () => {
     expect(result.titleMap['Custom Legacy']).toBe('keep');
   });
 });
+
+describe('planInputApply bool coercion pass-through', () => {
+  const SCRIPT = 'on = input.bool(true, "Enabled")';
+
+  test('a real boolean submitted for a bool input is stored as-is', () => {
+    const id = declarePineInputs(SCRIPT)[0]?.id ?? 'input-0-on';
+    const result = planInputApply({
+      script: SCRIPT,
+      submitted: [{ id, value: true }],
+      stored: undefined,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.storedMap[id]).toBe(true);
+  });
+});

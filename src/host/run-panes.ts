@@ -31,7 +31,7 @@
 
 import { buildHtmlDoc, escapeHtml, escapeHtmlAttr, nonce as sanitizeNonce } from './html';
 import { buildColorsPane } from './color-pane-html';
-import { PINE_SYMBOL_CATEGORIES, PINE_SYMBOLS } from '../pine/glyphs';
+import { buildGlyphsPane } from './glyph-pane-html';
 import type { RunLogLine } from '../run/run-logs';
 import type { StrategyView } from '../shared/strategy-view';
 import {
@@ -123,30 +123,11 @@ const PANE_CSS = `
   .line--info .level { color: var(--vscode-descriptionForeground, #9aa3b2); }
   .msg { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
   .meta { flex: 0 0 auto; color: var(--vscode-descriptionForeground, #9aa3b2); font-size: 10px; font-family: var(--vscode-editor-font-family, monospace); }
-  /* glyphs + colors */
-  :is(.search, .cat-select) {
-    width: 100%; min-height: 26px; margin: 0 0 6px; padding: 2px 8px;
-    color: var(--vscode-input-foreground, inherit);
-    background: var(--vscode-input-background, transparent);
-    border: 1px solid var(--vscode-input-border, rgba(128,128,128,0.4));
-    border-radius: 2px; font: inherit;
-  }
+  /* colors */
   .field-label {
     display: block; margin: 0 0 2px; font-size: 11px;
     color: var(--vscode-descriptionForeground, #9aa3b2);
   }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 4px; }
-  .cell {
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-    min-height: 48px; padding: 4px 2px; cursor: pointer;
-    background: var(--vscode-button-secondaryBackground, rgba(128,128,128,0.12));
-    color: inherit; border: 1px solid transparent; border-radius: 3px; font: inherit;
-  }
-  /* Author display beats the UA [hidden] rule, so a hidden cell stays in the grid. */
-  .cell[hidden] { display: none; }
-  .cell:hover { border-color: var(--vscode-focusBorder, #007acc); }
-  .cell-char { font-size: 16px; line-height: 1.2; }
-  .cell-hex { font-size: 8px; color: var(--vscode-descriptionForeground, #9aa3b2); font-family: var(--vscode-editor-font-family, monospace); }
   .colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 4px; }
   .swatch {
     display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 3px 6px; cursor: pointer;
@@ -391,92 +372,16 @@ export function renderLogsPaneHtml(logs: readonly RunLogLine[], nonce: string): 
   });
 }
 
-const COPY_SCRIPT = `(function () {
-  function copy(text) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return false; });
-    }
-    var ta = document.createElement('textarea');
-    ta.value = text;
-    ta.setAttribute('readonly', 'true');
-    document.body.appendChild(ta);
-    ta.select();
-    var ok = false;
-    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
-    ta.remove();
-    return Promise.resolve(ok);
-  }
-  var status = document.getElementById('pane-status');
-  function flash(text) { if (status) status.textContent = text; }
-  document.addEventListener('click', function (event) {
-    var btn = event.target && event.target.closest ? event.target.closest('[data-copy]') : null;
-    if (!btn) return;
-    var value = btn.getAttribute('data-copy') || '';
-    var label = btn.getAttribute('data-label') || value;
-    copy(value).then(function (ok) { flash(ok ? 'Copied ' + label : 'Copy failed'); });
-  });
-})();`;
-
-const GLYPH_FILTER_SCRIPT = `(function () {
-  var q = document.getElementById('glyph-q');
-  var catSelect = document.getElementById('glyph-cat');
-  var grid = document.getElementById('glyph-grid');
-  var empty = document.getElementById('glyph-empty');
-  if (!q || !grid) return;
-  var cells = Array.prototype.slice.call(grid.querySelectorAll('.cell'));
-  function apply() {
-    var needle = (q.value || '').trim().toLowerCase();
-    var cat = (catSelect && catSelect.value) || 'all';
-    var shown = 0;
-    for (var i = 0; i < cells.length; i++) {
-      var el = cells[i];
-      var hay = el.getAttribute('data-search') || '';
-      var okCat = cat === 'all' || el.getAttribute('data-cell-cat') === cat;
-      var ok = okCat && (!needle || hay.indexOf(needle) !== -1);
-      el.hidden = !ok;
-      if (ok) shown += 1;
-    }
-    if (empty) empty.hidden = shown !== 0;
-  }
-  if (catSelect) catSelect.addEventListener('change', apply);
-  q.addEventListener('input', apply);
-})();`;
-
 /** Glyphs reference pane. One nonce'd script: search filter + click-to-copy. */
 export function renderGlyphsPaneHtml(nonce: string): string {
   const safeNonce = sanitizeNonce(nonce);
-  const options = [
-    `<option value="all">All</option>`,
-    ...PINE_SYMBOL_CATEGORIES.map((c) => {
-      const title = c.hint ? ` title="${escapeHtmlAttr(c.hint)}"` : '';
-      return `<option value="${escapeHtmlAttr(c.id)}"${title}>${escapeHtml(c.label)}</option>`;
-    }),
-  ].join('');
-  const cells = PINE_SYMBOLS.map((sym) => {
-    const label = sym.hex ? `${sym.name} (${sym.hex})` : sym.name;
-    const search = [sym.name, sym.id, sym.hex ?? '', sym.char, sym.notes ?? '']
-      .join(' ')
-      .toLowerCase();
-    return `<button type="button" class="cell" data-cell-cat="${escapeHtmlAttr(sym.category)}" data-search="${escapeHtmlAttr(search)}" data-copy="${escapeHtmlAttr(sym.char)}" data-label="${escapeHtmlAttr(`${sym.char} ${label}`)}" aria-label="Copy ${escapeHtmlAttr(label)}" title="Copy ${escapeHtmlAttr(label)}"><span class="cell-char">${escapeHtml(sym.char)}</span><span class="cell-hex">${escapeHtml(sym.hex ?? '')}</span></button>`;
-  }).join('');
-  const body = `<main>
-<search>
-<label class="visually-hidden" for="glyph-q">Search glyphs</label>
-<input type="search" id="glyph-q" class="search" placeholder="Search glyphs (name, hex, char)" autocomplete="off" spellcheck="false">
-<label class="field-label" for="glyph-cat">Glyph category</label>
-<select id="glyph-cat" class="cat-select" name="category">${options}</select>
-</search>
-<div class="grid" id="glyph-grid" role="group" aria-label="Pine glyph reference — activate to copy">${cells}</div>
-<p class="empty" id="glyph-empty" hidden>No glyphs match. Try a different search or category.</p>
-<p class="status" id="pane-status" role="status"></p>
-<script nonce="${safeNonce}">${GLYPH_FILTER_SCRIPT}\n${COPY_SCRIPT}</script>
-</main>`;
+  const parts = buildGlyphsPane(safeNonce);
   return buildHtmlDoc({
     title: 'AXIS Glyphs',
     csp: paneCsp(safeNonce, true),
     nonce: safeNonce,
-    css: PANE_CSS,
-    body,
+    css: `${PANE_CSS}\n${parts.css}`,
+    body: parts.body,
   });
 }
 

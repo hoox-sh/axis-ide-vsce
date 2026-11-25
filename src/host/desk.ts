@@ -125,6 +125,7 @@ export const DESK_ACTIONS: readonly DeskActionGroup[] = [
       { label: 'Logs', command: 'axis.logs.show' },
       { label: 'Glyphs', command: 'axis.glyphs.show' },
       { label: 'Colors', command: 'axis.colors.show' },
+      { label: 'Post', command: 'axis.post.show' },
     ],
   },
   {
@@ -522,8 +523,6 @@ function engineReady(id: DeskEngineId, facts: DeskEngineFacts): boolean {
       return facts.proKeyPresent;
     case 'pyodide':
       return facts.allowPyodide;
-    case 'edge':
-      return false;
     default:
       return true;
   }

@@ -231,16 +231,21 @@ function rgbaCss(r, g, b, transp) {
   var a = Math.round((transpToAlpha(transp) / 255) * 1000) / 1000;
   return 'rgba(' + clampByte(r) + ', ' + clampByte(g) + ', ' + clampByte(b) + ', ' + a + ')';
 }
+function writeStyle(id, next) {
+  var styleEl = document.getElementById(id);
+  if (!styleEl || styleEl.textContent === next) return;
+  styleEl.textContent = next;
+}
 function paintChipCss() {
-  var styleEl = document.getElementById('color-chip-css');
-  if (!styleEl) return;
   var parts = [];
   for (var i = 0; i < state.chips.length; i++) {
     var c = state.chips[i];
     parts.push('.csw-' + i + '{background:' + rgbaCss(c.r, c.g, c.b, c.transp) + '}');
   }
-  parts.push('.draft-swatch{background:' + rgbaCss(state.r, state.g, state.b, state.transp) + '}');
-  styleEl.textContent = parts.join('\\n');
+  writeStyle('color-chip-css', parts.join('\\n'));
+}
+function paintDraftCss() {
+  writeStyle('color-draft-css', '.draft-swatch{background:' + rgbaCss(state.r, state.g, state.b, state.transp) + '}');
 }
 function setVal(el, value, force) {
   if (!el) return;
@@ -330,15 +335,73 @@ function paintMeta() {
   if (readout) readout.textContent = 't=' + state.transp + ' · 0 opaque';
   var range = document.getElementById('color-transp');
   if (range) range.setAttribute('aria-valuetext', 't=' + state.transp + ', 0 is opaque');
-  paintChipCss();
+  paintDraftCss();
+}
+function paintSummary(box) {
+  box.hidden = state.chips.length === 0;
+  var empty = document.getElementById('color-empty');
+  if (empty) empty.hidden = state.chips.length !== 0;
+  var summary = document.getElementById('color-summary');
+  if (summary) {
+    var n = state.hits.length;
+    summary.textContent = state.chips.length + ' unique · ' + n + ' hit' + (n === 1 ? '' : 's');
+  }
+}
+function selectedChipIndex() {
+  for (var i = 0; i < state.chips.length; i++) {
+    if (state.chips[i].key === state.selectedKey) return i;
+  }
+  return -1;
+}
+function sameChipSet(box) {
+  var nodes = box.querySelectorAll(':scope > [data-chip-index]');
+  if (nodes.length !== state.chips.length) return false;
+  for (var i = 0; i < nodes.length; i++) {
+    if (nodes[i].getAttribute('data-key') !== state.chips[i].key) return false;
+  }
+  return true;
+}
+function syncChipButton(btn, chip, selected, tabbable) {
+  btn.setAttribute('aria-selected', selected ? 'true' : 'false');
+  btn.tabIndex = tabbable ? 0 : -1;
+  btn.title = chip.label + ' ×' + chip.count + ' · L' + chip.first.line + ' — double-click to jump';
+  var lab = btn.querySelector('.chip-label');
+  if (lab && lab.textContent !== chip.shortLabel) lab.textContent = chip.shortLabel;
+  var count = btn.querySelector('.chip-count');
+  if (chip.count > 1) {
+    if (!count) {
+      count = document.createElement('span');
+      count.className = 'chip-count';
+      var mark = btn.querySelector('.chip-mark');
+      if (mark) btn.insertBefore(count, mark);
+      else btn.appendChild(count);
+    }
+    var countText = '×' + chip.count;
+    if (count.textContent !== countText) count.textContent = countText;
+  } else if (count) count.remove();
+}
+function paintChipSelection(box) {
+  var nodes = box.querySelectorAll(':scope > [data-chip-index]');
+  var selectedIndex = selectedChipIndex();
+  for (var i = 0; i < nodes.length; i++) {
+    var on = i === selectedIndex;
+    syncChipButton(nodes[i], state.chips[i], on, on || (selectedIndex < 0 && i === 0));
+  }
 }
 function renderChips() {
   var box = document.getElementById('color-chips');
   if (!box) return;
+  if (sameChipSet(box)) {
+    paintChipSelection(box);
+    paintSummary(box);
+    paintChipCss();
+    return;
+  }
   var focusKey = null;
   if (document.activeElement && document.activeElement.getAttribute) {
     focusKey = document.activeElement.getAttribute('data-key');
   }
+  var selectedIndex = selectedChipIndex();
   box.replaceChildren();
   for (var i = 0; i < state.chips.length; i++) {
     var chip = state.chips[i];
@@ -349,9 +412,9 @@ function renderChips() {
     btn.setAttribute('data-action', 'select');
     btn.setAttribute('data-key', chip.key);
     btn.setAttribute('data-chip-index', String(i));
-    var on = chip.key === state.selectedKey;
+    var on = i === selectedIndex;
     btn.setAttribute('aria-selected', on ? 'true' : 'false');
-    btn.tabIndex = on ? 0 : -1;
+    btn.tabIndex = on || (selectedIndex < 0 && i === 0) ? 0 : -1;
     btn.title = chip.label + ' ×' + chip.count + ' · L' + chip.first.line + ' — double-click to jump';
     var sw = document.createElement('span');
     sw.className = 'chip-swatch csw-' + i;
@@ -359,6 +422,9 @@ function renderChips() {
     var lab = document.createElement('span');
     lab.className = 'chip-label';
     lab.textContent = chip.shortLabel;
+    var mark = document.createElement('span');
+    mark.className = 'chip-mark';
+    mark.setAttribute('aria-hidden', 'true');
     btn.appendChild(sw);
     btn.appendChild(lab);
     if (chip.count > 1) {
@@ -367,16 +433,10 @@ function renderChips() {
       count.textContent = '×' + chip.count;
       btn.appendChild(count);
     }
+    btn.appendChild(mark);
     box.appendChild(btn);
   }
-  box.hidden = state.chips.length === 0;
-  var empty = document.getElementById('color-empty');
-  if (empty) empty.hidden = state.chips.length !== 0;
-  var summary = document.getElementById('color-summary');
-  if (summary) {
-    var n = state.hits.length;
-    summary.textContent = state.chips.length + ' unique · ' + n + ' hit' + (n === 1 ? '' : 's');
-  }
+  paintSummary(box);
   paintChipCss();
   if (focusKey && /^[0-9,]+$/.test(focusKey)) {
     var again = box.querySelector('[data-key="' + focusKey + '"]');
@@ -525,6 +585,8 @@ if (chipBox) chipBox.addEventListener('keydown', function (event) {
   var next = index;
   if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = Math.min(state.chips.length - 1, index + 1);
   else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = Math.max(0, index - 1);
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = state.chips.length - 1;
   else if (event.key === 'Enter') {
     event.preventDefault();
     if (state.chips[index]) selectChip(state.chips[index], true);

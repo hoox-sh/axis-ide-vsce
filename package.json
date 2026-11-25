@@ -99,7 +99,11 @@
     "onView:axis.strategy",
     "onView:axis.logs",
     "onView:axis.glyphs",
-    "onView:axis.colors"
+    "onView:axis.colors",
+    "onCommand:axis.post.show",
+    "onCommand:axis.post.chooseLayout",
+    "onView:axis.post",
+    "onCommand:axis.addTypeDeclarations"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -138,6 +142,13 @@
           "id": "axis.desk",
           "name": "Chart",
           "contextualTitle": "AXIS Chart",
+          "visibility": "visible"
+        },
+        {
+          "type": "webview",
+          "id": "axis.post",
+          "name": "Post",
+          "contextualTitle": "AXIS Post",
           "visibility": "visible"
         }
       ],
@@ -351,6 +362,22 @@
         "command": "axis.colors.show",
         "title": "Show Colors",
         "category": "AXIS"
+      },
+      {
+        "command": "axis.post.show",
+        "title": "Show Post",
+        "category": "AXIS"
+      },
+      {
+        "command": "axis.post.chooseLayout",
+        "title": "Choose Post Save Layout",
+        "category": "AXIS"
+      },
+      {
+        "command": "axis.addTypeDeclarations",
+        "title": "Add Type Declarations",
+        "category": "AXIS",
+        "icon": "$(symbol-type-parameter)"
       }
     ],
     "breakpoints": [
@@ -421,6 +448,11 @@
           "command": "axis.stopRun",
           "when": "(resourceLangId == pinescript || resourceExtname == .pyne || resourceExtname == .pine || resourceExtname == .pinev5 || resourceExtname == .pinev6 || resourceExtname == .pinescript) && axis.run.running",
           "group": "navigation@2"
+        },
+        {
+          "command": "axis.addTypeDeclarations",
+          "when": "resourceLangId == pinescript || resourceExtname == .pyne || resourceExtname == .pine || resourceExtname == .pinev5 || resourceExtname == .pinev6 || resourceExtname == .pinescript",
+          "group": "navigation@3"
         }
       ],
       "editor/context": [
@@ -438,6 +470,11 @@
           "command": "axis.previewPost",
           "when": "editorHasSelection || resourceExtname == .tvpost",
           "group": "navigation@9"
+        },
+        {
+          "command": "axis.addTypeDeclarations",
+          "when": "editorLangId == pinescript || resourceExtname == .pyne || resourceExtname == .pine || resourceExtname == .pinev5 || resourceExtname == .pinev6 || resourceExtname == .pinescript",
+          "group": "axis@3"
         }
       ],
       "view/title": [
@@ -549,6 +586,10 @@
         },
         {
           "command": "axis.colors.show"
+        },
+        {
+          "command": "axis.addTypeDeclarations",
+          "when": "editorLangId == pinescript || resourceExtname == .pyne || resourceExtname == .pine || resourceExtname == .pinev5 || resourceExtname == .pinev6 || resourceExtname == .pinescript"
         }
       ]
     },
@@ -1136,6 +1177,21 @@
             ],
             "default": "inline",
             "markdownDescription": "Bar debug adapter. **inline** (default) keeps the in-process `axis-bar` adapter so strategy-table seek updates chart cursor + Variables (Trust the trade). **executable** runs out-of-process `out/debug/adapter.js` over stdio; host seek/step commands are limited there. DAP type stays `axis-bar` (never `pyne`)."
+          },
+          "axis.libraries.path": {
+            "type": "string",
+            "default": "",
+            "markdownDescription": "File or folder used to resolve Pine `import namespace/name/version` on Run. A file is used only when the script imports one library (`.pine`, `.pyne`, or `.pinescript`). A folder is searched as `namespace/name/version`, then `namespace/name`, then `name`, with those suffixes. Empty asks the next time a script imports a library. Saved for the workspace when a folder is open, otherwise for the user. Cancel does not change this."
+          },
+          "axis.post.layout": {
+            "type": "string",
+            "enum": [
+              "root",
+              "media",
+              "post",
+              "per-post"
+            ],
+            "markdownDescription": "Where the Post view saves a post and its images. Unset until you choose in the Post view. `root`: post and images in the workspace root. `media`: post in the root, images in `media/`. `post`: both under `post/`. `per-post`: `posts/<slug>/v<N>/`. Changing this does not move files already written."
           }
         }
       }

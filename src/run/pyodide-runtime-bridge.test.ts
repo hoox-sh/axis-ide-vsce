@@ -132,6 +132,23 @@ describe('pyodide runtime bridge', () => {
     expect(call).toContain('to_bar=9');
   });
 
+  test('callPyodideRunScript passes libraries and does not also send None', async () => {
+    let call = '';
+    const py: PyodideBridgeRuntime = {
+      runPython: (code) => {
+        call = code;
+        return '{}';
+      },
+      globals: { set: () => {}, delete: () => {} },
+    };
+    await callPyodideRunScript(py, 'x', [], 'auto', { Length: 1 }, {
+      libraries: [{ namespace: 'ns', name: 'Lib', version: 1, source: 'export x = 1\n' }],
+    });
+    expect(call).toContain('_axis_libs_json');
+    expect(call).toContain('_axis_inputs_json');
+    expect(call).not.toContain('None');
+  });
+
   test('an aborted injected runner does not return the script result', async () => {
     const ac = new AbortController();
     let ran = false;
@@ -178,5 +195,26 @@ describe('pyodide runtime bridge', () => {
     };
     await installPynescriptRuntime(py, { wheelUrl: 'file:///w.whl', runtimeSource: 'print(1)' });
     expect(src).toBe('print(1)');
+  });
+});
+
+describe('pyodide runtime bridge pre-aborted signal', () => {
+  test('a signal aborted before the call rejects before any globals are set', async () => {
+    const ac = new AbortController();
+    ac.abort();
+    const setKeys: string[] = [];
+    const py: PyodideBridgeRuntime = {
+      runPython: () => '{"status":"success"}',
+      globals: {
+        set: (k) => {
+          setKeys.push(k);
+        },
+        delete: () => {},
+      },
+    };
+    await expect(
+      callPyodideRunScript(py, 'plot(close)', [], 'interpret', undefined, { signal: ac.signal }),
+    ).rejects.toThrow(/Aborted/);
+    expect(setKeys).toEqual([]);
   });
 });

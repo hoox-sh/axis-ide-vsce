@@ -27,6 +27,7 @@ import type { ChartNotifyMessage } from './chart-bus';
 import {
   DEFAULT_ENGINE_ENDPOINT,
   type EngineCompileDiagnostic,
+  type EngineRunLibrary,
   type EngineRunResult,
   type FetchLike,
   type RunMode,
@@ -63,6 +64,8 @@ export interface RunRequest {
   fromBar?: number;
   /** Inclusive envelope end. Omitted when unset. */
   toBar?: number;
+  /** Pine library sources. Omitted from the HTTP body when empty. */
+  libraries?: EngineRunLibrary[];
 }
 
 export const UNSUPPORTED_ENGINE_ERROR =
@@ -84,6 +87,8 @@ export type LocalRunRequest = {
   timeframe?: string;
   fromBar?: number;
   toBar?: number;
+  /** Pine library sources. The sidecar posts them through `buildRunBody`. */
+  libraries?: EngineRunLibrary[];
   signal?: AbortSignal;
 };
 
@@ -132,6 +137,8 @@ export interface RunDeps {
     /** Inclusive window. Omitted when unset. */
     fromBar?: number;
     toBar?: number;
+    /** Forwarded to `run_script(..., libraries)` when the list is non-empty. */
+    libraries?: EngineRunLibrary[];
   }) => Promise<EngineRunResult>;
   /** When `engineId === 'local'`, managed `pyne-backend` sidecar. */
   runLocal?: (req: LocalRunRequest) => Promise<EngineRunResult>;
@@ -311,6 +318,7 @@ export class RunOrchestrator {
           timeframe: req.timeframe,
           fromBar: req.fromBar,
           toBar: req.toBar,
+          libraries: req.libraries,
         });
         if (
           result.status === 'error' &&
@@ -350,6 +358,7 @@ export class RunOrchestrator {
           timeframe: req.timeframe,
           fromBar: req.fromBar,
           toBar: req.toBar,
+          libraries: req.libraries,
           signal,
         });
         dumpEngineLogs(deps.output, result.logs);
@@ -415,6 +424,7 @@ export class RunOrchestrator {
           timeframe: req.timeframe,
           fromBar: req.fromBar,
           toBar: req.toBar,
+          libraries: req.libraries,
         });
       const result = await (profiler ? profiler.timeEngine(post) : post());
       dumpEngineLogs(deps.output, result.logs);

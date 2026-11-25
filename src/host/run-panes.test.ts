@@ -18,8 +18,10 @@
 
 import { describe, expect, test } from 'bun:test';
 import { PINE_COLOR_LIST } from '../pine/colors';
-import { PINE_SYMBOL_CATEGORIES, PINE_SYMBOLS } from '../pine/glyphs';
+import { PINE_PLOT_SHAPES, PINE_SYMBOL_CATEGORIES, PINE_SYMBOLS } from '../pine/glyphs';
 import { renderColorChipButton } from './color-pane-html';
+import { COLORS_PANE_CSS } from './color-pane-css';
+import { GLYPHS_PANE_CSS } from './glyph-pane-css';
 import type { StrategyView } from '../shared/strategy-view';
 import {
   paneCsp,
@@ -302,6 +304,7 @@ describe('renderGlyphsPaneHtml', () => {
     expect(out).toContain('type="search"');
     expect(out).not.toMatch(/class="chips"|class="chip[\s"]|data-cat=|aria-pressed/);
     expect(out).not.toContain("querySelectorAll('[data-cat]')");
+    expect(out).toContain('<label class="field-label" for="glyph-q">Search glyphs</label>');
     expect(out).toContain('<label class="field-label" for="glyph-cat">Glyph category</label>');
     expect(out).toContain('<select id="glyph-cat" class="cat-select" name="category">');
     const options = [
@@ -309,17 +312,21 @@ describe('renderGlyphsPaneHtml', () => {
     ];
     expect(options.map((match) => match[1])).toEqual([
       'all',
+      'plotshape',
       ...PINE_SYMBOL_CATEGORIES.map((cat) => cat.id),
     ]);
     expect(options[0]?.[3]).toBe('All');
     expect(options[0]?.[2]).toBeUndefined();
+    expect(options[1]?.[3]).toBe('Plot shapes');
+    expect(options[1]?.[2]).toBe('plotshape() styles');
     for (const cat of PINE_SYMBOL_CATEGORIES) {
       const match = options.find((row) => row[1] === cat.id);
       expect(match?.[3]).toBe(cat.label);
       expect(match?.[2]).toBe(cat.hint);
     }
-    const cells = out.match(/class="cell"/g) ?? [];
-    expect(cells.length).toBe(PINE_SYMBOLS.length);
+    const cells = out.match(/<button type="button" class="cell/g) ?? [];
+    expect(cells.length).toBe(PINE_SYMBOLS.length + PINE_PLOT_SHAPES.length);
+    expect(out.match(/class="cell cell-shape"/g)?.length).toBe(PINE_PLOT_SHAPES.length);
     expect(out).toContain('data-copy=');
     expect(out).toContain('data-cell-cat=');
     expect(out).toContain("getElementById('glyph-cat')");
@@ -327,6 +334,34 @@ describe('renderGlyphsPaneHtml', () => {
     expect(out).toContain('el.hidden = !ok');
     expect(out).toMatch(/\.cell\[hidden\]\s*\{[^}]*display:\s*none/);
     expect(out).toContain('role="status"'); // role=status implies aria-live=polite
+    expect(out).not.toContain('role="listbox"');
+    expect(out).toContain('role="group"');
+    expect(out).toContain('id="glyph-grid"');
+    expect(out).toContain('id="pane-status"');
+  });
+
+  test('copies characters and plotshape tokens, with reduced-motion fades opt-in', () => {
+    const out = html();
+    expect(out).toContain('data-copy="▲"');
+    expect(out).toContain('data-copy="shape.triangleup"');
+    expect(out).toContain('data-copy="shape.labeldown"');
+    expect(out).not.toContain('shape.arrowleft');
+    for (const shape of PINE_PLOT_SHAPES) {
+      expect(out).toContain(`data-copy="${shape.token}"`);
+      expect(out).toContain(shape.label);
+    }
+    expect(out).toContain("closest('[data-copy]')");
+    expect(out).toContain('Copy failed');
+    const motionAt = GLYPHS_PANE_CSS.indexOf('@media (prefers-reduced-motion: no-preference)');
+    expect(motionAt).toBeGreaterThan(0);
+    expect(GLYPHS_PANE_CSS.slice(0, motionAt)).not.toContain('transition');
+    expect(GLYPHS_PANE_CSS).toContain('@media (hover: hover)');
+    expect(GLYPHS_PANE_CSS).toContain('.cell:active');
+    expect(GLYPHS_PANE_CSS).toContain('.cell:focus-visible');
+    expect(GLYPHS_PANE_CSS).not.toContain('scale:');
+    expect(GLYPHS_PANE_CSS).not.toContain('translate:');
+    expect(GLYPHS_PANE_CSS).not.toContain('content-visibility');
+    expect(out).toContain('@media (prefers-reduced-motion: no-preference)');
   });
 
   test('ships exactly one nonce’d script and a matching CSP', () => {
@@ -490,5 +525,27 @@ describe('renderColorsPaneHtml script colors', () => {
     expect(chip).not.toContain('a<b>');
     expect(chip).toContain('a&lt;b&gt;&amp;&quot;');
     expect(chip).toContain('×2');
+    expect(chip).toContain('chip-mark');
+    expect(chip).toContain('aria-selected="true"');
+  });
+
+  test('keeps listbox semantics, a non-color selection mark, and opt-in motion', () => {
+    const html = out();
+    expect(html).toContain('role="listbox"');
+    expect(html).toContain('role="option"');
+    expect(html).toContain('class="working"');
+    expect(html).toContain('class="formats"');
+    expect(html).toContain('id="color-draft-css"');
+    expect(html).toContain("event.key === 'Home'");
+    expect(html).toContain("event.key === 'End'");
+    expect(html).toContain('role="status"');
+    const motionAt = COLORS_PANE_CSS.indexOf('@media (prefers-reduced-motion: no-preference)');
+    expect(motionAt).toBeGreaterThan(-1);
+    expect(COLORS_PANE_CSS.slice(0, motionAt)).not.toContain('transition');
+    expect(COLORS_PANE_CSS).toContain(':focus-visible');
+    expect(COLORS_PANE_CSS).toContain('.chip-mark::before');
+    expect(COLORS_PANE_CSS).not.toContain('animation:');
+    expect(COLORS_PANE_CSS).not.toContain('animation-duration: 0.01ms');
+    expect(html).toContain('@media (prefers-reduced-motion: no-preference)');
   });
 });

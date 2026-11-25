@@ -100,6 +100,43 @@ function s(
   };
 }
 
+/**
+ * Official `plotshape()` styles.
+ *
+ * Fetched 2026-11-23 from the Pine v6 reference headings and the
+ * `plotshape()` style argument (possible values). These are Pine tokens,
+ * not characters, so they stay out of {@link PINE_SYMBOLS}.
+ */
+export const PINE_PLOT_SHAPE_SOURCE =
+  'https://www.tradingview.com/pine-script-reference/v6/#fun_plotshape';
+
+/** Select value for the plot-shape group. Not a {@link PineSymbolCategory}. */
+export const PINE_PLOT_SHAPE_FILTER = 'plotshape';
+
+export interface PinePlotShape {
+  id: string;
+  /** Pine token copied into the editor (`shape.triangleup`). */
+  token: string;
+  label: string;
+  /** Reference the token was taken from. */
+  source: string;
+}
+
+export const PINE_PLOT_SHAPES: readonly PinePlotShape[] = [
+  { id: 'ps-xcross', token: 'shape.xcross', label: 'X-cross', source: PINE_PLOT_SHAPE_SOURCE },
+  { id: 'ps-cross', token: 'shape.cross', label: 'Cross', source: PINE_PLOT_SHAPE_SOURCE },
+  { id: 'ps-triangleup', token: 'shape.triangleup', label: 'Triangle up', source: PINE_PLOT_SHAPE_SOURCE },
+  { id: 'ps-triangledown', token: 'shape.triangledown', label: 'Triangle down', source: PINE_PLOT_SHAPE_SOURCE },
+  { id: 'ps-flag', token: 'shape.flag', label: 'Flag', source: PINE_PLOT_SHAPE_SOURCE },
+  { id: 'ps-circle', token: 'shape.circle', label: 'Circle', source: PINE_PLOT_SHAPE_SOURCE },
+  { id: 'ps-arrowup', token: 'shape.arrowup', label: 'Arrow up', source: PINE_PLOT_SHAPE_SOURCE },
+  { id: 'ps-arrowdown', token: 'shape.arrowdown', label: 'Arrow down', source: PINE_PLOT_SHAPE_SOURCE },
+  { id: 'ps-labelup', token: 'shape.labelup', label: 'Label up', source: PINE_PLOT_SHAPE_SOURCE },
+  { id: 'ps-labeldown', token: 'shape.labeldown', label: 'Label down', source: PINE_PLOT_SHAPE_SOURCE },
+  { id: 'ps-square', token: 'shape.square', label: 'Square', source: PINE_PLOT_SHAPE_SOURCE },
+  { id: 'ps-diamond', token: 'shape.diamond', label: 'Diamond', source: PINE_PLOT_SHAPE_SOURCE },
+];
+
 /** High-signal set used in Pine scripts + the chart reference tab. */
 export const PINE_SYMBOLS: readonly PineSymbol[] = [
   s('bullet', '•', 'Bullet', 'insert', { hex: 'U+2022' }),

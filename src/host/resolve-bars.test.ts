@@ -369,3 +369,21 @@ describe('chart/run source parity via shared resolver', () => {
     }
   });
 });
+
+describe('resolveHistoryBars CSV abort race', () => {
+  test('abort landing during the CSV read returns aborted, not an empty read', async () => {
+    const ac = new AbortController();
+    const result = await resolveHistoryBars({
+      doc: { ...DOC, barsPath: 'fixtures/sample-bars.csv' },
+      pathRoots: ['/ws'],
+      signal: ac.signal,
+      readText: () => {
+        ac.abort();
+        return 'time,open,high,low,close,volume\n1,1,1,1,1,1\n';
+      },
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toBe('aborted');
+  });
+});

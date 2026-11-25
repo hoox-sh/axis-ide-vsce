@@ -18,12 +18,35 @@
 
 import { describe, expect, test } from 'bun:test';
 import {
+  PINE_PLOT_SHAPE_FILTER,
+  PINE_PLOT_SHAPE_SOURCE,
+  PINE_PLOT_SHAPES,
   PINE_SYMBOL_CATEGORIES,
   PINE_SYMBOLS,
   filterPineSymbols,
   plotcharSnippet,
   quotePineString,
 } from './glyphs';
+
+/**
+ * `shape.*` headings and the `plotshape()` style argument on
+ * https://www.tradingview.com/pine-script-reference/v6/ (fetched 2026-11-23).
+ * Order is the reference's "Possible values are" list.
+ */
+const FETCHED_PLOTSHAPE_STYLES = [
+  'shape.xcross',
+  'shape.cross',
+  'shape.triangleup',
+  'shape.triangledown',
+  'shape.flag',
+  'shape.circle',
+  'shape.arrowup',
+  'shape.arrowdown',
+  'shape.labelup',
+  'shape.labeldown',
+  'shape.square',
+  'shape.diamond',
+] as const;
 
 describe('PINE_SYMBOLS catalog integrity', () => {
   test('ids are unique', () => {
@@ -94,6 +117,40 @@ describe('filterPineSymbols', () => {
 
   test("'all' category behaves like no category filter", () => {
     expect(filterPineSymbols('', { category: 'all' })).toHaveLength(PINE_SYMBOLS.length);
+  });
+});
+
+describe('PINE_PLOT_SHAPES', () => {
+  test('tokens match the fetched v6 reference and nothing else', () => {
+    expect(PINE_PLOT_SHAPES.map((shape) => shape.token)).toEqual([...FETCHED_PLOTSHAPE_STYLES]);
+    const allowed = new Set<string>(FETCHED_PLOTSHAPE_STYLES);
+    for (const shape of PINE_PLOT_SHAPES) {
+      expect(allowed.has(shape.token), shape.token).toBe(true);
+      expect(shape.source).toBe(PINE_PLOT_SHAPE_SOURCE);
+      expect(shape.source).toContain('https://www.tradingview.com/pine-script-reference/v6/');
+      expect(shape.label.length).toBeGreaterThan(0);
+      expect(shape.id.startsWith('ps-')).toBe(true);
+    }
+    expect(new Set(PINE_PLOT_SHAPES.map((shape) => shape.id)).size).toBe(PINE_PLOT_SHAPES.length);
+    const symbolIds = new Set(PINE_SYMBOLS.map((sym) => sym.id));
+    for (const shape of PINE_PLOT_SHAPES) {
+      expect(symbolIds.has(shape.id)).toBe(false);
+    }
+    expect(PINE_PLOT_SHAPE_FILTER).toBe('plotshape');
+    expect(PINE_SYMBOL_CATEGORIES.some((cat) => cat.id === PINE_PLOT_SHAPE_FILTER)).toBe(false);
+  });
+});
+
+describe('plotchar character sources', () => {
+  test('a note that cites a new character names Trebuchet or a TradingView doc', () => {
+    const cited = /Trebuchet MS|https:\/\/www\.tradingview\.com\/pine-script/;
+    const additions = PINE_SYMBOLS.filter((sym) => (sym.notes ?? '').startsWith('Source:'));
+    for (const sym of additions) {
+      expect(sym.notes, sym.id).toMatch(cited);
+    }
+    // No Trebuchet MS file on this machine, and the official pages only
+    // reprint characters already in the catalog, so this pass adds none.
+    expect(additions).toEqual([]);
   });
 });
 

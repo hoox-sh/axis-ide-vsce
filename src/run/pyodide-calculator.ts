@@ -28,7 +28,13 @@ import {
   pyodideRuntimeStatus,
 } from '../host/pyodide-profile';
 import type { OhlcvBar } from '../host/mock-bars';
-import { barsForPine, mapEngineResponse, type EngineRunResult, type RunMode } from './engine-http';
+import {
+  barsForPine,
+  mapEngineResponse,
+  type EngineRunLibrary,
+  type EngineRunResult,
+  type RunMode,
+} from './engine-http';
 import {
   callPyodideRunScript,
   PYODIDE_RUNTIME_SMOKE,
@@ -58,6 +64,11 @@ export type PyodideRunRequest = {
   fromBar?: number;
   /** Inclusive window end. Optional. */
   toBar?: number;
+  /**
+   * Passed to the existing `run_script` libraries argument when non-empty.
+   * The vendored wheel is not modified.
+   */
+  libraries?: EngineRunLibrary[];
 };
 
 function smokeNumber(value: unknown): number | null {
@@ -239,6 +250,7 @@ export function createPyodideCalculator(opts: {
             fromBar: req.fromBar,
             toBar: req.toBar,
             signal: req.signal,
+            libraries: req.libraries,
           },
         );
         if (req.signal?.aborted) {

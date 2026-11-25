@@ -531,3 +531,45 @@ describe('resolveRunContext scriptSource', () => {
     expect(result.ctx.inputs).toEqual({ 'input-0-length': 21 });
   });
 });
+
+describe('resolveRunContext viewport staleness', () => {
+  test('a recorded viewport with a stale bar count is dropped on resolve', async () => {
+    const key = 'binance|spot|BTC/USDT|1h';
+    recordChartViewport(10, 20, key, 80);
+    const result = await resolveRunContext(
+      JSON.stringify({
+        schema: 'axis.chart.v1',
+        symbol: 'BTC/USDT',
+        exchange: 'binance',
+        interval: '1h',
+        historyBars: 40,
+      }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.ctx.bars.length).toBe(40);
+    expect(result.ctx.fromBar).toBe(0);
+    expect(result.ctx.toBar).toBe(39);
+    expect(lastChartViewport(key)).toBeUndefined();
+  });
+
+  test('a recorded viewport outside the resolved bar window is dropped', async () => {
+    const key = 'binance|spot|BTC/USDT|5m';
+    recordChartViewport(400, 499, key);
+    const result = await resolveRunContext(
+      JSON.stringify({
+        schema: 'axis.chart.v1',
+        symbol: 'BTC/USDT',
+        exchange: 'binance',
+        interval: '5m',
+        historyBars: 80,
+      }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.ctx.bars.length).toBe(80);
+    expect(result.ctx.fromBar).toBe(0);
+    expect(result.ctx.toBar).toBe(79);
+    expect(lastChartViewport(key)).toBeUndefined();
+  });
+});

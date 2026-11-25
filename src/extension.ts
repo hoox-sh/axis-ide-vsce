@@ -19,7 +19,7 @@
 /**
  * AXIS IDE — charting VS Code extension.
  * AXIS chart custom editor (*.axis.json) + run orchestration + one activity-bar
- * desk (`axis.desk`) + a status-bar symbol button + Copilot languageModelTools.
+ * desk (`axis.desk`), Post editor (`axis.post`), a status-bar symbol button, and Copilot languageModelTools.
  * No live, mcp, plugins, or the old studio set (watchlist, alerts, layers,
  * scripts, workers).
  */
@@ -34,10 +34,14 @@ import {
   ProgressLocation,
   StatusBarAlignment,
   type StatusBarItem,
+  Position,
+  Range,
+  Selection,
   TabInputCustom,
   TabInputText,
   Uri,
   ViewColumn,
+  WorkspaceEdit,
   commands,
   env,
   extensions,
@@ -127,7 +131,7 @@ import {
   PYODIDE_BUNDLE_PARTS,
 } from './host/pyodide-profile';
 import { spawn as spawnProcess } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join as joinPath, dirname as dirnamePath } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -181,6 +185,12 @@ import { Profiler } from './run/profiler';
 import { chooseRunScript, type RunScriptCandidate } from './run/script-source';
 import { buildConfirmGatePlan } from './run/confirm-gate';
 import { declarePineInputs } from './run/pine-inputs';
+import {
+  parsePineLibraryImports,
+  resolvePineLibraries,
+  type PineLibraryImport,
+  type ResolvedLibrary,
+} from './run/pine-libraries';
 
 import {
   AxisStatusbar,
@@ -189,6 +199,7 @@ import {
   type StatusbarHost,
 } from './statusbar';
 import { registerAxisDesk } from './views/axis-desk';
+import { POST_VIEW_ID, registerPostPane } from './views/post-pane';
 import { registerRunPanes } from './views/run-panes';
 import { clearRunResultLogs, getLatestRunResults } from './run/run-results';
 import { strategyTradesCsv } from './shared/strategy-metrics';
@@ -207,7 +218,11 @@ import {
   confirmChoiceAllowsRun,
   type AxisSettingsSnapshot,
 } from './host/lm-tools';
-import { errorMessage } from './shared/guards';
+import { errorMessage, isPlainObject } from './shared/guards';
+import {
+  addMissingTypeDeclarations,
+  mapColumnThroughLineEdit,
+} from './editors/pine-declare-types';
 
 export const COMMANDS = {
   openChart: 'axis.openChart',
@@ -240,6 +255,9 @@ export const COMMANDS = {
   logsClear: 'axis.logs.clear',
   glyphsShow: 'axis.glyphs.show',
   colorsShow: 'axis.colors.show',
+  postShow: 'axis.post.show',
+  postChooseLayout: 'axis.post.chooseLayout',
+  addTypeDeclarations: 'axis.addTypeDeclarations',
 } as const;
 
 const PYNE_EXT_ID = 'hoox-sh.pyne';
@@ -268,6 +286,8 @@ let desk: DeskSession | undefined;
 let startPanel: StartPanel | undefined;
 /** Post preview panel (axis.previewPost). One per window. */
 let previewPanel: PreviewPanel | undefined;
+/** Sidebar Post editor (axis.post). */
+let postPane: ReturnType<typeof registerPostPane> | undefined;
 /** Stale-refresh guard for desk snapshots (bumped on every refresh). */
 const deskGuard = makeGenerationGuard();
 let deskScriptName = '';
@@ -1119,6 +1139,150 @@ async function readSiblingChartJson(pineFsPath: string): Promise<string | null> 
   }
 }
 
+const LIBRARY_PICK_TITLE = 'This script imports libraries';
+const LIBRARY_CHOOSE_LABEL = 'Choose a file or folder…';
+const LIBRARY_CANCELLED =
+  'Library import was cancelled. Nothing was saved, and the run did not start.';
+
+function readLibrariesPath(): string {
+  try {
+    const raw = workspace.getConfiguration('axis.libraries').get<string>('path');
+    return typeof raw === 'string' ? raw.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+async function writeLibrariesPath(picked: string): Promise<void> {
+  const target = workspace.workspaceFolders?.length
+    ? ConfigurationTarget.Workspace
+    : ConfigurationTarget.Global;
+  await workspace.getConfiguration('axis.libraries').update('path', picked, target);
+}
+
+function libraryPathKind(p: string): 'file' | 'folder' | 'missing' {
+  try {
+    const st = statSync(p);
+    if (st.isDirectory()) return 'folder';
+    if (st.isFile()) return 'file';
+  } catch {
+    return 'missing';
+  }
+  return 'missing';
+}
+
+function readLibraryText(absPath: string): string | undefined {
+  try {
+    return readFileSync(absPath, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
+type LibraryQuickPick = {
+  label: string;
+  description?: string;
+  action: 'import' | 'choose';
+};
+
+/**
+ * Saved path first. A full hit skips the dialog. Anything missing opens the
+ * quick pick. Cancel writes nothing and returns an error — it does not throw.
+ */
+async function resolveLibrariesForRun(
+  script: string,
+): Promise<{ ok: true; libraries?: ResolvedLibrary[] } | { ok: false; error: string }> {
+  const imports = parsePineLibraryImports(script);
+  if (imports.length === 0) return { ok: true };
+  const saved = readLibrariesPath();
+  let missing: PineLibraryImport[] = [];
+  if (saved) {
+    const kind = libraryPathKind(saved);
+    if (kind === 'file' || kind === 'folder') {
+      const resolved = resolvePineLibraries({
+        imports,
+        root: saved,
+        kind,
+        readFile: readLibraryText,
+      });
+      if (resolved.ok) return { ok: true, libraries: resolved.libraries };
+      missing = resolved.missing;
+    } else {
+      missing = [...imports];
+    }
+  }
+  return promptLibraryPath(imports, missing);
+}
+
+async function promptLibraryPath(
+  imports: readonly PineLibraryImport[],
+  missing: readonly PineLibraryImport[],
+): Promise<{ ok: true; libraries: ResolvedLibrary[] } | { ok: false; error: string }> {
+  const missingKeys = new Set(missing.map((imp) => `${imp.namespace}/${imp.name}/${imp.version}`));
+  let picking = true;
+  while (picking) {
+    picking = false;
+    const items: LibraryQuickPick[] = [
+      ...imports.map((imp) => {
+        const label = `${imp.namespace}/${imp.name}/${imp.version}`;
+        const row: LibraryQuickPick = { label, action: 'import' };
+        if (missingKeys.has(label)) row.description = 'not found';
+        return row;
+      }),
+      { label: LIBRARY_CHOOSE_LABEL, action: 'choose' },
+    ];
+    let pick: LibraryQuickPick | undefined;
+    try {
+      pick = await window.showQuickPick(items, {
+        title: LIBRARY_PICK_TITLE,
+        ignoreFocusOut: true,
+        placeHolder: 'Choose a file or folder to resolve these imports',
+      });
+    } catch (error) {
+      return { ok: false, error: `Could not open the library list. ${errorMessage(error)}` };
+    }
+    if (!pick) return { ok: false, error: LIBRARY_CANCELLED };
+    if (pick.action !== 'choose') {
+      picking = true;
+      continue;
+    }
+    const saved = readLibrariesPath();
+    let opened: readonly Uri[] | undefined;
+    try {
+      opened = await window.showOpenDialog({
+        canSelectFiles: true,
+        canSelectFolders: true,
+        canSelectMany: false,
+        openLabel: 'Use for imports',
+        title: LIBRARY_PICK_TITLE,
+        defaultUri: saved ? Uri.file(saved) : undefined,
+      });
+    } catch (error) {
+      return { ok: false, error: `Could not open a library path. ${errorMessage(error)}` };
+    }
+    const picked = opened?.[0]?.fsPath;
+    if (!picked) return { ok: false, error: LIBRARY_CANCELLED };
+    try {
+      await writeLibrariesPath(picked);
+    } catch (error) {
+      return { ok: false, error: `Could not save the library path. ${errorMessage(error)}` };
+    }
+    const kind = libraryPathKind(picked);
+    if (kind !== 'file' && kind !== 'folder') {
+      return { ok: false, error: 'The chosen path is not a file or folder. The run did not start.' };
+    }
+    const resolved = resolvePineLibraries({
+      imports,
+      root: picked,
+      kind,
+      readFile: readLibraryText,
+    });
+    if (!resolved.ok) return { ok: false, error: resolved.error };
+    return { ok: true, libraries: resolved.libraries };
+  }
+  return { ok: false, error: LIBRARY_CANCELLED };
+}
+
 async function runScriptCommand(focus: boolean): Promise<string | undefined> {
   const result = await runScriptCore({ mode: 'auto', focus, showErrors: focus });
   if (result.ok) return result.runId ? `ok:${result.runId}` : 'ok';
@@ -1230,6 +1394,16 @@ async function runScriptCore(opts: {
     }
     const endpoint = endpointCheck.ok ? endpointCheck.endpoint : DEFAULT_ENGINE_ENDPOINT;
 
+    const librariesForRun = await resolveLibrariesForRun(script);
+    if (!librariesForRun.ok) {
+      output.appendLine(librariesForRun.error);
+      if (showErrors) void window.showErrorMessage(librariesForRun.error);
+      return { ok: false, mode, focus, error: librariesForRun.error };
+    }
+    if (deactivated) {
+      return { ok: false, mode, focus, reason: 'aborted', error: 'aborted' };
+    }
+
     const signal = beginCommandAbort();
     myGen = runGuard.bump();
     markedRunning = true;
@@ -1336,6 +1510,7 @@ async function runScriptCore(opts: {
               timeframe: req.timeframe,
               fromBar: req.fromBar,
               toBar: req.toBar,
+              libraries: req.libraries,
               allowRemote: false,
               signal: req.signal,
               timeoutMs: 120_000,
@@ -1370,6 +1545,7 @@ async function runScriptCore(opts: {
         timeframe: ctx.timeframe,
         fromBar: ctx.fromBar,
         toBar: ctx.toBar,
+        libraries: librariesForRun.libraries,
       },
       deps,
     );
@@ -1473,6 +1649,80 @@ async function revealViewCommand(viewId: string): Promise<void> {
   } catch (error) {
     logWarn(`AXIS: could not reveal ${viewId}: ${String(error)}`);
   }
+}
+
+/** True when the document is a Pine script we can rewrite (language id or file extension). */
+function isPineTextDocument(doc: TextDocument): boolean {
+  return (
+    doc.languageId === PINE_LANGUAGE_ID ||
+    (doc.uri.scheme === 'file' && isPineFilePath(doc.uri.fsPath))
+  );
+}
+
+/** Plot series names from the last successful run's `chart.full`, if any. */
+function lastRunSeriesNames(): string[] | undefined {
+  try {
+    const { full } = getLatestRunResults();
+    const series = full?.payload.series;
+    if (!isPlainObject(series)) return undefined;
+    const names = Object.keys(series).filter((k) => k.length > 0 && !k.startsWith('__'));
+    return names.length > 0 ? names : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Insert missing Pine type1 (series/simple/const) and type2 (int/float/…)
+ * qualifiers on untyped `name = expr` bindings in the active Pine editor.
+ * Mirrors the AXIS PWA editor action. Lines inside comments/strings are left
+ * alone; `:=` reassignments and already-typed declarations are untouched.
+ * The rewrite is line-local, so cursor offsets are mapped through the edits.
+ */
+async function addTypeDeclarationsCommand(): Promise<void> {
+  const editor = window.activeTextEditor;
+  const doc = editor?.document;
+  if (!editor || !doc || !isPineTextDocument(doc)) {
+    void window.showInformationMessage(
+      'AXIS: Open a Pine script (.pine/.pyne) to add type declarations.',
+    );
+    return;
+  }
+  const source = doc.getText();
+  const { source: next, changed, edits } = addMissingTypeDeclarations(source, {
+    seriesNames: lastRunSeriesNames(),
+  });
+  if (changed === 0 || next === source) {
+    void window.showInformationMessage('AXIS: No missing type declarations.');
+    return;
+  }
+  const edit = new WorkspaceEdit();
+  for (const e of edits) {
+    const line = e.line - 1;
+    edit.replace(doc.uri, new Range(line, 0, line, e.before.length), e.after);
+  }
+  const byLine = new Map(edits.map((e) => [e.line - 1, e] as const));
+  const mapPos = (pos: Position): Position => {
+    const e = byLine.get(pos.line);
+    if (!e) return pos;
+    return new Position(pos.line, mapColumnThroughLineEdit(e.before, e.after, pos.character));
+  };
+  const selections = editor.selections.map((sel) => new Selection(mapPos(sel.anchor), mapPos(sel.active)));
+  let applied = false;
+  try {
+    applied = await workspace.applyEdit(edit);
+  } catch (error) {
+    logWarn(`AXIS: add type declarations failed: ${errorMessage(error)}`);
+  }
+  if (!applied) {
+    void window.showErrorMessage('AXIS: Could not apply type declarations.');
+    return;
+  }
+  // Line count is unchanged, so the mapped selections stay valid.
+  editor.selections = selections;
+  void window.showInformationMessage(
+    `AXIS: Added type declarations on ${changed} line${changed === 1 ? '' : 's'}.`,
+  );
 }
 
 /** Copy the latest strategy trades to the clipboard as CSV. */
@@ -2386,6 +2636,13 @@ export function activate(context: ExtensionContext): void {
     commands.registerCommand(COMMANDS.logsShow, () => revealViewCommand('axis.logs')),
     commands.registerCommand(COMMANDS.glyphsShow, () => revealViewCommand('axis.glyphs')),
     commands.registerCommand(COMMANDS.colorsShow, () => revealViewCommand('axis.colors')),
+    commands.registerCommand(COMMANDS.postShow, () => revealViewCommand(POST_VIEW_ID)),
+    commands.registerCommand(COMMANDS.addTypeDeclarations, () => addTypeDeclarationsCommand()),
+    commands.registerCommand(COMMANDS.postChooseLayout, async () => {
+      postPane?.openLayoutDialog();
+      await revealViewCommand(POST_VIEW_ID);
+      postPane?.openLayoutDialog();
+    }),
     commands.registerCommand(COMMANDS.logsClear, () => clearRunResultLogs()),
     commands.registerCommand(COMMANDS.strategyCopyCsv, () => copyStrategyCsvCommand()),
   );
@@ -2409,10 +2666,12 @@ export function activate(context: ExtensionContext): void {
   const unsubDesk = session.subscribe((snap) => {
     statusbar?.setSession(deskStatusText(snap), deskStatusTooltip(snap));
   });
+  postPane = registerPostPane();
   context.subscriptions.push(
     { dispose: () => unsubDesk() },
     registerAxisDesk(session),
     ...registerRunPanes(),
+    postPane,
     window.onDidChangeActiveTextEditor(() => {
       void refreshDesk();
     }),

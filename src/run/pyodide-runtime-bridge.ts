@@ -96,6 +96,16 @@ export type PyodideRunWindow = {
   signal?: AbortSignal;
   /** Test seam. Defaults to `runPythonAsync`, else a resolved `runPython`. */
   run?: (code: string) => Promise<unknown>;
+  /**
+   * Existing `run_script` libraries argument. Omitted from the Python call
+   * when missing or empty, so a run with no imports stays a 3-arg call.
+   */
+  libraries?: ReadonlyArray<{
+    namespace: string;
+    name: string;
+    version: number;
+    source: string;
+  }>;
 };
 
 function jsonLoads(name: string): string {
@@ -135,10 +145,23 @@ export async function callPyodideRunScript(
     `run_script(${jsonLoads('_axis_script_json')}, ` +
     `${jsonLoads('_axis_bars_json')}, ` +
     `${jsonLoads('_axis_mode_json')}`;
-  if (inputs !== undefined) {
-    g.set('_axis_inputs_json', JSON.stringify(inputs));
-    keys.push('_axis_inputs_json');
-    call += `, None, ${jsonLoads('_axis_inputs_json')}`;
+  const libraries = window?.libraries;
+  const hasLibraries = Array.isArray(libraries) && libraries.length > 0;
+  // `libraries` is the 4th positional. Inputs-only calls keep `None` there
+  // so a present input map does not shift onto the libraries slot.
+  if (inputs !== undefined || hasLibraries) {
+    if (hasLibraries) {
+      g.set('_axis_libs_json', JSON.stringify(libraries));
+      keys.push('_axis_libs_json');
+      call += `, ${jsonLoads('_axis_libs_json')}`;
+    } else {
+      call += ', None';
+    }
+    if (inputs !== undefined) {
+      g.set('_axis_inputs_json', JSON.stringify(inputs));
+      keys.push('_axis_inputs_json');
+      call += `, ${jsonLoads('_axis_inputs_json')}`;
+    }
   }
   const kwargs: string[] = [];
   const timeframe = typeof window?.timeframe === 'string' ? window.timeframe.trim() : '';

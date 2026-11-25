@@ -35,7 +35,7 @@ Lightweight VS Code / VSCodium extension. Core surface: **chart + run + desk/sta
 
 | Container | id | Views |
 | --- | --- | --- |
-| Activity bar | `axis` | `axis.desk` (Chart) |
+| Activity bar | `axis` | `axis.desk` (Chart), `axis.post` (Post) |
 | Panel | `axisPanel` | `axis.strategy` (Strategy Report), `axis.logs` (Logs), `axis.glyphs` (Glyphs), `axis.colors` (Colors) |
 
 Tab order inside `axisPanel`: Strategy Report, Logs, Glyphs, Colors. There is no activity-bar container `axisPanes`.
@@ -72,12 +72,14 @@ Palette / contributed commands only (`package.json` `contributes.commands`). Do 
 | Choose How to Run | `axis.start` |
 | Select Data or Engine | `axis.desk.select` |
 | Open Chart | `axis.openChart` |
+| Add Type Declarations | `axis.addTypeDeclarations` (Pine editor only; rewrites untyped `name = expr` bindings in place) |
 | Run Script / Stop Run | `axis.runScript` / `axis.stopRun` (Ctrl/Cmd+Enter toggles) |
 | Show Run Output | `axis.showRunOutput` |
 | Compare Engines | `axis.compareEngines` |
 | Pick Data | `axis.pickData` |
 | Inspect Selected Trade | `axis.inspectTrade` |
 | Preview Post | `axis.previewPost` |
+| Show Post / choose save layout | `axis.post.show` / `axis.post.chooseLayout` |
 | Strategy report / copy CSV | `axis.strategy.show` / `axis.strategy.copyCsv` |
 | Logs show / clear | `axis.logs.show` / `axis.logs.clear` |
 | Glyphs / Colors | `axis.glyphs.show` / `axis.colors.show` |

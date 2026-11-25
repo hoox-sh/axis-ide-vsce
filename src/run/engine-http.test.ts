@@ -23,6 +23,7 @@ import {
   ENGINE_REMOTE_DENIED,
   MISSING_ENDPOINT_ERROR,
   barsForPine,
+  buildRunBody,
   mapEngineResponse,
   mapToWorkerTimeframe,
   postEngineRun,
@@ -831,6 +832,75 @@ describe('postEngineRun', () => {
     });
     expect(result.status).toBe('error');
     expect(result.diagnostics[0]?.message).toBe('kept');
+  });
+
+  test('buildRunBody includes libraries when present and omits an empty list', () => {
+    const libs = [{ namespace: 'ns', name: 'Lib', version: 1, source: 'export x = 1\n' }];
+    const withLibs = buildRunBody({
+      endpoint: DEFAULT_ENGINE_ENDPOINT,
+      script: 'plot(1)',
+      bars: SAMPLE_BARS,
+      mode: 'auto',
+      libraries: libs,
+    });
+    expect(withLibs.libraries).toEqual(libs);
+    expect(withLibs.script).toBe('plot(1)');
+    const empty = buildRunBody({
+      endpoint: DEFAULT_ENGINE_ENDPOINT,
+      script: 'plot(1)',
+      bars: SAMPLE_BARS,
+      mode: 'auto',
+      libraries: [],
+    });
+    expect('libraries' in empty).toBe(false);
+    const absent = buildRunBody({
+      endpoint: DEFAULT_ENGINE_ENDPOINT,
+      script: 'plot(1)',
+      bars: SAMPLE_BARS,
+      mode: 'auto',
+    });
+    expect('libraries' in absent).toBe(false);
+  });
+
+  test('UNKNOWN_FIELDS retry drops timeframe and keeps libraries', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    let n = 0;
+    const libs = [{ namespace: 'ns', name: 'Lib', version: 1, source: 'export x = 1\n' }];
+    const fetchImpl = mockFetch((_url, init) => {
+      n += 1;
+      bodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+      if (n === 1) {
+        return {
+          ok: false,
+          status: 400,
+          body: JSON.stringify({
+            status: 'error',
+            code: 'UNKNOWN_FIELDS',
+            message: "Unexpected field(s): ['timeframe'].",
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        body: JSON.stringify({ status: 'success', plots: [], series: {} }),
+      };
+    });
+    const result = await postEngineRun({
+      endpoint: DEFAULT_ENGINE_ENDPOINT,
+      script: 'plot(1)',
+      bars: SAMPLE_BARS,
+      mode: 'auto',
+      timeframe: '1m',
+      libraries: libs,
+      fetchImpl,
+    });
+    expect(result.status).toBe('success');
+    expect(n).toBe(2);
+    expect(bodies[0]?.timeframe).toBe('1m');
+    expect(bodies[0]?.libraries).toEqual(libs);
+    expect(bodies[1]?.timeframe).toBeUndefined();
+    expect(bodies[1]?.libraries).toEqual(libs);
   });
 
   test('barsForPine returns [] for non-array', () => {

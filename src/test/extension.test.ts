@@ -99,6 +99,9 @@ const EXPECTED_COMMANDS = [
   'axis.logs.clear',
   'axis.glyphs.show',
   'axis.colors.show',
+  'axis.post.show',
+  'axis.post.chooseLayout',
+  'axis.addTypeDeclarations',
 ] as const;
 const EXPECTED_SETTINGS = [
   'axis.telemetry.offline',
@@ -123,6 +126,8 @@ const EXPECTED_SETTINGS = [
   'axis.debug.adapter',
   'axis.profiler.enabled',
   'axis.statusbar.enabled',
+  'axis.libraries.path',
+  'axis.post.layout',
 ] as const;
 /** Must never appear as contributes.configuration — SecretStorage only (KD-8). */
 const FORBIDDEN_SETTINGS = ['axis.worker.apiKey', 'axis.pro.apiKey'] as const;
@@ -149,6 +154,7 @@ const EXPECTED_ON_VIEWS = [
   'onView:axis.logs',
   'onView:axis.glyphs',
   'onView:axis.colors',
+  'onView:axis.post',
 ] as const;
 /** Old studio ids. Desk activity bar + axisPanel are current chrome. */
 const FORBIDDEN_VIEWS = [
@@ -293,10 +299,12 @@ suite('AXIS IDE Extension Structure', () => {
     assert.deepStrictEqual(Object.keys(views), ['axis', 'axisPanel']);
     assert.deepStrictEqual(
       (views.axis ?? []).map((view) => view.id),
-      ['axis.desk'],
+      ['axis.desk', 'axis.post'],
     );
     assert.strictEqual(views.axis?.[0]?.type, 'webview');
     assert.strictEqual(views.axis?.[0]?.name, 'Chart');
+    assert.strictEqual(views.axis?.[1]?.type, 'webview');
+    assert.strictEqual(views.axis?.[1]?.name, 'Post');
     assert.deepStrictEqual(
       (views.axisPanel ?? []).map((view) => view.id),
       ['axis.strategy', 'axis.logs', 'axis.glyphs', 'axis.colors'],
