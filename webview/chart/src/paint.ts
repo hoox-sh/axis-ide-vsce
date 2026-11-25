@@ -55,11 +55,31 @@ import type {
 } from './state';
 import { applyPlotWindow, plotTimeAt } from './state';
 
-/** HOOX AXIS chart palette — up, down, accent. Matches the HOOX AXIS theme. */
+/**
+ * Strategy markers and the script-plot rotation. Not price candles.
+ * Plot overlays that carry a script color do not read these.
+ */
 const AXIS_UP = '#aad94c';
 const AXIS_DOWN = '#f07178';
 const AXIS_ACCENT = '#8b9cff';
 const AXIS_WARN = '#ffb454';
+
+/**
+ * PWA Classic candle pack (`PRESET_CLASSIC`, id `classic`).
+ * Price candles and volume only. `AXIS_ACCENT` stays the plot accent.
+ */
+export const CLASSIC_PRICE_CANDLE = {
+  upColor: '#2f9e90',
+  downColor: '#e0706c',
+  borderVisible: true,
+  borderUpColor: '#2f9e90',
+  borderDownColor: '#e0706c',
+  wickUpColor: '#288c80',
+  wickDownColor: '#c8625e',
+} as const;
+
+const CLASSIC_VOLUME_UP = 'rgba(47, 158, 144, 0.40)';
+const CLASSIC_VOLUME_DOWN = 'rgba(224, 112, 108, 0.40)';
 
 const PLOT_COLORS = [
   AXIS_ACCENT,
@@ -636,7 +656,7 @@ export function volumeBarsFromState(bars: ChartBar[]): Array<{
     out.push({
       time: bar.time as UTCTimestamp,
       value: bar.volume,
-      color: bar.close >= bar.open ? colorWithAlpha(AXIS_UP, 0.55) : colorWithAlpha(AXIS_DOWN, 0.55),
+      color: bar.close >= bar.open ? CLASSIC_VOLUME_UP : CLASSIC_VOLUME_DOWN,
     });
   }
   return out;
@@ -1383,13 +1403,7 @@ export function createChartPainter(host: HTMLElement): ChartPainter {
       rightPriceScale: { borderVisible: false },
       timeScale: { borderVisible: false },
     });
-    series = chart.addSeries(CandlestickSeries, {
-      upColor: AXIS_UP,
-      downColor: AXIS_DOWN,
-      borderVisible: false,
-      wickUpColor: AXIS_UP,
-      wickDownColor: AXIS_DOWN,
-    });
+    series = chart.addSeries(CandlestickSeries, CLASSIC_PRICE_CANDLE);
     if (placeholder) placeholder.remove();
     host.setAttribute('data-axis-paint', 'lwc');
     // One LWC chart ⇒ shared time scale + crosshair across panes (no rewrite).

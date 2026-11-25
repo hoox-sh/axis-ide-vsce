@@ -29,6 +29,14 @@ function scopesOf(theme: ThemeFile): string[] {
   return out;
 }
 
+function foreground(theme: ThemeFile, scope: string): string | undefined {
+  for (const rule of theme.tokenColors ?? []) {
+    const scopes = typeof rule.scope === 'string' ? [rule.scope] : (rule.scope ?? []);
+    if (scopes.includes(scope)) return rule.settings?.foreground;
+  }
+  return undefined;
+}
+
 describe('HOOX AXIS color themes', () => {
   test('package contributes a dark and a light theme', () => {
     const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
@@ -48,8 +56,9 @@ describe('HOOX AXIS color themes', () => {
     expect(theme.name).toBe('HOOX AXIS');
     expect(theme.type).toBe('dark');
     expect(theme.colors?.['editor.background']).toBe('#030304');
-    expect(theme.colors?.['charts.green']).toBe('#aad94c');
-    expect(theme.colors?.['charts.red']).toBe('#f07178');
+    expect(theme.colors?.['editor.foreground']).toBe('#eeeeee');
+    expect(theme.colors?.['charts.green']).toBe('#2f9e90');
+    expect(theme.colors?.['charts.red']).toBe('#e0706c');
     const scopes = scopesOf(theme);
     for (const scope of [
       'variable.language.series.pinescript',
@@ -60,16 +69,33 @@ describe('HOOX AXIS color themes', () => {
     ]) {
       expect(scopes).toContain(scope);
     }
-    expect(theme.semanticTokenColors?.series).toBe('#8b9cff');
-    expect(theme.semanticTokenColors?.['*.simple']).toBe('#c4b5fd');
+    expect(foreground(theme, 'keyword.control.flow.pinescript')).toBe('#939fff');
+    expect(foreground(theme, 'string.quoted.double.pinescript')).toBe('#bcc3f7');
+    expect(foreground(theme, 'constant.numeric.integer.pinescript')).toBe('#cacef5');
+    expect(foreground(theme, 'support.function.builtin.pinescript')).toBe('#939fff');
+    expect(foreground(theme, 'variable.language.series.pinescript')).toBe('#9d9ea3');
+    expect(foreground(theme, 'comment.line.double-slash.pinescript')).toBe('#7c7d7f');
+    expect(theme.semanticTokenColors?.keyword).toBe('#939fff');
+    expect(theme.semanticTokenColors?.string).toBe('#bcc3f7');
+    expect(theme.semanticTokenColors?.number).toBe('#cacef5');
+    expect(theme.semanticTokenColors?.series).toBe('#9d9ea3');
+    expect(theme.semanticTokenColors?.['*.simple']).toBe('#939fff');
   });
 
   test('light theme keeps the same pine scopes on a light surface', () => {
     const theme = load('hoox-axis-light-color-theme.json');
     expect(theme.type).toBe('light');
     expect(theme.colors?.['editor.background']).toBe('#fbfbfe');
-    expect(theme.colors?.['charts.green']).toBe('#0c7a52');
+    expect(theme.colors?.['editor.foreground']).toBe('#1a1b24');
+    expect(theme.colors?.['charts.green']).toBe('#2f9e90');
+    expect(theme.colors?.['charts.red']).toBe('#e0706c');
     expect(scopesOf(theme)).toContain('support.function.builtin.pinescript');
-    expect(theme.semanticTokenColors?.series).toBe('#3d4fd4');
+    expect(foreground(theme, 'keyword.control.flow.pinescript')).toBe('#4a59c4');
+    expect(foreground(theme, 'string.quoted.double.pinescript')).toBe('#2e9e58');
+    expect(foreground(theme, 'constant.numeric.integer.pinescript')).toBe('#c1a069');
+    expect(foreground(theme, 'support.function.builtin.pinescript')).toBe('#4a59c4');
+    expect(foreground(theme, 'variable.language.series.pinescript')).toBe('#189091');
+    expect(theme.semanticTokenColors?.series).toBe('#189091');
+    expect(theme.semanticTokenColors?.keyword).not.toBe('#c4b5fd');
   });
 });
