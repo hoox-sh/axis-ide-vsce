@@ -47,6 +47,10 @@ const ERROR_CODES: ReadonlySet<PreviewWarningCode> = new Set([
 
 const INFO_CODES: ReadonlySet<PreviewWarningCode> = new Set(['tag-case']);
 
+// Everything else (unknown-tag, invalid-list-value, invalid-url,
+// invalid-image-url, empty-image, empty-link-label, url-too-long, nested-*,
+// list-*, nesting-limit, tag-limit, truncated) is a warning. Any future code
+// also fails soft to warning — never silently dropped, never an error.
 function severityOf(code: PreviewWarningCode): PostDiagnosticSeverity {
   if (ERROR_CODES.has(code)) return 'error';
   if (INFO_CODES.has(code)) return 'information';

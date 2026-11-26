@@ -23,6 +23,7 @@ Format: **Term** — one line. _Avoid:_ the near-synonym that causes drift.
 - **axis.post.layout** — workspace setting choosing where Post saves go: `root` | `media` | `post` | `per-post` (`posts/<slug>/v<N>/`). _Avoid:_ "save path".
 - **Post version (save-version)** — `axis.post.saveVersion` writes the next `v<N>` snapshot as `draft`; status lives in a sidecar, never in the file name. _Avoid:_ "autosave".
 - **Post status** — lifecycle state of a versioned Post: `draft` | `review` | `published` | `archived`, stored in the version's `.status.json` sidecar. _Avoid:_ "post state".
+- **Safe slug** — lowercase [a-z0-9] segments joined by single dashes, ≤80 chars (`^[a-z0-9]+(-[a-z0-9]+)*$`); the naming rule for Post versioned files and any user-chosen file slug in AXIS Post. _Avoid:_ free-form titles as file names.
 
 <!-- oo:glossary:begin -->
 ## Engineering vocabulary

@@ -1,6 +1,6 @@
 # Post Language — Spec
 
-**Status:** Current implementation, verified against working tree incl. palette registration of axis.post.create/chooseLayout. Date: 2026-11-26.
+**Status:** Current implementation, verified against working tree incl. palette registration of axis.post.create/chooseLayout. Date: 2026-11-26. Re-verified 2026-11-26 after the §11 follow-ups landed: `list1` completion, `invalid-list-value`, external-change preview refresh, untitled-`post` `saveVersion` (see §11).
 **Owner:** AXIS IDE (`hoox-sh.axis-ide`), seat oo-spec-2.
 **Source of truth:** the code. This document mirrors it; on conflict, the code wins and this doc is stale. File references are repo-relative.
 
@@ -79,7 +79,7 @@ Exactly these tags exist. `tags.ts` (`POST_TAGS`) is the source for completions/
 | `[s]…[/s]` | inline | none | strikethrough → `<s>` | same |
 | `[url=URL]label[/url]` | inline | **required** `=URL`; https only, ≤ 2048 chars (`MAX_URL_LENGTH`), `new URL()` parse, no user/pass, no backslashes/controls, not protocol-relative | `<a rel="noopener noreferrer" target="_blank">`; invalid → label + literal ` (invalid link)`; empty label → URL used as label + `empty-link-label` | missing `=URL` → `unknown-tag`; bad/empty URL → `invalid-url`; too long → `url-too-long`; unclosed → `unclosed-tag`; label nesting → `nested-inline` |
 | `[pine]…[/pine]` | block, raw | none (`[pine=x]` → `unknown-tag`) | `<pre tabindex=0 role=region aria-label="Pine code block"><code class="language-pine">`; content unparsed, ≤ 64 KiB | unterminated → `unclosed-tag`; overflow → `truncated` |
-| `[list]…[/list]` / `[list=1]…[/list]` | block | `1` only for ordered; any other value → `unknown-tag` + literal render | `<ul>` / `<ol>`; items are lines starting with `[*]`; marker optional leading whitespace | preamble text → `list-preamble`; empty item dropped → `list-empty-item`; no items → `list-no-items` (renders as paragraph); nested list flattened → `nested-list` |
+| `[list]…[/list]` / `[list=1]…[/list]` | block | `1` only for ordered; any other value → `invalid-list-value` (warning) + literal render | `<ul>` / `<ol>`; items are lines starting with `[*]`; marker optional leading whitespace | preamble text → `list-preamble`; empty item dropped → `list-empty-item`; no items → `list-no-items` (renders as paragraph); nested list flattened → `nested-list` |
 | `[quote]…[/quote]` | block | none (`[quote=x]` → `unknown-tag`) | `<blockquote>`; nested quotes flattened | nested → `nested-quote`; depth > 32 → `nesting-limit`; unclosed → `unclosed-tag` |
 | `[image]URL[/image]` | block | URL as element **content**, not attribute | placeholder `<figure class="pv-image-placeholder">` — **never fetched**, URL shown as escaped text | empty → `empty-image` (renders as literal paragraph); bad/too-long URL → `invalid-image-url` / `url-too-long`; unclosed → `unclosed-tag` |
 | `[*]` | marker | — | list item marker; only meaningful directly in `[list]` | outside a list → `list-marker-outside` (warning) + literal `[*]` |
@@ -98,7 +98,7 @@ Severity mapping (`diagnostics.ts`):
 |---|---|
 | error | `unclosed-tag`, `mismatched-close`, `orphan-close` |
 | information | `tag-case` |
-| warning | everything else: `unknown-tag`, `invalid-url`, `invalid-image-url`, `empty-image`, `empty-link-label`, `url-too-long`, `nested-list`, `nested-quote`, `nested-inline`, `list-preamble`, `list-empty-item`, `list-marker-outside`, `list-no-items`, `nesting-limit`, `tag-limit`, `truncated` |
+| warning | everything else: `unknown-tag`, `invalid-list-value`, `invalid-url`, `invalid-image-url`, `empty-image`, `empty-link-label`, `url-too-long`, `nested-list`, `nested-quote`, `nested-inline`, `list-preamble`, `list-empty-item`, `list-marker-outside`, `list-no-items`, `nesting-limit`, `tag-limit`, `truncated` |
 
 False-positive policy:
 
@@ -112,7 +112,8 @@ False-positive policy:
 
 **Completions** (`src/post/completions.ts`, provider in `post-language.ts`, triggers `[` and `/`):
 
-- After `[`: the 8 tags as snippet completions (replacing the typed fragment), plus `*` (list marker, only if the typed prefix matches `*`). Closing context (`[/`) offers only closing tags.
+- After `[`: the 8 tags as snippet completions (replacing the typed fragment), plus `list1` (ordered-list shorthand, mirroring the `list1` snippet in `snippets/post.json`; not a tag — it never appears in closing context), plus `*` (list marker, only if the typed prefix matches `*`). Closing context (`[/`) offers only closing tags.
+- The typed prefix may contain digits (e.g. `list1`); the tag-fragment regex is `^\/?[A-Za-z0-9*]*$`.
 - Insert text replaces only the typed fragment; leading `[` stays. Snippet format (`${1:…}`).
 - No attribute-value completions (there is nothing to complete beyond `url=`/`list=1`, which are documented in hover, not auto-inserted); no completion inside `[url=]`; no completions in `[pine]` blocks (none are registered — editing raw code gets plain text assistance only).
 
@@ -128,7 +129,7 @@ False-positive policy:
 |---|---|---|---|
 | `axis.post.openPreview` | yes | editor/title (`resourceLangId == post`) | Preview in current column |
 | `axis.post.openPreviewToSide` | yes | editor/title + editor/context | Preview beside |
-| `axis.post.saveVersion` | yes (gated `editorLangId == post`) | view/title | Next `v<N>` snapshot, status `draft` (§8) |
+| `axis.post.saveVersion` | yes (gated `editorLangId == post`) | view/title | Next `v<N>` snapshot, status `draft` (§8). Untitled `post` docs prompt for a slug first (§8) |
 | `axis.post.setStatus` | yes (gated) | view/title | Rewrite status sidecar for highest version |
 | `axis.post.chooseLayout` | yes (AXIS) | palette; also programmatic (invoked from the save flow when layout is unset) | Pick `axis.post.layout` |
 | `axis.post.create` | yes (AXIS) | desk sidebar "Create Post (Preview)" (`src/host/desk.ts`) + palette | Untitled `post` doc from `POST_STARTER_TEMPLATE` + side preview |
@@ -144,7 +145,7 @@ Pipeline (`src/preview/`):
 1. `bbcode.ts` parse → AST + warnings (never throws).
 2. `render.ts` → static HTML: every text node escaped; only allowlisted elements (`p`, `strong`, `em`, `s`, `a`, `ul`/`ol`/`li`, `blockquote`, `pre>code`, `figure`, `br`, `span.pv-symbol`). No scripts, no event handlers, no styles from content. `href` only from validated https URLs.
 3. `preview-html.ts` wraps in a fixed document: `<meta name="color-scheme" content="light dark">`, nonced `<style>` only, header ("Preview — not affiliated with TradingView" + source badge + file name + warning count), `<main>` body, footer ("Approximation, not an exact TradingView render." + collapsible `<details>` warnings list; first 50 shown, remainder summarized; total always shown).
-4. `preview-panel.ts` hosts it: `enableScripts: false`, `enableCommandUris: false`, `localResourceRoots: []`, panel id `axis.post.preview`, title "Preview Post", debounced re-render (250 ms) on edits/selection, badge from `preview-source.ts` resolution order: non-empty selection → `.post`/`.tvpost` → `.txt`/`.md` ("Whole file") → untitled `post` via language id → empty state with usage hint.
+4. `preview-panel.ts` hosts it: `enableScripts: false`, `enableCommandUris: false`, `localResourceRoots: []`, panel id `axis.post.preview`, title "Preview Post", debounced re-render (250 ms) on edits/selection **or on external changes to the bound file** — a `FileSystemWatcher` (`RelativePattern` on the parent directory) fires on change/create/delete and funnels into the same 250 ms debounce. Only `file`-scheme documents are watched; selection-bound and empty sources are not. Editor auto-revert usually reaches `onDidChangeTextDocument` too, but that is not guaranteed (watcher exclusions, files outside the workspace), so the watcher is the reliable path; the render reads the in-memory document text, which may be one frame stale if the watcher event lands before the auto-revert does — the revert's `onDidChangeTextDocument` refreshes again and converges (see §11). The watcher re-binds on every source re-resolution and is disposed with the panel. Badge resolution order: non-empty selection → `.post`/`.tvpost` → `.txt`/`.md` ("Whole file") → untitled `post` via language id → empty state with usage hint.
 
 **CSP** (`previewCsp`): `default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'none'; style-src 'nonce-<nonce>'; img-src 'none'; connect-src 'none'; font-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'`. Nonce is alphanumeric-sanitized. See `docs/csp-matrix.md`.
 
@@ -174,6 +175,17 @@ Versioned save is explicit via `axis.post.saveVersion` (`src/post/post-commands.
 - `per-post` writes the aggregate `posts/<slug>/status.json` alongside the per-version sidecar.
 - All path planning is pure (`src/post/layout.ts`, `versioning.ts`) and unit-tested; the command module is thin glue (excluded from coverage floor with the other VS Code shims).
 - `POST_STATUSES`: `draft | review | published | archived`.
+
+### Untitled documents (`axis.post.create`)
+
+`axis.post.saveVersion` on an untitled `post` document has no file name to derive a slug from, so it prompts instead of erroring or writing:
+
+- The input box is prefilled from the first non-empty line of the buffer with markdown heading markers stripped (`^#{1,6}\s+`), lowercased, non-`[a-z0-9]` runs collapsed to single dashes, leading/trailing dashes trimmed, and truncated to 80 chars (`suggestSlug` in `versioning.ts`). No non-empty line → empty prefill; cancel writes nothing.
+- The value must match the safe-slug rule `^[a-z0-9]+(-[a-z0-9]+)*$` and be ≤ 80 chars (`SAFE_SLUG_RE` / `MAX_SLUG_LENGTH` / `isSafeSlug` in `versioning.ts`) — the same rule name-derived slugs obey. Invalid input is rejected inline (the input box shows the reason and cannot be accepted); it never reaches the filesystem.
+- On accept it writes **only the versioned artifacts** — the `<slug>.vN.tvpost` and its sidecar(s) per the layout table above, nothing else. The untitled buffer stays open and is **not** rewritten: it is not saved, renamed, rebound, or marked dirty/clean. A message tells the user the untitled editor is still open.
+- Rationale: `saveVersion` snapshots the buffer as `v<N>`; it never rewrites the working file. The versioned files are the durable artifact, the untitled editor is scratch until the user saves it as a real file.
+
+**Open decision point for the reviewer:** whether the untitled buffer should instead be rebound — e.g. close the untitled editor and open the new `<slug>.vN.tvpost` (or save the untitled buffer to the versioned path), so follow-up edits land in the versioned file. The current behavior (buffer untouched, versioned files are the snapshot) is the conservative reading of "snapshot, never rewrite"; reversing it is a UX call, not a correctness one.
 
 ## 9. Decision record — why not pyne-lsp
 
@@ -214,21 +226,21 @@ Doc-only changes to this file: no gate beyond review. Any code touched to keep "
 
 ## 11. Open items / next steps
 
-Checklist for future cards (none of this is implemented; do not read as shipped):
+Checklist for future cards (`[x]` = resolved as of 2026-11-26; the rest is not implemented — do not read as shipped):
 
-- [ ] **Attribute validation is absent** — e.g. `[list=2]` gets a generic `unknown-tag`; `[url=]` only fails at URL-validation time. Decide whether to emit dedicated codes (`invalid-list-value`) or keep the single `unknown-tag`.
+- [x] **Attribute validation** — resolved: a dedicated `invalid-list-value` warning is emitted for `[list]` with any attribute value other than exactly `1` (`[list=2]`, `[list=01]`, `[list=true]`, …) instead of the generic `unknown-tag`; the block renders as a literal paragraph and the code is surfaced by diagnostics (warning severity). `[list]` / `[list=1]` stay clean. `[url=]` still fails at URL-validation time only — unchanged. See §4/§5.
 - [ ] **No literal-bracket escape.** No way to write `[b]` literally in prose. Either add an escape (e.g. `\[`) or document the limitation in user docs.
 - [x] **`axis.post.chooseLayout` / `axis.post.create` unreachable from the palette** — resolved: both are contributed to `commandPalette` (AXIS category) in the working tree as of 2026-11-26; `chooseLayout` also remains programmatic (save flow).
-- [ ] **Completion vs snippet drift**: completions offer only `list` (unordered); the ordered `list1` snippet exists only in `snippets/post.json`, not in completion items. Decide whether to surface `list=1` as a completion.
+- [x] **Completion vs snippet drift** — resolved: completions now offer `list1` alongside `list` (ordered-list shorthand mirroring the `list1` snippet in `snippets/post.json`; it inserts `list=1]…[/list]` with a `[*]` item). `list1` is not a tag, so it is never offered in closing context and never appears as a closing item; `sortText` places it after `list`. See §6.
 - [ ] **Grammar entity names are unvalidated** (`&bogus;` scopes as entity) — deliberate, matches non-decoding parser; revisit if entities ever decode.
 - [ ] **`[img]` vs `[image]`** — TV uses `[img]`; we deliberately don't. Document for users or reconsider.
 - [ ] **No `<img>` ever** — if real image rendering is ever wanted, it needs its own CSP/network review; the placeholder is the security posture.
 - [ ] **Preview images `max-height: 680px`** documented but not enforced (no img to constrain).
-- [ ] **External file changes** don't refresh the preview (only `onDidChangeTextDocument` + selection in the bound editor); consider a file watcher or document it.
+- [x] **External file changes** — resolved: the preview now watches the bound file via `workspace.createFileSystemWatcher` (parent dir + base name, `RelativePattern`; only `file`-scheme bindings) and refreshes on change/create/delete, debounced into the same 250 ms refresh as editor edits. The watcher is rebuilt on every rebind and disposed on panel close; the decision logic lives in pure, unit-tested helpers (`splitWatchTarget`, `shouldRefreshOnFileEvent` in `preview-source.ts`). Residual gap: a watcher event can land **before** the in-memory document reverts, so one frame may paint pre-revert text; the revert itself fires `onDidChangeTextDocument`, which refreshes again and converges. Not atomic — bounded by one debounce window.
 - [ ] **Version save overwrites sidecar of the same `v<N>`** — status is per-version, body changes on re-save of same version are not snapshotted (by design, but undocumented for users).
 - [ ] **`[list=1]` value is exact-match `'1'`** — `[list=01]`, `[list=true]` all rejected; probably fine, noting for completeness.
 - [ ] **Diagnostics coverage gaps**: no check that `[url]` labels are non-empty *before* render (only empty-after-trim warns), no tag-balance hint across `[pine]` boundaries beyond the raw-block skip.
-- [ ] **`axis.post.saveVersion` on untitled/untitled-post** — active editor must have a safe slug-able file name; untitled post docs error out. Consider deriving from title or prompting.
+- [x] **`axis.post.saveVersion` on untitled/untitled-post** — resolved: untitled `post` documents now prompt for a slug, prefilled from the first non-empty line with markdown heading markers stripped (lowercased, dash-collapsed, ≤ 80 chars), validated inline against the safe-slug rule `^[a-z0-9]+(-[a-z0-9]+)*$` (≤ 80 chars). On accept it writes only the versioned artifacts; the untitled buffer stays open and is not rewritten. See §8 ("Untitled documents").
 - [ ] **Spec staleness** — this file mirrors code; add a CI grep or a doc-test if drift becomes recurrent.
 
 ## 12. Known mismatches / notes for the reviewer

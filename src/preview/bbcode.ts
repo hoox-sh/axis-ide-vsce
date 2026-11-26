@@ -33,6 +33,7 @@ export type PreviewWarningCode =
   | 'unclosed-tag'
   | 'mismatched-close'
   | 'orphan-close'
+  | 'invalid-list-value'
   | 'invalid-url'
   | 'invalid-image-url'
   | 'empty-image'
@@ -759,7 +760,7 @@ function parseFragment(ctx: Ctx, src: string, base: number, quoteDepth: number):
       // Block tags with an attribute are not the verified forms.
       if (t.name === 'list') {
         if (t.value !== undefined && t.value !== '1') {
-          warn(ctx, 'unknown-tag', `[list=${t.value}] is not supported; only [list] and [list=1]`, t.start);
+          warn(ctx, 'invalid-list-value', `[list=${t.value}] is not supported; only [list] and [list=1]`, t.start);
           flushPara();
           blocks.push(literalParagraph(t.raw));
           continue;

@@ -17,7 +17,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, test } from 'bun:test';
-import { baseName, createDebouncer, resolvePreviewSource } from './preview-source';
+import {
+  baseName,
+  createDebouncer,
+  resolvePreviewSource,
+  shouldRefreshOnFileEvent,
+  splitWatchTarget,
+} from './preview-source';
 
 describe('resolvePreviewSource', () => {
   test('selection wins over everything', () => {
@@ -162,5 +168,42 @@ describe('createDebouncer', () => {
     expect(debounced.pending()).toBe(true);
     flush();
     expect(debounced.pending()).toBe(false);
+  });
+});
+
+describe('splitWatchTarget', () => {
+  test('splits a posix path into dir and base', () => {
+    expect(splitWatchTarget('/home/me/posts/draft.post')).toEqual({
+      dir: '/home/me/posts',
+      base: 'draft.post',
+    });
+  });
+
+  test('handles workspace-root files', () => {
+    expect(splitWatchTarget('/draft.tvpost')).toEqual({ dir: '/', base: 'draft.tvpost' });
+  });
+
+  test('handles Windows-style paths', () => {
+    expect(splitWatchTarget('C:\\posts\\draft.post')).toEqual({ dir: 'C:/posts', base: 'draft.post' });
+  });
+
+  test('returns null for root, empty, and basename-less paths', () => {
+    expect(splitWatchTarget('/')).toBeNull();
+    expect(splitWatchTarget('')).toBeNull();
+    expect(splitWatchTarget('/home/me/trailing/')).toBeNull();
+  });
+});
+
+describe('shouldRefreshOnFileEvent', () => {
+  const bound = 'file:///home/me/posts/draft.post';
+
+  test('matches the bound document', () => {
+    expect(shouldRefreshOnFileEvent(bound, bound)).toBe(true);
+  });
+
+  test('ignores other files and an unbound panel', () => {
+    expect(shouldRefreshOnFileEvent(bound, 'file:///home/me/posts/other.post')).toBe(false);
+    expect(shouldRefreshOnFileEvent(undefined, bound)).toBe(false);
+    expect(shouldRefreshOnFileEvent(undefined, 'file:///x')).toBe(false);
   });
 });

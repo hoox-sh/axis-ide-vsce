@@ -61,7 +61,7 @@ export function tagPrefixAt(textBefore: string): TagPrefix | null {
   const close = line.lastIndexOf(']');
   if (close > open) return null; // cursor is past a complete tag
   const inner = line.slice(open + 1);
-  if (!/^\/?[A-Za-z*]*$/.test(inner)) return null;
+  if (!/^\/?[A-Za-z0-9*]*$/.test(inner)) return null;
   const closing = inner.startsWith('/');
   const name = closing ? inner.slice(1) : inner;
   if (name.length > 12) return null;
@@ -69,9 +69,24 @@ export function tagPrefixAt(textBefore: string): TagPrefix | null {
 }
 
 /**
+ * Ordered-list shorthand completion, mirroring the `list1` snippet in
+ * `snippets/post.json`. Not a tag (there is no `[list1]`), so it lives here
+ * and not in `POST_TAGS` — closing context must not offer `/list1`.
+ */
+const LIST1_COMPLETION: PostCompletion = {
+  label: 'list1',
+  insertText: 'list=1]\n\t[*] ${1:item}\n[/list]$0',
+  insertTextFormat: 2,
+  detail: 'Numbered list',
+  documentation: '`[list=1]…[/list]` renders a numbered list. Items start with `[*]`.',
+  sortText: '0list1',
+};
+
+/**
  * Compute completions for the cursor at the end of `textBefore`.
  * Returns null outside a tag context. In a closing context (`[/`) only
- * closing tags are offered; otherwise opening tags plus the `[*]` marker.
+ * closing tags are offered; otherwise opening tags, the `list1` ordered-list
+ * shorthand, plus the `[*]` marker.
  * `replaceStart` is the absolute offset where the replacement starts —
  * the `[` for opening tags, just past the `[/` for closing tags. The caller
  * replaces [replaceStart, cursor) with the insert text.
@@ -102,6 +117,9 @@ export function postCompletions(textBefore: string): PostCompletionResult | null
       sortText: `0${doc.tag}`,
     }),
   );
+  if ('list1'.startsWith(typed)) {
+    items.push({ ...LIST1_COMPLETION });
+  }
   if ('*'.startsWith(typed)) {
     items.push({
       label: '*',

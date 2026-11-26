@@ -313,7 +313,7 @@ describe('malformed input', () => {
   });
 
   test('unverified tags render as literal text', () => {
-    for (const tag of ['u', 'code', 'img', 'quote=author', 'list=a', 'spoiler', 'table', 'tr', 'td', 'th', 'hr', 'video', 'script', 'idea', 'symbol']) {
+    for (const tag of ['u', 'code', 'img', 'quote=author', 'spoiler', 'table', 'tr', 'td', 'th', 'hr', 'video', 'script', 'idea', 'symbol']) {
       const { warnings } = parseBbcode(`[${tag}]x[/${tag.split('=')[0]}]`);
       expect(warnings.some((w) => w.code === 'unknown-tag'), `expected unknown-tag for [${tag}]`).toBe(true);
     }
@@ -322,6 +322,25 @@ describe('malformed input', () => {
   test('[url] without = is literal text + unknown-tag', () => {
     const { warnings } = parseBbcode('[url]https://example.com[/url]');
     expect(warnings.some((w) => w.code === 'unknown-tag')).toBe(true);
+  });
+
+  test('[list=a] yields invalid-list-value, not unknown-tag', () => {
+    const { blocks, warnings } = parseBbcode('[list=a]\n[*] x\n[/list]');
+    expect(warnings.some((w) => w.code === 'invalid-list-value')).toBe(true);
+    expect(warnings.some((w) => w.code === 'unknown-tag')).toBe(false);
+    expect(JSON.stringify(blocks)).toContain('[list=a]');
+  });
+
+  test('[list=2], [list=01] and [list=true] all yield invalid-list-value', () => {
+    for (const value of ['2', '01', 'true']) {
+      const { warnings } = parseBbcode(`[list=${value}]\n[*] x\n[/list]`);
+      expect(warnings.some((w) => w.code === 'invalid-list-value'), `value ${value}`).toBe(true);
+    }
+  });
+
+  test('[list=1] stays valid and ordered', () => {
+    const { warnings } = parseBbcode('[list=1]\n[*] a\n[/list]');
+    expect(warnings).toEqual([]);
   });
 
   test('[list] with no items renders content as paragraph + list-no-items', () => {

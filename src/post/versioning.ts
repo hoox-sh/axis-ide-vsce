@@ -23,6 +23,39 @@
 
 export const POST_FILE_EXTENSIONS = ['.post', '.tvpost'] as const;
 
+/** Maximum slug length (file name safety). */
+export const MAX_SLUG_LENGTH = 80;
+
+/** A safe slug: lowercase alphanumerics, single dashes between segments. */
+export const SAFE_SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/** True when `slug` is safe to embed in a file name. */
+export function isSafeSlug(slug: string): boolean {
+  return slug.length > 0 && slug.length <= MAX_SLUG_LENGTH && SAFE_SLUG_RE.test(slug);
+}
+
+/**
+ * Derive a safe slug suggestion from free text (e.g. the first non-empty
+ * line of an untitled post, markdown heading markers stripped).
+ * Returns null when nothing slug-able remains.
+ */
+export function suggestSlug(text: string): string | null {
+  const firstLine =
+    text
+      .split('\n')
+      .map((line) => line.trim())
+      .find((line) => line.length > 0) ?? '';
+  const withoutHeading = firstLine.replace(/^#{1,6}\s+/, '');
+  let slug = withoutHeading
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  if (slug.length > MAX_SLUG_LENGTH) {
+    slug = slug.slice(0, MAX_SLUG_LENGTH).replace(/-+$/g, '');
+  }
+  return slug.length > 0 ? slug : null;
+}
+
 export function isPostFileName(name: string): boolean {
   const lower = name.toLowerCase();
   return POST_FILE_EXTENSIONS.some((ext) => lower.endsWith(ext));
@@ -48,7 +81,7 @@ export function slugFromFileName(baseName: string): string | null {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  if (!slug || slug.length === 0 || slug.length > 80) return null;
+  if (!slug || slug.length === 0 || slug.length > MAX_SLUG_LENGTH) return null;
   return slug;
 }
 

@@ -42,11 +42,13 @@ import {
 } from './layout';
 import {
   isPostFileName,
+  isSafeSlug,
   maxVersion,
   overwriteVersion,
   parseVersionDirName,
   parseVersionFileName,
   slugFromFileName,
+  suggestSlug,
 } from './versioning';
 
 function baseName(p: string): string {
@@ -187,6 +189,36 @@ async function writeText(root: Uri, rel: string, text: string): Promise<void> {
   await workspace.fs.writeFile(Uri.joinPath(root, ...parts), new TextEncoder().encode(text));
 }
 
+/**
+ * Resolve the slug for a versioned save. Untitled post documents have no
+ * file name to derive one from, so prompt for one (validated as a safe
+ * slug, pre-filled with a suggestion from the first line). Normal files
+ * keep their name-derived slug and never prompt.
+ */
+async function resolveSlug(doc: { isUntitled: boolean; uri: Uri; getText(): string }): Promise<string | null> {
+  if (!doc.isUntitled) {
+    const slug = slugFromFileName(baseName(doc.uri.path));
+    if (!slug) {
+      void window.showErrorMessage('AXIS: the file name does not produce a safe post slug.');
+      return null;
+    }
+    return slug;
+  }
+  const suggested = suggestSlug(doc.getText()) ?? '';
+  const input = await window.showInputBox({
+    title: 'Save post version',
+    prompt: 'Slug for the file name: lowercase letters, digits and single dashes (e.g. my-launch-post).',
+    value: suggested,
+    ignoreFocusOut: true,
+    validateInput: (value) =>
+      isSafeSlug(value.trim())
+        ? undefined
+        : 'Use lowercase letters, digits and single dashes only (max 80 chars, e.g. my-launch-post).',
+  });
+  if (input === undefined) return null; // cancelled — write nothing
+  return input.trim();
+}
+
 /** `AXIS: Save Post Version` — snapshot the buffer as the next versioned post. */
 export async function savePostVersion(): Promise<void> {
   const doc = activePostDocument();
@@ -199,11 +231,9 @@ export async function savePostVersion(): Promise<void> {
     void window.showErrorMessage('AXIS: open a folder before saving a post version.');
     return;
   }
-  const slug = slugFromFileName(baseName(doc.uri.path));
-  if (!slug) {
-    void window.showErrorMessage('AXIS: the file name does not produce a safe post slug.');
-    return;
-  }
+  const wasUntitled = doc.isUntitled;
+  const slug = await resolveSlug(doc);
+  if (!slug) return;
   const layout = await ensureLayout();
   if (!layout) return;
   const versions = await findExistingVersions(root, layout, slug);
@@ -227,6 +257,14 @@ export async function savePostVersion(): Promise<void> {
   } catch (error) {
     logWarn(`post version save failed: ${errorMessage(error)}`);
     void window.showErrorMessage('AXIS: could not write the post files.');
+    return;
+  }
+  if (wasUntitled) {
+    // The untitled buffer cannot be rebound to the new files; it stays open
+    // and unchanged. The versioned files are the saved artifact.
+    void window.showInformationMessage(
+      `AXIS: saved ${planned.plan.postFile} (v${planned.plan.version}). The untitled editor is still open — close it when done.`,
+    );
     return;
   }
   await doc.save();

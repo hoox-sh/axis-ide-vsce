@@ -81,6 +81,33 @@ export function resolvePreviewSource(input: PreviewSourceInput): PreviewSource {
   return { kind: 'empty' };
 }
 
+/**
+ * Split a URI path into directory + base name for building a file-system
+ * watcher pattern (posix-style, as used by `Uri.path`). Returns null when the
+ * path has no usable base (e.g. root or untitled).
+ */
+export function splitWatchTarget(uriPath: string): { dir: string; base: string } | null {
+  const normalized = uriPath.replace(/\\/g, '/');
+  const idx = normalized.lastIndexOf('/');
+  if (idx === -1) return null;
+  const base = normalized.slice(idx + 1);
+  if (!base) return null;
+  const dir = normalized.slice(0, idx) || '/';
+  return { dir, base };
+}
+
+/**
+ * True when a file-system event for `changedUriString` concerns the document
+ * the preview is bound to. Kept pure so the watcher wiring in the panel has a
+ * tested decision point; the panel owns the actual watcher lifecycle.
+ */
+export function shouldRefreshOnFileEvent(
+  boundUriString: string | undefined,
+  changedUriString: string,
+): boolean {
+  return !!boundUriString && boundUriString === changedUriString;
+}
+
 export interface Debounced {
   (): void;
   cancel(): void;

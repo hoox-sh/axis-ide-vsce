@@ -26,12 +26,11 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import type { Disposable, WebviewPanel } from 'vscode';
-import { ViewColumn, window, workspace } from 'vscode';
+import { Disposable, RelativePattern, Uri, ViewColumn, window, workspace, type WebviewPanel } from 'vscode';
 import { logDebug, logError } from '../host/logger';
 import { renderBbcode } from './render';
 import { renderPreviewDocument } from './preview-html';
-import { baseName, createDebouncer, resolvePreviewSource } from './preview-source';
+import { baseName, createDebouncer, resolvePreviewSource, shouldRefreshOnFileEvent, splitWatchTarget } from './preview-source';
 import { PREVIEW_PANEL_TITLE } from './theme';
 
 type BoundKind = 'selection' | 'file' | 'empty';
@@ -52,6 +51,8 @@ export class PreviewPanel {
   private bound: BoundSource | null = null;
   private disposed = false;
   private readonly subscriptions: Disposable[] = [];
+  /** Watcher for externally-triggered changes to the bound file (not editor edits). */
+  private fileWatcher: Disposable | undefined;
   private readonly refresh: ReturnType<typeof createDebouncer>;
 
   constructor() {
@@ -89,6 +90,8 @@ export class PreviewPanel {
       panel.onDidDispose(() => {
         this.panel = undefined;
         this.bound = null;
+        this.fileWatcher?.dispose();
+        this.fileWatcher = undefined;
       }),
       panel.onDidChangeViewState((e) => {
         if (e.webviewPanel.visible) this.render();
@@ -111,6 +114,8 @@ export class PreviewPanel {
     if (this.disposed) return;
     this.disposed = true;
     this.refresh.cancel();
+    this.fileWatcher?.dispose();
+    this.fileWatcher = undefined;
     for (const sub of this.subscriptions.splice(0)) sub.dispose();
     this.panel?.dispose();
     this.panel = undefined;
@@ -119,6 +124,9 @@ export class PreviewPanel {
 
   /** Re-resolve the preview source from the currently active editor. */
   private bindFromActiveEditor(): void {
+    // Rebind from scratch: drop any file watcher for the previous binding.
+    this.fileWatcher?.dispose();
+    this.fileWatcher = undefined;
     const editor = window.activeTextEditor;
     if (!editor) {
       this.bound = { kind: 'empty', uriString: '', fileName: '', badge: '', lastText: '' };
@@ -143,6 +151,43 @@ export class PreviewPanel {
       badge: resolved.badge,
       lastText: resolved.text,
     };
+    this.bindFileWatcher();
+  }
+
+  /**
+   * Watch the bound file for external changes (editor auto-revert does not
+   * reliably reach `onDidChangeTextDocument`, e.g. files outside the
+   * workspace or watcher exclusions). Editor edits still flow through
+   * `onDidChangeTextDocument`; both debounce into the same 250 ms refresh.
+   * Only file-scheme documents are watchable; empty and selection-bound
+   * sources are skipped, matching the existing empty-state rules.
+   */
+  private bindFileWatcher(): void {
+    this.fileWatcher?.dispose();
+    this.fileWatcher = undefined;
+    const bound = this.bound;
+    if (!bound || bound.kind !== 'file') return;
+    let parsed: Uri;
+    try {
+      parsed = Uri.parse(bound.uriString);
+    } catch (error) {
+      logDebug(`preview: cannot parse bound uri: ${error instanceof Error ? error.message : String(error)}`);
+      return;
+    }
+    if (parsed.scheme !== 'file') return;
+    const target = splitWatchTarget(parsed.path);
+    if (!target) return;
+    const parent = Uri.from({ scheme: parsed.scheme, authority: parsed.authority, path: target.dir });
+    const watcher = workspace.createFileSystemWatcher(new RelativePattern(parent, target.base));
+    const onEvent = (changed: Uri): void => {
+      if (shouldRefreshOnFileEvent(bound.uriString, changed.toString())) this.refresh();
+    };
+    this.fileWatcher = Disposable.from(
+      watcher,
+      watcher.onDidChange(onEvent),
+      watcher.onDidCreate(onEvent),
+      watcher.onDidDelete(onEvent),
+    );
   }
 
   private render(): void {

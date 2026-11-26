@@ -19,12 +19,14 @@
 import { describe, expect, test } from 'bun:test';
 import {
   isPostFileName,
+  isSafeSlug,
   maxVersion,
   overwriteVersion,
   parseVersionDirName,
   parseVersionFileName,
   postFileStem,
   slugFromFileName,
+  suggestSlug,
 } from './versioning';
 
 describe('isPostFileName', () => {
@@ -121,4 +123,53 @@ describe('version arithmetic', () => {
     expect(overwriteVersion([2, 9])).toBe(9);
   });
 
+});
+
+describe('isSafeSlug', () => {
+  test('accepts lowercase slugs with single dashes', () => {
+    expect(isSafeSlug('my-launch-post')).toBe(true);
+    expect(isSafeSlug('a')).toBe(true);
+    expect(isSafeSlug('post-123')).toBe(true);
+    expect(isSafeSlug('a'.repeat(80))).toBe(true);
+  });
+
+  test('rejects empty, uppercase, spaces, underscores and edge dashes', () => {
+    expect(isSafeSlug('')).toBe(false);
+    expect(isSafeSlug('My-Post')).toBe(false);
+    expect(isSafeSlug('my post')).toBe(false);
+    expect(isSafeSlug('my_post')).toBe(false);
+    expect(isSafeSlug('-my-post')).toBe(false);
+    expect(isSafeSlug('my-post-')).toBe(false);
+    expect(isSafeSlug('my--post')).toBe(false);
+    expect(isSafeSlug('my.post')).toBe(false);
+    expect(isSafeSlug('a'.repeat(81))).toBe(false);
+  });
+});
+
+describe('suggestSlug', () => {
+  test('derives a slug from a plain first line', () => {
+    expect(suggestSlug('My Launch Post\nbody')).toBe('my-launch-post');
+  });
+
+  test('strips markdown heading markers from the first line', () => {
+    expect(suggestSlug('## Why charts matter!\n\nmore')).toBe('why-charts-matter');
+  });
+
+  test('skips blank lines', () => {
+    expect(suggestSlug('\n\n  \nActual Title Here\nrest')).toBe('actual-title-here');
+  });
+
+  test('truncates overlong candidates at a word boundary', () => {
+    const long = `${'word '.repeat(30)}end`;
+    const slug = suggestSlug(long);
+    expect(slug).not.toBeNull();
+    expect(slug!.length).toBeLessThanOrEqual(80);
+    expect(slug).not.toMatch(/-$/);
+    expect(isSafeSlug(slug!)).toBe(true);
+  });
+
+  test('returns null when nothing slug-able remains', () => {
+    expect(suggestSlug('!!!\n***')).toBeNull();
+    expect(suggestSlug('')).toBeNull();
+  });
 });

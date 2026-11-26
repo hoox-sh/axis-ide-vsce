@@ -20,15 +20,33 @@ import { describe, expect, test } from 'bun:test';
 import { hoverForTag, postCompletions, tagAtOffset } from './completions';
 
 describe('postCompletions', () => {
-  test('offers all tags plus the list marker right after [', () => {
+  test('offers all tags plus list1 and the list marker right after [', () => {
     const result = postCompletions('hello [');
     expect(result).not.toBeNull();
     const labels = result?.items.map((item) => item.label);
     expect(labels).toContain('b');
     expect(labels).toContain('pine');
     expect(labels).toContain('url');
+    expect(labels).toContain('list1');
     expect(labels).toContain('*');
     expect(result?.replaceStart).toBe('hello ['.length);
+  });
+
+  test('list1 mirrors the snippets/post.json ordered-list body', () => {
+    const result = postCompletions('[list1');
+    const item = result?.items.find((i) => i.label === 'list1');
+    expect(item?.insertText).toBe('list=1]\n\t[*] ${1:item}\n[/list]$0');
+    expect(item?.insertTextFormat).toBe(2);
+  });
+
+  test('list1 is offered alongside list for shared prefixes', () => {
+    expect(postCompletions('[l')?.items.map((i) => i.label)).toEqual(['list', 'list1']);
+    expect(postCompletions('[list')?.items.map((i) => i.label)).toEqual(['list', 'list1']);
+  });
+
+  test('list1 is not offered in closing context', () => {
+    const result = postCompletions('[/l');
+    expect(result?.items.map((i) => i.label)).toEqual(['/list']);
   });
 
   test('filters by typed prefix', () => {

@@ -48,6 +48,18 @@ describe('diagnosePost', () => {
     expect(hit?.severity).toBe('warning');
   });
 
+  test('invalid list value is a warning with the dedicated code', () => {
+    const diags = diagnosePost('[list=2]\n[*] x\n[/list]');
+    const hit = diags.find((d) => d.code === 'invalid-list-value');
+    expect(hit?.severity).toBe('warning');
+    expect(diags.some((d) => d.code === 'unknown-tag')).toBe(false);
+  });
+
+  test('[list] and [list=1] produce no invalid-list-value diagnostic', () => {
+    expect(diagnosePost('[list]\n[*] x\n[/list]').some((d) => d.code === 'invalid-list-value')).toBe(false);
+    expect(diagnosePost('[list=1]\n[*] x\n[/list]').some((d) => d.code === 'invalid-list-value')).toBe(false);
+  });
+
   test('uppercase tags produce an information hint, not an error', () => {
     const diags = diagnosePost('[B]hi[/B]');
     const hit = diags.find((d) => d.code === 'tag-case');
