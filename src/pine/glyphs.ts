@@ -39,9 +39,12 @@ export type PineSymbolCategory =
   | 'stars'
   | 'finance'
   | 'math'
+  | 'greek'
+  | 'scripts'
   | 'spaces'
   | 'emoji'
-  | 'invisible';
+  | 'invisible'
+  | 'symbols';
 
 /** Where a glyph is safe to use: editor text, chart labels, or both. */
 export type PineSymbolUse = 'editor' | 'chart' | 'both';
@@ -75,9 +78,12 @@ export const PINE_SYMBOL_CATEGORIES: ReadonlyArray<{
   { id: 'stars', label: 'Stars', hint: 'Ratings' },
   { id: 'finance', label: 'Finance', hint: 'Price / trend' },
   { id: 'math', label: 'Math', hint: 'Compare' },
+  { id: 'greek', label: 'Greek', hint: 'Formula letters' },
+  { id: 'scripts', label: 'Scripts', hint: 'Super/subscripts and fractions' },
   { id: 'spaces', label: 'Spaces', hint: 'Fixed-width padding' },
   { id: 'invisible', label: 'Invisible', hint: 'Zero-width / control' },
   { id: 'emoji', label: 'Emoji', hint: 'Chart text (wide)' },
+  { id: 'symbols', label: 'Misc', hint: 'Assorted symbols' },
 ];
 
 function s(
@@ -341,6 +347,186 @@ export const PINE_SYMBOLS: readonly PineSymbol[] = [
   s('em-black', '⚫', 'Black circle', 'emoji', { hex: 'U+26AB', monoSafe: false, use: 'chart' }),
   s('em-bell', '🔔', 'Bell', 'emoji', { hex: 'U+1F514', monoSafe: false, use: 'chart' }),
   s('em-pin', '📌', 'Pin', 'emoji', { hex: 'U+1F4CC', monoSafe: false, use: 'chart' }),
+  s('em-money-bag', '💰', 'Money bag', 'emoji', { hex: 'U+1F4B0', monoSafe: false, use: 'chart' }),
+  s('em-money-wings', '💸', 'Money with wings', 'emoji', { hex: 'U+1F4B8', monoSafe: false, use: 'chart' }),
+  s('em-banknote', '💵', 'Dollar banknote', 'emoji', { hex: 'U+1F4B5', monoSafe: false, use: 'chart' }),
+  s('em-barchart', '📊', 'Bar chart', 'emoji', { hex: 'U+1F4CA', monoSafe: false, use: 'chart' }),
+  s('em-coin', '🪙', 'Coin', 'emoji', { hex: 'U+1FA99', monoSafe: false, use: 'chart' }),
+  s('em-scales', '⚖', 'Scales', 'emoji', { hex: 'U+2696', monoSafe: false, use: 'chart' }),
+
+  // --- Expansion (2026-11): arrows, diagonals, doubles, hooks, swaps --------
+  s('arr-nw', '↖', 'Arrow up-left', 'arrows', { hex: 'U+2196' }),
+  s('arr-ne', '↗', 'Arrow up-right', 'arrows', { hex: 'U+2197' }),
+  s('arr-se', '↘', 'Arrow down-right', 'arrows', { hex: 'U+2198' }),
+  s('arr-sw', '↙', 'Arrow down-left', 'arrows', { hex: 'U+2199' }),
+  s('arr-dbl-l', '⇐', 'Double arrow left', 'arrows', { hex: 'U+21D0' }),
+  s('arr-dbl-r', '⇒', 'Double arrow right', 'arrows', { hex: 'U+21D2' }),
+  s('arr-dbl-lr', '⇔', 'Double arrow left-right', 'arrows', { hex: 'U+21D4' }),
+  s('arr-hook-l', '↩', 'Hook arrow left', 'arrows', { hex: 'U+21A9' }),
+  s('arr-hook-r', '↪', 'Hook arrow right', 'arrows', { hex: 'U+21AA' }),
+  s('arr-swap', '⇄', 'Right-over-left arrow', 'arrows', {
+    hex: 'U+21C4',
+    notes: 'Buy/sell swap in labels',
+  }),
+  s('arr-swap-v', '⇅', 'Up-down swap arrow', 'arrows', { hex: 'U+21C5' }),
+  s('arr-heavy-r', '➜', 'Heavy round-tip right arrow', 'arrows', { hex: 'U+279C' }),
+
+  // --- Expansion: box drawing — arcs, heavy lines, diagonals -----------------
+  s('box-arc-tl', '╭', 'Box arc down-right', 'box', { hex: 'U+256D' }),
+  s('box-arc-tr', '╮', 'Box arc down-left', 'box', { hex: 'U+256E' }),
+  s('box-arc-bl', '╰', 'Box arc up-right', 'box', { hex: 'U+2570' }),
+  s('box-arc-br', '╯', 'Box arc up-left', 'box', { hex: 'U+256F' }),
+  s('box-heavy-tl', '┏', 'Heavy box down-right', 'box', { hex: 'U+250F' }),
+  s('box-heavy-tr', '┓', 'Heavy box down-left', 'box', { hex: 'U+2513' }),
+  s('box-heavy-bl', '┗', 'Heavy box up-right', 'box', { hex: 'U+2517' }),
+  s('box-heavy-br', '┛', 'Heavy box up-left', 'box', { hex: 'U+251B' }),
+  s('box-heavy-h', '━', 'Box heavy horizontal', 'box', { hex: 'U+2501' }),
+  s('box-heavy-v', '┃', 'Box heavy vertical', 'box', { hex: 'U+2503' }),
+
+  // --- Expansion: shapes — white/small triangles, bullseye, half-fills ------
+  s('shp-tri-wu', '△', 'White triangle up', 'shapes', { hex: 'U+25B3' }),
+  s('shp-tri-wd', '▽', 'White triangle down', 'shapes', { hex: 'U+25BD' }),
+  s('shp-tri-wr', '▷', 'White triangle right', 'shapes', { hex: 'U+25B7' }),
+  s('shp-tri-wl', '◁', 'White triangle left', 'shapes', { hex: 'U+25C1' }),
+  s('shp-tri-sr', '▸', 'Small triangle right', 'shapes', { hex: 'U+25B8' }),
+  s('shp-tri-sl', '◂', 'Small triangle left', 'shapes', { hex: 'U+25C2' }),
+  s('shp-bullseye', '◎', 'Bullseye', 'shapes', { hex: 'U+25CE' }),
+  s('shp-half-l', '◐', 'Circle left half black', 'shapes', { hex: 'U+25D0' }),
+  s('shp-half-r', '◑', 'Circle right half black', 'shapes', { hex: 'U+25D1' }),
+
+  // --- Expansion: checks — ballot X family ----------------------------------
+  s('chk-x2', '✗', 'Ballot X', 'checks', { hex: 'U+2717' }),
+  s('chk-heavy-x2', '✘', 'Heavy ballot X', 'checks', { hex: 'U+2718' }),
+  s('chk-ballot-x', '☒', 'Ballot box with X', 'checks', { hex: 'U+2612' }),
+
+  // --- Expansion: stars — dingbat starbursts ---------------------------------
+  s('st-6', '✶', 'Six-pointed star', 'stars', { hex: 'U+2736' }),
+  s('st-heavy-8', '✸', 'Heavy eight-pointed star', 'stars', { hex: 'U+2738' }),
+  s('st-12', '✹', 'Twelve-pointed star', 'stars', { hex: 'U+2739' }),
+  s('st-16', '✺', 'Sixteen-pointed asterisk', 'stars', { hex: 'U+273A' }),
+  s('st-teardrop', '✻', 'Teardrop-spoked asterisk', 'stars', { hex: 'U+273B' }),
+
+  // --- Expansion: finance — world currencies ---------------------------------
+  s('fin-inr', '₹', 'Rupee', 'finance', { hex: 'U+20B9' }),
+  s('fin-krw', '₩', 'Won', 'finance', { hex: 'U+20A9' }),
+  s('fin-rub', '₽', 'Ruble', 'finance', { hex: 'U+20BD' }),
+  s('fin-try', '₺', 'Turkish lira', 'finance', { hex: 'U+20BA' }),
+  s('fin-uah', '₴', 'Hryvnia', 'finance', { hex: 'U+20B4' }),
+  s('fin-thb', '฿', 'Baht', 'finance', { hex: 'U+0E3F' }),
+  s('fin-vnd', '₫', 'Dong', 'finance', { hex: 'U+20AB' }),
+  s('fin-ils', '₪', 'New sheqel', 'finance', { hex: 'U+20AA' }),
+  s('fin-ngn', '₦', 'Naira', 'finance', { hex: 'U+20A6' }),
+  s('fin-php', '₱', 'Peso', 'finance', { hex: 'U+20B1' }),
+  s('fin-crc', '₡', 'Colón', 'finance', { hex: 'U+20A1' }),
+  s('fin-florin', 'ƒ', 'Florin', 'finance', { hex: 'U+0192' }),
+
+  // --- Expansion: text — dashes, quotes, reference marks ----------------------
+  s('txt-dash-en', '–', 'En dash', 'insert', { hex: 'U+2013' }),
+  s('txt-dash-em', '—', 'Em dash', 'insert', { hex: 'U+2014' }),
+  s('txt-quote-l', '‘', 'Left single quote', 'insert', { hex: 'U+2018' }),
+  s('txt-quote-r', '’', 'Right single quote', 'insert', { hex: 'U+2019' }),
+  s('txt-dquote-l', '“', 'Left double quote', 'insert', { hex: 'U+201C' }),
+  s('txt-dquote-r', '”', 'Right double quote', 'insert', { hex: 'U+201D' }),
+  s('txt-section', '§', 'Section sign', 'insert', { hex: 'U+00A7' }),
+  s('txt-pilcrow', '¶', 'Pilcrow', 'insert', { hex: 'U+00B6' }),
+  s('txt-dagger', '†', 'Dagger', 'insert', { hex: 'U+2020' }),
+  s('txt-dagger-2', '‡', 'Double dagger', 'insert', { hex: 'U+2021' }),
+  s('txt-prime', '′', 'Prime', 'insert', { hex: 'U+2032' }),
+  s('txt-prime-2', '″', 'Double prime', 'insert', { hex: 'U+2033' }),
+  s('txt-per-mille', '‰', 'Per mille', 'insert', { hex: 'U+2030' }),
+  s('txt-tm', '™', 'Trade mark', 'insert', { hex: 'U+2122' }),
+
+  // --- Expansion: math — logic, sets, calculus -------------------------------
+  s('m-forall', '∀', 'For all', 'math', { hex: 'U+2200' }),
+  s('m-exists', '∃', 'There exists', 'math', { hex: 'U+2203' }),
+  s('m-not', '¬', 'Not', 'math', { hex: 'U+00AC' }),
+  s('m-and', '∧', 'Logical and', 'math', { hex: 'U+2227' }),
+  s('m-or', '∨', 'Logical or', 'math', { hex: 'U+2228' }),
+  s('m-oplus', '⊕', 'Circled plus', 'math', { hex: 'U+2295' }),
+  s('m-elem', '∈', 'Element of', 'math', { hex: 'U+2208' }),
+  s('m-notin', '∉', 'Not an element of', 'math', { hex: 'U+2209' }),
+  s('m-subseteq', '⊆', 'Subset or equal', 'math', { hex: 'U+2286' }),
+  s('m-supseteq', '⊇', 'Superset or equal', 'math', { hex: 'U+2287' }),
+  s('m-union', '∪', 'Union', 'math', { hex: 'U+222A' }),
+  s('m-inter', '∩', 'Intersection', 'math', { hex: 'U+2229' }),
+  s('m-emptyset', '∅', 'Empty set', 'math', { hex: 'U+2205' }),
+  s('m-sum', '∑', 'Summation', 'math', { hex: 'U+2211' }),
+  s('m-prod', '∏', 'Product', 'math', { hex: 'U+220F' }),
+  s('m-int', '∫', 'Integral', 'math', { hex: 'U+222B' }),
+  s('m-partial', '∂', 'Partial derivative', 'math', { hex: 'U+2202' }),
+  s('m-nabla', '∇', 'Nabla', 'math', { hex: 'U+2207' }),
+  s('m-prop', '∝', 'Proportional to', 'math', { hex: 'U+221D' }),
+
+  // --- Expansion: Greek — lowercase + common capitals -------------------------
+  s('gk-alpha', 'α', 'Alpha', 'greek', { hex: 'U+03B1' }),
+  s('gk-beta', 'β', 'Beta', 'greek', { hex: 'U+03B2' }),
+  s('gk-gamma', 'γ', 'Gamma', 'greek', { hex: 'U+03B3' }),
+  s('gk-delta', 'δ', 'Delta', 'greek', { hex: 'U+03B4' }),
+  s('gk-epsilon', 'ε', 'Epsilon', 'greek', { hex: 'U+03B5' }),
+  s('gk-zeta', 'ζ', 'Zeta', 'greek', { hex: 'U+03B6' }),
+  s('gk-eta', 'η', 'Eta', 'greek', { hex: 'U+03B7' }),
+  s('gk-theta', 'θ', 'Theta', 'greek', { hex: 'U+03B8' }),
+  s('gk-iota', 'ι', 'Iota', 'greek', { hex: 'U+03B9' }),
+  s('gk-kappa', 'κ', 'Kappa', 'greek', { hex: 'U+03BA' }),
+  s('gk-lambda', 'λ', 'Lambda', 'greek', { hex: 'U+03BB' }),
+  s('gk-mu', 'μ', 'Mu', 'greek', { hex: 'U+03BC' }),
+  s('gk-nu', 'ν', 'Nu', 'greek', { hex: 'U+03BD' }),
+  s('gk-xi', 'ξ', 'Xi', 'greek', { hex: 'U+03BE' }),
+  s('gk-omicron', 'ο', 'Omicron', 'greek', { hex: 'U+03BF' }),
+  s('gk-pi', 'π', 'Pi', 'greek', { hex: 'U+03C0' }),
+  s('gk-rho', 'ρ', 'Rho', 'greek', { hex: 'U+03C1' }),
+  s('gk-sigma', 'σ', 'Sigma', 'greek', { hex: 'U+03C3' }),
+  s('gk-final-sigma', 'ς', 'Final sigma', 'greek', { hex: 'U+03C2' }),
+  s('gk-tau', 'τ', 'Tau', 'greek', { hex: 'U+03C4' }),
+  s('gk-upsilon', 'υ', 'Upsilon', 'greek', { hex: 'U+03C5' }),
+  s('gk-phi', 'φ', 'Phi', 'greek', { hex: 'U+03C6' }),
+  s('gk-chi', 'χ', 'Chi', 'greek', { hex: 'U+03C7' }),
+  s('gk-psi', 'ψ', 'Psi', 'greek', { hex: 'U+03C8' }),
+  s('gk-omega', 'ω', 'Omega', 'greek', { hex: 'U+03C9' }),
+  s('gk-gamma-uc', 'Γ', 'Gamma (capital)', 'greek', { hex: 'U+0393' }),
+  s('gk-delta-uc', 'Δ', 'Delta (capital)', 'greek', { hex: 'U+0394' }),
+  s('gk-theta-uc', 'Θ', 'Theta (capital)', 'greek', { hex: 'U+0398' }),
+  s('gk-lambda-uc', 'Λ', 'Lambda (capital)', 'greek', { hex: 'U+039B' }),
+  s('gk-pi-uc', 'Π', 'Pi (capital)', 'greek', { hex: 'U+03A0' }),
+  s('gk-sigma-uc', 'Σ', 'Sigma (capital)', 'greek', { hex: 'U+03A3' }),
+  s('gk-phi-uc', 'Φ', 'Phi (capital)', 'greek', { hex: 'U+03A6' }),
+  s('gk-omega-uc', 'Ω', 'Omega (capital)', 'greek', { hex: 'U+03A9' }),
+
+  // --- Expansion: Scripts — superscripts, subscripts, vulgar fractions -------
+  s('sup-0', '⁰', 'Superscript zero', 'scripts', { hex: 'U+2070' }),
+  s('sup-1', '¹', 'Superscript one', 'scripts', { hex: 'U+00B9' }),
+  s('sup-2', '²', 'Superscript two', 'scripts', { hex: 'U+00B2' }),
+  s('sup-3', '³', 'Superscript three', 'scripts', { hex: 'U+00B3' }),
+  s('sup-4', '⁴', 'Superscript four', 'scripts', { hex: 'U+2074' }),
+  s('sup-5', '⁵', 'Superscript five', 'scripts', { hex: 'U+2075' }),
+  s('sup-6', '⁶', 'Superscript six', 'scripts', { hex: 'U+2076' }),
+  s('sup-7', '⁷', 'Superscript seven', 'scripts', { hex: 'U+2077' }),
+  s('sup-8', '⁸', 'Superscript eight', 'scripts', { hex: 'U+2078' }),
+  s('sup-9', '⁹', 'Superscript nine', 'scripts', { hex: 'U+2079' }),
+  s('sup-plus', '⁺', 'Superscript plus', 'scripts', { hex: 'U+207A' }),
+  s('sup-minus', '⁻', 'Superscript minus', 'scripts', { hex: 'U+207B' }),
+  s('sub-0', '₀', 'Subscript zero', 'scripts', { hex: 'U+2080' }),
+  s('sub-1', '₁', 'Subscript one', 'scripts', { hex: 'U+2081' }),
+  s('sub-2', '₂', 'Subscript two', 'scripts', { hex: 'U+2082' }),
+  s('sub-3', '₃', 'Subscript three', 'scripts', { hex: 'U+2083' }),
+  s('sub-4', '₄', 'Subscript four', 'scripts', { hex: 'U+2084' }),
+  s('sub-5', '₅', 'Subscript five', 'scripts', { hex: 'U+2085' }),
+  s('sub-6', '₆', 'Subscript six', 'scripts', { hex: 'U+2086' }),
+  s('sub-7', '₇', 'Subscript seven', 'scripts', { hex: 'U+2087' }),
+  s('sub-8', '₈', 'Subscript eight', 'scripts', { hex: 'U+2088' }),
+  s('sub-9', '₉', 'Subscript nine', 'scripts', { hex: 'U+2089' }),
+  s('frac-half', '½', 'One half', 'scripts', { hex: 'U+00BD' }),
+  s('frac-third', '⅓', 'One third', 'scripts', { hex: 'U+2153' }),
+  s('frac-two-thirds', '⅔', 'Two thirds', 'scripts', { hex: 'U+2154' }),
+  s('frac-quarter', '¼', 'One quarter', 'scripts', { hex: 'U+00BC' }),
+  s('frac-three-quarters', '¾', 'Three quarters', 'scripts', { hex: 'U+00BE' }),
+
+  // --- Expansion: misc symbols ------------------------------------------------
+  s('sym-zap', '⚡', 'High voltage', 'symbols', { hex: 'U+26A1', monoSafe: false }),
+  s('sym-gear', '⚙', 'Gear', 'symbols', { hex: 'U+2699', monoSafe: false }),
+  s('sym-note', '♪', 'Eighth note', 'symbols', { hex: 'U+266A', monoSafe: false }),
+  s('sym-notes', '♫', 'Beamed eighth notes', 'symbols', { hex: 'U+266B', monoSafe: false }),
+  s('sym-hourglass', '⌛', 'Hourglass', 'symbols', { hex: 'U+231B', monoSafe: false }),
 ];
 
 /**

@@ -54,6 +54,14 @@ describe('PINE_SYMBOLS catalog integrity', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
+  test('chars are unique and the catalog is the expected size', () => {
+    // 124 pre-existing + 155 from the 2026-11 expansion (arrows, box, shapes,
+    // checks, stars, finance, text, math, greek, scripts, emoji, misc symbols).
+    expect(PINE_SYMBOLS.length).toBe(279);
+    const chars = PINE_SYMBOLS.map((s) => s.char);
+    expect(new Set(chars).size).toBe(chars.length);
+  });
+
   test('hex matches the glyph code point', () => {
     for (const sym of PINE_SYMBOLS) {
       expect(sym.hex, `${sym.id} is missing hex`).toBeDefined();
