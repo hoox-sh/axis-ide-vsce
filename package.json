@@ -634,6 +634,12 @@
           "when": "editorLangId == post"
         },
         {
+          "command": "axis.post.create"
+        },
+        {
+          "command": "axis.post.chooseLayout"
+        },
+        {
           "command": "axis.strategy.show"
         },
         {
