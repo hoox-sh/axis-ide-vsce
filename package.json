@@ -1225,6 +1225,11 @@
             ],
             "markdownDescription": "Where `axis.openChart` creates the chart JSON for a Pine file. `tmp` (default) writes to the OS temp folder; `file` writes next to the Pine file (previous behavior). Drawings and barsPath survive either way until the file is deleted."
           },
+          "axis.run.onSave": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "When true, saving a Pine/PYNE script that is coupled to an open chart re-runs it and hot-reloads the chart without Ctrl+Enter. The script is sent to the selected engine (hosted `pynescript.online` by default). Disable to run only on demand. Blank scripts are skipped."
+          },
           "axis.datafeed.exchange": {
             "type": "string",
             "enum": [

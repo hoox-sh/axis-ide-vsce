@@ -21,7 +21,7 @@ Open a `.pine` or `.pyne` file and choose **AXIS: Open Chart**. The chart sits n
 
 ## Run & Stop
 
-**AXIS: Run Script** and **AXIS: Stop Run** share one key: Ctrl+Enter (Cmd+Enter on a Mac). Stop shows up while a run is going.
+**AXIS: Run Script** and **AXIS: Stop Run** share one key: Ctrl+Enter (Cmd+Enter on a Mac). Stop shows up while a run is going. Saving a Pine script that is coupled to an open chart re-runs it and hot-reloads the chart automatically; the script goes to the selected engine. Turn this off with `axis.run.onSave`.
 
 **AXIS: Choose How to Run** picks the engine. **Hosted** is the default: AXIS sends the script to `pynescript.online`. No API key. **This computer** installs the PYNE engine here and does not send the script. **In the editor** runs Pine in Pyodide and logs `uploaded=0`. Numba, sessions, and cron are not available there. If Pyodide cannot start, the run fails with a message pointing at the hosted engine or the local install — AXIS never fabricates strategy results locally.
 

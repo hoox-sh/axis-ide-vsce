@@ -533,18 +533,18 @@ function chartSourcePathForDesk(chartUri: Uri): string {
 async function allowConfirmedRun(
   script: string,
   inputs: Record<string, unknown> | undefined,
+  interactive = true,
 ): Promise<boolean> {
   const gate = buildConfirmGatePlan(declarePineInputs(script), inputs);
-  let choice: string | undefined = 'Run';
-  if (gate.required) {
-    const detail = gate.rows.map((row) => `${row.title}: ${row.value}`).join('\n');
-    choice = await window.showWarningMessage(
-      'Confirm inputs before running',
-      { modal: true, detail },
-      'Cancel',
-      'Run',
-    );
-  }
+  if (!gate.required) return true;
+  if (!interactive) return false;
+  const detail = gate.rows.map((row) => `${row.title}: ${row.value}`).join('\n');
+  const choice = await window.showWarningMessage(
+    'Confirm inputs before running',
+    { modal: true, detail },
+    'Cancel',
+    'Run',
+  );
   return confirmChoiceAllowsRun(script, inputs, choice);
 }
 
@@ -1151,6 +1151,133 @@ async function readSiblingChartJson(pineFsPath: string): Promise<string | null> 
   }
 }
 
+interface SaveHotReloadTarget {
+  text: string;
+  path: string;
+}
+
+const SAVE_HOT_RELOAD_DEBOUNCE_MS = 300;
+const pendingSaveHotReloads = new Map<string, SaveHotReloadTarget>();
+let saveHotReloadTimer: ReturnType<typeof setTimeout> | undefined;
+let saveHotReloadQueue: Promise<void> = Promise.resolve();
+
+/** `axis.run.onSave` — default true. */
+function hotReloadOnSaveEnabled(): boolean {
+  try {
+    return workspace.getConfiguration('axis.run').get<boolean>('onSave', true) !== false;
+  } catch {
+    return true;
+  }
+}
+
+function normalizeFsPath(path: string): string {
+  return String(path ?? '').replace(/\\/g, '/').toLowerCase();
+}
+
+/**
+ * Open chart coupled to `pinePath`, preferring the active tab group. A chart is
+ * coupled when its `sourceFile` / `scripts[].uri` resolves to the Pine file, or
+ * when it is the canonical chart path for that Pine file.
+ */
+function findCoupledOpenChart(
+  pinePath: string,
+): { uri: Uri; doc?: AxisChartDocV1 } | undefined {
+  const target = normalizeFsPath(pinePath);
+  const canonical = chartPathForPineSetting(pinePath);
+  const canonicalKey = canonical ? normalizeFsPath(canonical) : '';
+  try {
+    const groups = window.tabGroups.all;
+    const activeGroup = window.tabGroups.activeTabGroup;
+    const orderedGroups = [activeGroup, ...groups.filter((group) => group !== activeGroup)];
+    for (const group of orderedGroups) {
+      const tabs = [...group.tabs];
+      const activeIndex = group.activeTab ? tabs.indexOf(group.activeTab) : -1;
+      const orderedTabs =
+        activeIndex >= 0
+          ? [tabs[activeIndex], ...tabs.filter((_, index) => index !== activeIndex)]
+          : tabs;
+      for (const tab of orderedTabs) {
+        const input = tab.input;
+        if (!(input instanceof TabInputCustom) || input.viewType !== CHART_VIEW_TYPE) {
+          continue;
+        }
+        const uri = input.uri;
+        if (uri.scheme !== 'file') continue;
+        if (canonicalKey && normalizeFsPath(uri.fsPath) === canonicalKey) {
+          return { uri, doc: openChartDocumentData(uri) };
+        }
+        const source = chartSourcePathForDesk(uri);
+        if (source && normalizeFsPath(source) === target) {
+          return { uri, doc: openChartDocumentData(uri) };
+        }
+      }
+    }
+  } catch {
+    // Tab API unavailable.
+  }
+  return undefined;
+}
+
+/**
+ * Re-run a saved Pine script against its coupled open chart. Chart-bound
+ * (`scriptSource` present) so no sibling chart is created and the run uses the
+ * chart's bars/seriesKey. Focus and modal errors stay put.
+ */
+async function hotReloadCoupledChart(target: SaveHotReloadTarget): Promise<void> {
+  if (deactivated) return;
+  const coupled = findCoupledOpenChart(target.path);
+  if (!coupled) return;
+  let chartJson: string | undefined;
+  if (coupled.doc) {
+    try {
+      chartJson = JSON.stringify(coupled.doc);
+    } catch {
+      chartJson = undefined;
+    }
+  } else {
+    // Custom-editor doc not in the open map (unlikely); read the exact open
+    // chart URI rather than the canonical sibling path.
+    chartJson = await readUriText(coupled.uri);
+  }
+  await runScriptCore({
+    mode: 'auto',
+    focus: false,
+    showErrors: false,
+    interactive: false,
+    scriptSource: { text: target.text, path: target.path },
+    ...(chartJson ? { chartJson } : {}),
+  });
+}
+
+/** Debounce save events; Save All queues one run per saved Pine file. */
+function scheduleSaveHotReload(doc: TextDocument): void {
+  if (deactivated || !hotReloadOnSaveEnabled()) return;
+  const fsPath = doc.uri.scheme === 'file' ? doc.uri.fsPath : '';
+  if (!fsPath) return;
+  if (doc.languageId !== PINE_LANGUAGE_ID && !isPineFilePath(fsPath)) return;
+  let text = '';
+  try {
+    text = doc.getText();
+  } catch {
+    return;
+  }
+  // Blank Pine is the existing no-script state; do not send an empty run.
+  if (!text.trim()) return;
+  pendingSaveHotReloads.set(doc.uri.toString(), { text, path: fsPath });
+  if (saveHotReloadTimer) clearTimeout(saveHotReloadTimer);
+  saveHotReloadTimer = setTimeout(() => {
+    saveHotReloadTimer = undefined;
+    const targets = [...pendingSaveHotReloads.values()];
+    pendingSaveHotReloads.clear();
+    for (const target of targets) {
+      // Serialize: runScriptCore aborts the previous command-level run.
+      saveHotReloadQueue = saveHotReloadQueue
+        .then(() => hotReloadCoupledChart(target))
+        .catch(() => undefined);
+    }
+  }, SAVE_HOT_RELOAD_DEBOUNCE_MS);
+}
+
 const LIBRARY_PICK_TITLE = 'This script imports libraries';
 const LIBRARY_CHOOSE_LABEL = 'Choose a file or folder…';
 const LIBRARY_CANCELLED =
@@ -1203,6 +1330,7 @@ type LibraryQuickPick = {
  */
 async function resolveLibrariesForRun(
   script: string,
+  interactive = true,
 ): Promise<{ ok: true; libraries?: ResolvedLibrary[] } | { ok: false; error: string }> {
   const imports = parsePineLibraryImports(script);
   if (imports.length === 0) return { ok: true };
@@ -1222,6 +1350,13 @@ async function resolveLibrariesForRun(
     } else {
       missing = [...imports];
     }
+  }
+  if (!interactive) {
+    return {
+      ok: false,
+      error:
+        'AXIS: This script imports libraries. Choose a library path once (Run) before save hot-reload can run it.',
+    };
   }
   return promptLibraryPath(imports, missing);
 }
@@ -1340,6 +1475,11 @@ async function runScriptCore(opts: {
   scriptSource?: RunScriptCandidate;
   /** Serialized chart document for THIS run. Falls back to the sibling of pinePath. */
   chartJson?: string;
+  /**
+   * Default true. False for background hot reloads: never open a library picker
+   * or a confirm-inputs modal; skip with an output-channel note instead.
+   */
+  interactive?: boolean;
 }): Promise<{ ok: boolean; mode: RunMode; focus: boolean; runId?: string; error?: string; reason?: string; epoch?: number }> {
   const { mode, focus, showErrors } = opts;
   if (deactivated) {
@@ -1414,7 +1554,7 @@ async function runScriptCore(opts: {
     }
     const endpoint = endpointCheck.ok ? endpointCheck.endpoint : DEFAULT_ENGINE_ENDPOINT;
 
-    const librariesForRun = await resolveLibrariesForRun(script);
+    const librariesForRun = await resolveLibrariesForRun(script, opts.interactive !== false);
     if (!librariesForRun.ok) {
       output.appendLine(librariesForRun.error);
       if (showErrors) void window.showErrorMessage(librariesForRun.error);
@@ -1473,8 +1613,17 @@ async function runScriptCore(opts: {
     // already passed confirmation in the webview and sends opts.inputs, so it
     // skips the modal. Anything other than 'Run' aborts before any engine call.
     if (opts.inputs === undefined) {
-      const allowed = await allowConfirmedRun(script, ctx.inputs);
+      const allowed = await allowConfirmedRun(
+        script,
+        ctx.inputs,
+        opts.interactive !== false,
+      );
       if (!allowed) {
+        if (opts.interactive === false) {
+          output.appendLine(
+            'AXIS: Hot reload skipped: script inputs require confirmation. Run once manually.',
+          );
+        }
         publishRunChrome('stopped', myGen);
         return { ok: false, mode: runMode, focus, reason: 'aborted', error: 'aborted' };
       }
@@ -2641,6 +2790,9 @@ export function activate(context: ExtensionContext): void {
         rememberSelectedBar(barIndex, { strategy: latest?.payload.strategy });
         void barDebug?.seekToBar(barIndex);
       },
+      onDidSaveChart: () => {
+        void refreshDesk();
+      },
       profiler,
     }),
   );
@@ -2752,6 +2904,7 @@ export function activate(context: ExtensionContext): void {
         void refreshDesk();
       }
     }),
+    workspace.onDidSaveTextDocument((doc) => scheduleSaveHotReload(doc)),
   );
   void refreshDesk();
 
@@ -2836,6 +2989,9 @@ export function activate(context: ExtensionContext): void {
 export function deactivate(): void {
   deactivated = true;
   runGuard.bump();
+  if (saveHotReloadTimer) clearTimeout(saveHotReloadTimer);
+  saveHotReloadTimer = undefined;
+  pendingSaveHotReloads.clear();
   try {
     commandAbort?.abort();
   } catch {}

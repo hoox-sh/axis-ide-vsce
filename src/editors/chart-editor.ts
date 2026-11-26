@@ -680,6 +680,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
   private readonly onStopRun: (() => void) | undefined;
   private readonly onBarBreakpoint: ((barIndex: number) => void) | undefined;
   private readonly onSelectTrade: ((barIndex: number) => void) | undefined;
+  private readonly onDidSaveChart: ((document: AxisChartDocument) => void) | undefined;
   private readonly profiler: Profiler | undefined;
 
   constructor(
@@ -691,6 +692,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
     this.onStopRun = opts?.onStopRun;
     this.onBarBreakpoint = opts?.onBarBreakpoint;
     this.onSelectTrade = opts?.onSelectTrade;
+    this.onDidSaveChart = opts?.onDidSaveChart;
     this.profiler = opts?.profiler;
     this.busSub = subscribeChartNotify((message) => {
       for (const [panel, meta] of [...this.openPanels]) {
@@ -1049,15 +1051,26 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
     document: AxisChartDocument,
     cancellation: CancellationToken,
   ): Thenable<void> {
-    return document.save(cancellation);
+    return document.save(cancellation).then(() => {
+      try {
+        this.onDidSaveChart?.(document);
+      } catch {
+        // Desk refresh must not fail the save.
+      }
+    });
   }
 
-  saveCustomDocumentAs(
+  async saveCustomDocumentAs(
     document: AxisChartDocument,
     destination: Uri,
     cancellation: CancellationToken,
-  ): Thenable<void> {
-    return saveChartDocumentAs(document, destination, cancellation);
+  ): Promise<void> {
+    await saveChartDocumentAs(document, destination, cancellation);
+    try {
+      this.onDidSaveChart?.(document);
+    } catch {
+      // Desk refresh must not fail the save.
+    }
   }
 
   revertCustomDocument(
@@ -1131,6 +1144,8 @@ export type ChartEditorProviderOptions = {
   onBarBreakpoint?: (barIndex: number) => void;
   /** Strategy table row → seek DAP to that bar (click the lying trade). */
   onSelectTrade?: (barIndex: number) => void;
+  /** After a chart document is saved (or Save As) — refresh desk fields. */
+  onDidSaveChart?: (document: AxisChartDocument) => void;
   /** Shared run profiler for timing chart paint / delta posts. */
   profiler?: Profiler;
 };

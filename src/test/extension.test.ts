@@ -131,6 +131,7 @@ const EXPECTED_SETTINGS = [
   'axis.chart.interval',
   'axis.chart.barsPath',
   'axis.chart.location',
+  'axis.run.onSave',
   'axis.datafeed.exchange',
   'axis.debug.adapter',
   'axis.profiler.enabled',
