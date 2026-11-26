@@ -57,6 +57,10 @@
   flex: 0 0 auto;
 }
 
+.chart-debug[hidden] {
+  display: none;
+}
+
 .chart-debug button:disabled {
   opacity: 0.4;
   cursor: default;

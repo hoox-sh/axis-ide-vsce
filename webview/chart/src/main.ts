@@ -24,6 +24,7 @@
 
 import '../../shared/tokens.css';
 import './style.css';
+import type { UTCTimestamp } from 'lightweight-charts';
 import {
   createDrawingOverlay,
   createDrawingPlacer,
@@ -364,6 +365,8 @@ function legendTitle(seriesKey: string): string {
 }
 
 function renderLegend(): void {
+  const legend = document.getElementById('chart-legend');
+  if (!legend || legend.hidden) return;
   const title = document.getElementById('chart-legend-title');
   if (title) title.textContent = legendTitle(state.seriesKey);
   const list = document.getElementById('chart-legend-plots');
@@ -379,8 +382,9 @@ function renderLegend(): void {
 }
 
 function renderLayers(): void {
+  const panel = document.getElementById('chart-layers');
   const list = document.getElementById('chart-layers-list');
-  if (!list) return;
+  if (!panel || !list || panel.hidden) return;
   list.replaceChildren();
   if (state.plots.length === 0) {
     const empty = document.createElement('li');
@@ -436,8 +440,9 @@ function windowedCrosshairSample(sample: ChartCrosshairSample): ChartCrosshairSa
 }
 
 function renderDataWindow(sample: ChartCrosshairSample): void {
+  const panel = document.getElementById('chart-data-window');
   const table = document.getElementById('chart-data-table');
-  if (!table) return;
+  if (!panel || !table || panel.hidden) return;
   const shown = windowedCrosshairSample(sample);
   table.replaceChildren();
   const rows: Array<[string, string]> = [];
@@ -479,12 +484,18 @@ function setChromeOpen(which: 'layers' | 'data' | null): void {
   dataBtn?.setAttribute('aria-pressed', which === 'data' ? 'true' : 'false');
   layersBtn?.classList.toggle('is-active', which === 'layers');
   dataBtn?.classList.toggle('is-active', which === 'data');
+  // Hidden popovers skip their DOM rebuilds; paint the current state on open.
+  if (which === 'layers') renderLayers();
+  else if (which === 'data') {
+    renderDataWindow(painter?.lastSample() ?? { bar: null, plots: [] });
+  }
 }
 
 function toggleLegend(): void {
   const legend = document.getElementById('chart-legend');
   if (!legend) return;
   legend.hidden = !legend.hidden;
+  if (!legend.hidden) renderLegend();
   const btn = document.getElementById('tool-legend');
   btn?.setAttribute('aria-pressed', legend.hidden ? 'false' : 'true');
   btn?.classList.toggle('is-active', !legend.hidden);
@@ -1489,7 +1500,8 @@ function renderInputs(): void {
     fields.replaceChildren(...buildInputsBody(defs));
   }
   syncInputsMode();
-  refreshValidation();
+  // Closed dialog: fields stay built, but validation work waits for open.
+  if (dialog.open) refreshValidation();
 }
 
 function collectInputValues(): Array<{ id: string; value: unknown }> {
@@ -1729,6 +1741,29 @@ function renderDebugCursor(): void {
   cursor.classList.toggle('is-fallback', x === null);
   cursor.style.left = x === null ? '50%' : `${x}px`;
   if (tag) tag.textContent = text;
+}
+
+/**
+ * Debug stepping changes only the cursor. Move the LWC crosshair and the DOM
+ * cursor without running a full paint/chrome rebuild.
+ */
+function syncDebugCursorOnly(): void {
+  const idx = state.debugBarIndex;
+  const host = document.getElementById('chart-host');
+  host?.setAttribute('data-axis-debug-bar', idx === null ? '' : String(idx));
+  const chart = painter?.getChart();
+  const series = painter?.getSeries();
+  if (chart && series && idx !== null && Number.isFinite(idx)) {
+    const bar = state.bars[Math.trunc(idx)];
+    if (bar && Number.isFinite(bar.time) && Number.isFinite(bar.close)) {
+      try {
+        chart.setCrosshairPosition(bar.close, bar.time as UTCTimestamp, series);
+      } catch {
+        // stub / detached
+      }
+    }
+  }
+  renderDebugCursor();
 }
 
 // --- Drawing tools flyout -------------------------------------------------
@@ -2045,27 +2080,47 @@ function onHostMessage(event: MessageEvent): void {
     // Drop unexpected / malformed host traffic (wrong direction, bad envelope).
     return;
   }
-  const outcome = applyChartHostMessage(state, decoded.type, decoded.payload);
+  const type = decoded.type;
+  const outcome = applyChartHostMessage(state, type, decoded.payload);
   state = outcome.state;
-  // Bars-readiness drives the loading overlay: a fresh handshake (chart.init)
-  // re-enters loading; any full paint or a host error ends it.
-  if (decoded.type === 'chart.init') barsReady = false;
-  else if (decoded.type === 'chart.full' || decoded.type === 'host.error') barsReady = true;
   if (outcome.requestReload && apiRef) {
     postRequestReload(apiRef);
   }
   if (disposed) return;
-  if (disposed) return;
-  paintView();
-  ensureOverlay();
-  redrawOverlay();
-  refreshChrome();
-  if (decoded.type === 'host.run.status') {
+
+  // Status-only messages must not repaint candles/overlays or rebuild chrome.
+  if (type === 'host.run.status') {
     // A fresh run status takes over the shared chip; drop the host-error claim.
     state = { ...state, hostError: undefined };
     hostErrorChipShown = false;
     applyRunStatus(decoded.payload.state, decoded.payload.message);
+    syncHostErrorChip();
+    syncLoadingOverlay();
+    return;
   }
+  if (type === 'host.error') {
+    barsReady = true;
+    syncHostErrorChip();
+    syncLoadingOverlay();
+    return;
+  }
+  if (type === 'chart.debugCursor') {
+    syncDebugCursorOnly();
+    return;
+  }
+  if (type !== 'chart.init' && type !== 'chart.full' && type !== 'chart.delta') {
+    // chart.theme / chart.drawing.apply / unknown: no chart state to paint.
+    return;
+  }
+
+  // Bars-readiness drives the loading overlay: a fresh handshake (chart.init)
+  // re-enters loading; any full paint ends it.
+  if (type === 'chart.init') barsReady = false;
+  else if (type === 'chart.full') barsReady = true;
+  paintView();
+  ensureOverlay();
+  redrawOverlay();
+  refreshChrome();
   syncHostErrorChip();
   syncLoadingOverlay();
 }
@@ -2157,6 +2212,7 @@ function onToolbarClick(event: Event): void {
       }
       dialog.showModal();
       syncInputsToggle();
+      refreshValidation();
       const first = document
         .getElementById('chart-inputs-fields')
         ?.querySelector<HTMLElement>('[data-input-title]');
@@ -2257,11 +2313,14 @@ function seekToBar(index: number): void {
 function syncDebugButtons(): void {
   const cur = state.debugBarIndex;
   const last = state.bars.length - 1;
+  const empty = state.bars.length === 0;
+  const group = document.getElementById('chart-debug');
+  // Keep the toolbar quiet until there are bars to step through.
+  if (group) group.hidden = empty;
   const setDisabled = (id: string, disabled: boolean): void => {
     const el = document.getElementById(id);
     if (el instanceof HTMLButtonElement) el.disabled = disabled;
   };
-  const empty = state.bars.length === 0;
   setDisabled('chart-debug-start', empty || cur === 0);
   setDisabled('chart-debug-back', empty || (cur !== null && cur <= 0));
   setDisabled('chart-debug-jump-back', empty || (cur !== null && cur <= 0));

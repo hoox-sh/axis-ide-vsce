@@ -43,6 +43,8 @@ import {
   CHART_HANDSHAKE_SEQ,
   CHART_HISTORY_SEQ,
   buildChartSession,
+  buildSeriesKey,
+  type ChartSessionSnapshot,
 } from '../host/chart-session';
 
 import { logError, logProtocolReject, logWarn } from '../host/logger';
@@ -664,6 +666,8 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
     WebviewPanel,
     {
       seriesKey: string;
+      /** Last known bar count for viewport validation (no session rebuild per message). */
+      barCount?: number;
       historyAbort?: AbortController;
       document?: AxisChartDocument;
     }
@@ -734,21 +738,6 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
     if (this.profiler) this.profiler.timeDelta(fn); else fn();
   }
 
-  private rebuildOpenCharts(): void {
-    for (const [panel, meta] of [...this.openPanels]) {
-      const document = meta.document;
-      if (!document) continue;
-      const session = sessionForDocument(document, this.context);
-      const signal = this.beginHistoryFetch(panel, session.seriesKey);
-      postHandshake(panel.webview, session, {
-        document,
-        signal,
-        isDisposed: () => !this.openPanels.has(panel),
-        profiler: this.profiler,
-      });
-    }
-  }
-
   dispose(): void {
     this.busSub.dispose();
     for (const meta of this.openPanels.values()) {
@@ -761,7 +750,11 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
     this.openPanels.clear();
   }
 
-  private beginHistoryFetch(panel: WebviewPanel, seriesKey?: string): AbortSignal {
+  private beginHistoryFetch(
+    panel: WebviewPanel,
+    seriesKey?: string,
+    barCount?: number,
+  ): AbortSignal {
     const prev = this.openPanels.get(panel);
     try {
       prev?.historyAbort?.abort();
@@ -771,6 +764,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
     const ac = new AbortController();
     this.openPanels.set(panel, {
       seriesKey: seriesKey ?? prev?.seriesKey ?? '',
+      barCount: barCount ?? prev?.barCount,
       historyAbort: ac,
       document: prev?.document,
     });
@@ -781,6 +775,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
     document: AxisChartDocument,
     panel: WebviewPanel,
     seriesKey: string,
+    barCount?: number,
   ): void {
     let set = this.panels.get(document);
     if (!set) {
@@ -791,6 +786,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
     const prev = this.openPanels.get(panel);
     this.openPanels.set(panel, {
       seriesKey,
+      barCount: barCount ?? prev?.barCount,
       historyAbort: prev?.historyAbort,
       document,
     });
@@ -813,7 +809,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
     if (!set) return;
     const session = sessionForDocument(document, this.context);
     for (const panel of set) {
-      const signal = this.beginHistoryFetch(panel, session.seriesKey);
+      const signal = this.beginHistoryFetch(panel, session.seriesKey, session.bars.length);
       postHandshake(panel.webview, session, {
         document,
         signal,
@@ -860,19 +856,25 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
     };
 
     // Register message handler BEFORE assigning html — webview posts ready synchronously.
-    // Rebuild session on every ready (hide→show re-posts; must not close over resolve-time snapshot).
+    // Build the session only for a ready/reload message; viewport/drawing traffic
+    // must not regenerate mock bars or re-read the Pine source.
+    const rememberSession = (session: ChartSessionSnapshot): void => {
+      const prev = this.openPanels.get(webviewPanel);
+      this.openPanels.set(webviewPanel, {
+        seriesKey: session.seriesKey,
+        barCount: session.bars.length,
+        historyAbort: prev?.historyAbort,
+        document,
+      });
+    };
     const msgSub = webviewPanel.webview.onDidReceiveMessage((raw) => {
       if (disposed) return;
-      let session = sessionForDocument(document, this.context);
+      let handshake: ChartSessionSnapshot | undefined;
       const result = handleChartWebviewMessage(raw, () => {
-        session = sessionForDocument(document, this.context);
+        const session = sessionForDocument(document, this.context);
+        handshake = session;
         // Keep bus filter in sync when handshake rebuilds the seriesKey.
-        const prev = this.openPanels.get(webviewPanel);
-        this.openPanels.set(webviewPanel, {
-          seriesKey: session.seriesKey,
-          historyAbort: prev?.historyAbort,
-          document,
-        });
+        rememberSession(session);
         return { init: session.init, full: session.full };
       });
       if (disposed) return;
@@ -908,8 +910,8 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
       if (result.kind === 'requestReload') {
         try {
           const session = sessionForDocument(document, this.context);
-          const key = this.openPanels.get(webviewPanel)?.seriesKey || session.seriesKey;
-          postChartReload(webviewPanel.webview, session, key);
+          rememberSession(session);
+          postChartReload(webviewPanel.webview, session, session.seriesKey);
           this.onRequestReload?.();
         } catch {
           // resume must not tear down the editor
@@ -948,14 +950,8 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
         return;
       }
       if (result.kind === 'viewport') {
-        const key = this.openPanels.get(webviewPanel)?.seriesKey || session.seriesKey;
-        const barCount = session.bars.length;
-        recordChartViewport(
-          result.from,
-          result.to,
-          key,
-          barCount > 0 ? barCount : undefined,
-        );
+        const meta = this.openPanels.get(webviewPanel);
+        recordChartViewport(result.from, result.to, meta?.seriesKey, meta?.barCount);
         return;
       }
       if (result.kind === 'barBreakpoint') {
@@ -987,6 +983,8 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
       }
       if (result.kind === 'init') {
         if (disposed) return;
+        const session = handshake;
+        if (!session) return;
         try {
           // live doc publish removed (lightweight)
           void webviewPanel.webview.postMessage(result.envelope);
@@ -1001,7 +999,11 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
           if (session.useMockBars) {
             replayLastRunFull(webviewPanel.webview, key);
           } else {
-            const signal = this.beginHistoryFetch(webviewPanel, key);
+            const signal = this.beginHistoryFetch(
+              webviewPanel,
+              key,
+              session.bars.length,
+            );
             void paintHistoryAfterHandshake(
               webviewPanel.webview,
               document,
@@ -1017,8 +1019,9 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
       }
     });
 
-    const sessionKey = sessionForDocument(document, this.context).seriesKey;
-    this.trackPanel(document, webviewPanel, sessionKey);
+    // Only the seriesKey is needed before the first handshake. Building the
+    // full session here would generate mock bars twice (once now, once on ready).
+    this.trackPanel(document, webviewPanel, buildSeriesKey(document.documentData));
 
     try {
       webviewPanel.webview.html = getChartHtml(

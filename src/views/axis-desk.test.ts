@@ -25,6 +25,8 @@ const registered: {
   provider?: {
     resolveWebviewView(view: {
       webview: { options?: { enableScripts?: boolean; enableCommandUris?: readonly string[] }; html: string };
+      visible: boolean;
+      onDidChangeVisibility: (cb: () => void) => { dispose: () => void };
       onDidDispose: () => { dispose: () => void };
     }): void;
   };
@@ -55,6 +57,8 @@ describe('axis desk provider', () => {
     } = { html: '' };
     registered.provider?.resolveWebviewView({
       webview,
+      visible: true,
+      onDidChangeVisibility: () => ({ dispose() {} }),
       onDidDispose: () => ({ dispose() {} }),
     });
     expect(registered.id).toBe('axis.desk');
@@ -66,5 +70,33 @@ describe('axis desk provider', () => {
     expect(webview.options?.enableScripts).toBe(false);
     expect(webview.html).toContain('href="command:axis.runScript"');
     expect(webview.html).not.toContain('<script');
+  });
+
+  test('defers rendering while the view is hidden, then paints the latest snapshot', () => {
+    const session = new DeskSession();
+    registerAxisDesk(session);
+    let visibilityCb: (() => void) | undefined;
+    const webview: {
+      options?: { enableScripts?: boolean; enableCommandUris?: readonly string[] };
+      html: string;
+    } = { html: '' };
+    const view = {
+      webview,
+      visible: false,
+      onDidChangeVisibility: (cb: () => void) => {
+        visibilityCb = cb;
+        return { dispose() {} };
+      },
+      onDidDispose: () => ({ dispose() {} }),
+    };
+    registered.provider?.resolveWebviewView(view);
+    expect(webview.html).toBe('');
+
+    session.setRun('running');
+    expect(webview.html).toBe('');
+
+    view.visible = true;
+    visibilityCb?.();
+    expect(webview.html).toContain('href="command:axis.stopRun"');
   });
 });

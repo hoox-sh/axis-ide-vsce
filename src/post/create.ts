@@ -20,30 +20,40 @@
  * `AXIS: Create Post (Preview)` — open an untitled `post` document seeded
  * with the starter scaffold, then reveal the Post preview beside it.
  *
- * The preview binds to the active editor, so showing the document first and
- * reusing `axis.post.openPreviewToSide` keeps one code path for the panel.
- * The preview resolves untitled `post` documents via their language id (see
- * `resolvePreviewSource`), so no save is required first.
+ * The preview is bound to the document returned by `openTextDocument`, not to
+ * "whatever editor is active when the preview opens". That distinction keeps
+ * the preview on the same source as the editor even when another preview is
+ * already open or focus moves while the panel is revealed.
  */
 
-import { commands, ViewColumn, window, workspace } from 'vscode';
+import { commands, ViewColumn, window, workspace, type TextDocument } from 'vscode';
 import { logError } from '../host/logger';
 import { errorMessage } from '../shared/guards';
+import type { PreviewPanel } from '../preview/preview-panel';
 import { POST_STARTER_TEMPLATE } from './starter';
 
-export async function createPostPreview(): Promise<void> {
+export async function createPostPreview(preview?: PreviewPanel): Promise<void> {
+  let doc: TextDocument;
   try {
-    const doc = await workspace.openTextDocument({
+    doc = await workspace.openTextDocument({
       language: 'post',
       content: POST_STARTER_TEMPLATE,
     });
-    await window.showTextDocument(doc, ViewColumn.Active);
+    await window.showTextDocument(doc, {
+      viewColumn: ViewColumn.Active,
+      preview: false,
+    });
   } catch (error) {
     logError(`create post document failed: ${errorMessage(error)}`);
     void window.showErrorMessage('AXIS: could not create the post document.');
     return;
   }
   try {
+    if (preview) {
+      preview.reveal(doc, ViewColumn.Beside);
+      return;
+    }
+    // Defensive fallback for callers that run before the panel exists.
     await commands.executeCommand('axis.post.openPreviewToSide');
   } catch (error) {
     logError(`open post preview failed: ${errorMessage(error)}`);

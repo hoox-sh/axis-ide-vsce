@@ -149,7 +149,7 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
         <div id="chart-plugins" class="chart-plugins" hidden></div>
       </div>
       <span id="chart-run-status" class="chart-run-status" role="status" hidden></span>
-      <div id="chart-debug" class="chart-debug" role="group" aria-label="Bar step">
+      <div id="chart-debug" class="chart-debug" role="group" aria-label="Bar step" hidden>
         <button type="button" id="chart-debug-start" class="chart-toolbar__btn" data-chrome="debug-start" title="Jump to first bar" aria-label="Jump to first bar">${axisIconLabel('debug-start', 'First', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
         <button type="button" id="chart-debug-jump-back" class="chart-toolbar__btn" data-chrome="debug-jump-back" title="Back 10 bars" aria-label="Back 10 bars">${axisIconLabel('jump-back', '-10', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
         <button type="button" id="chart-debug-back" class="chart-toolbar__btn" data-chrome="debug-back" title="Back one bar" aria-label="Back one bar">${axisIconLabel('debug-back', '-1', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>

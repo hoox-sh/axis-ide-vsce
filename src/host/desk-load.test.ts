@@ -128,6 +128,33 @@ describe('loadDeskChartState', () => {
     expect(deskCurrentBars(chart)).toBe('mock');
   });
 
+  test('an in-memory open chart skips the disk read', async () => {
+    let reads = 0;
+    const chart = await loadDeskChartState({
+      scriptName: 'sma.pine',
+      engineLabel: 'Server',
+      useMockBars: false,
+      datafeedExchange: 'bybit',
+      uri: 'file',
+      openDoc: { symbol: ' SOL/USDT ', interval: '5m', exchange: 'bybit', barsPath: 'live.csv' },
+      readText: async () => {
+        reads += 1;
+        return '{"symbol":"STALE"}';
+      },
+      parse: () => ({ ok: true, doc: { symbol: 'STALE' } }),
+    });
+    expect(reads).toBe(0);
+    expect(chart).toMatchObject({
+      symbol: 'SOL/USDT',
+      interval: '5m',
+      exchange: 'bybit',
+      barsPath: 'live.csv',
+      chartOpen: true,
+      scriptName: 'sma.pine',
+    });
+    expect(deskCurrentBars(chart)).toBe('csv');
+  });
+
   test('an unreadable or invalid document still counts as open', async () => {
     const missing = await loadDeskChartState({
       scriptName: 'sma.pine',

@@ -55,3 +55,24 @@ export function chooseRunScript(input: ChooseRunScriptInput): ChosenRunScript | 
   }
   return normalize(input.active);
 }
+
+export type MissingRunScriptKind = 'no-pine' | 'empty-pine' | 'chart-no-script';
+
+/**
+ * Explain why {@link chooseRunScript} returned undefined. Pure so the command
+ * layer can show a specific message without re-testing editor state.
+ *
+ * - `chart-no-script`: the chart's bound source was supplied but is unusable.
+ * - `empty-pine`: a Pine editor is active, but its buffer is blank.
+ * - `no-pine`: there was no Pine editor at all.
+ * - `undefined`: a usable source exists (the caller should not have asked).
+ */
+export function classifyMissingRunScript(
+  input: ChooseRunScriptInput,
+): MissingRunScriptKind | undefined {
+  if (chooseRunScript(input) !== undefined) return undefined;
+  if (input.explicit !== undefined) return 'chart-no-script';
+  if (input.active === undefined) return 'no-pine';
+  const text = typeof input.active.text === 'string' ? input.active.text : '';
+  return text.trim().length === 0 ? 'empty-pine' : 'no-pine';
+}

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, test } from 'bun:test';
-import { chooseRunScript } from './script-source';
+import { chooseRunScript, classifyMissingRunScript } from './script-source';
 
 describe('chooseRunScript', () => {
   test('explicit source wins over the active editor', () => {
@@ -81,5 +81,35 @@ describe('chooseRunScript', () => {
 
   test('nothing available returns undefined', () => {
     expect(chooseRunScript({})).toBeUndefined();
+  });
+});
+
+describe('classifyMissingRunScript', () => {
+  test('usable source is not missing', () => {
+    expect(classifyMissingRunScript({ active: { text: 'plot(close)' } })).toBeUndefined();
+    expect(classifyMissingRunScript({ explicit: { text: 'plot(close)' } })).toBeUndefined();
+  });
+
+  test('no candidate at all means no Pine editor', () => {
+    expect(classifyMissingRunScript({})).toBe('no-pine');
+  });
+
+  test('blank active Pine editor is called out as empty', () => {
+    expect(classifyMissingRunScript({ active: { text: '  \n\t' } })).toBe('empty-pine');
+  });
+
+  test('active Pine with non-string text is treated as no usable script', () => {
+    expect(
+      classifyMissingRunScript({ active: { text: 42 as unknown as string } }),
+    ).toBe('empty-pine');
+  });
+
+  test('explicit chart source that is unusable stays chart-bound', () => {
+    expect(
+      classifyMissingRunScript({
+        explicit: { text: '' },
+        active: { text: 'plot(close)' },
+      }),
+    ).toBe('chart-no-script');
   });
 });

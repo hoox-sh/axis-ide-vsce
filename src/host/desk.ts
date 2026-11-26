@@ -455,7 +455,14 @@ function actionLink(action: DeskAction): string {
 }
 
 function actionsFor(group: DeskActionGroup, run: DeskRunState): readonly DeskAction[] {
-  if (run === 'running') return group.actions;
+  if (run === 'running') {
+    // Ctrl+Enter is Stop while a run is in flight; the desk button must match.
+    return group.actions
+      .filter((action) => action.command !== 'axis.runScript')
+      .map((action) =>
+        action.command === 'axis.stopRun' ? { ...action, primary: true } : action,
+      );
+  }
   return group.actions.filter((action) => action.command !== 'axis.stopRun');
 }
 
@@ -1087,7 +1094,7 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     <p class="engine">Engine · ${engine}${auto}</p>
   </header>
   ${groups}
-  <p class="hint">${snap.run === 'running' ? 'Ctrl+Enter or Cmd+Enter runs the open script. Stop cancels a run.' : 'Ctrl+Enter or Cmd+Enter runs the open script.'}</p>
+  <p class="hint">${snap.run === 'running' ? 'Ctrl+Enter or Cmd+Enter stops the run.' : 'Ctrl+Enter or Cmd+Enter runs the open script.'}</p>
 `;
   return buildHtmlDoc({
     title: 'AXIS',

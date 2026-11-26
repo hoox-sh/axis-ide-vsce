@@ -19,6 +19,10 @@
 /**
  * AXIS activity-bar view. Paints `renderDeskHtml` and refreshes when the
  * session changes. Buttons are command links, so the webview has no script.
+ *
+ * Hidden views are not re-rendered: a full `webview.html` assignment reloads
+ * the view and drops focus/scroll. Session updates while hidden are applied on
+ * the next visibility change instead.
  */
 
 import { randomBytes } from 'node:crypto';
@@ -29,25 +33,40 @@ import { DESK_VIEW_ID, type DeskSession, deskWebviewOptions, renderDeskHtml } fr
 class AxisDeskProvider implements WebviewViewProvider {
   private view: WebviewView | undefined;
   private unsubscribe: (() => void) | undefined;
+  private visibilitySub: Disposable | undefined;
+  private visible = false;
 
   constructor(private readonly session: DeskSession) {}
 
   resolveWebviewView(webviewView: WebviewView): void {
     this.view = webviewView;
+    this.visible = webviewView.visible;
     webviewView.webview.options = deskWebviewOptions();
     this.unsubscribe?.();
-    this.unsubscribe = this.session.subscribe(() => this.render());
+    this.visibilitySub?.dispose();
+    const unsubscribe = this.session.subscribe(() => this.render());
+    this.unsubscribe = unsubscribe;
+    const visibilitySub = webviewView.onDidChangeVisibility(() => {
+      this.visible = webviewView.visible;
+      if (this.visible) this.render();
+    });
+    this.visibilitySub = visibilitySub;
     this.render();
     webviewView.onDidDispose(() => {
-      this.unsubscribe?.();
-      this.unsubscribe = undefined;
-      if (this.view === webviewView) this.view = undefined;
+      unsubscribe();
+      visibilitySub.dispose();
+      if (this.unsubscribe === unsubscribe) this.unsubscribe = undefined;
+      if (this.visibilitySub === visibilitySub) this.visibilitySub = undefined;
+      if (this.view === webviewView) {
+        this.view = undefined;
+        this.visible = false;
+      }
     });
   }
 
   private render(): void {
     const view = this.view;
-    if (!view) return;
+    if (!view || !this.visible) return;
     try {
       view.webview.html = renderDeskHtml(this.session.get(), randomBytes(16).toString('hex'));
     } catch {

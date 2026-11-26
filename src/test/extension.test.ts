@@ -189,11 +189,25 @@ const EXPECTED_KEYBINDINGS = [
     command: 'axis.runScript',
     key: 'ctrl+enter',
     mac: 'cmd+enter',
+    whenIncludes: ['pinescript', '.pyne'],
   },
   {
     command: 'axis.stopRun',
     key: 'ctrl+enter',
     mac: 'cmd+enter',
+    whenIncludes: ['pinescript', '.pyne'],
+  },
+  {
+    command: 'axis.post.openPreview',
+    key: 'ctrl+shift+v',
+    mac: 'cmd+shift+v',
+    whenIncludes: ['editorLangId == post'],
+  },
+  {
+    command: 'axis.post.openPreviewToSide',
+    key: 'ctrl+k v',
+    mac: 'cmd+k v',
+    whenIncludes: ['editorLangId == post'],
   },
 ] as const;
 const EXPECTED_CUSTOM_EDITORS = [
@@ -428,7 +442,7 @@ suite('AXIS IDE Extension Structure', () => {
     );
   });
 
-  test('keybinding ctrl/cmd+enter → axis.runScript for pinescript', () => {
+  test('keybindings cover run/stop and Markdown-style post preview', () => {
     const keybindings = (
       pkg.contributes as {
         keybindings?: Array<{ command: string; key?: string; mac?: string; when?: string }>;
@@ -440,8 +454,12 @@ suite('AXIS IDE Extension Structure', () => {
       assert.ok(found, `missing keybinding for ${expected.command}`);
       assert.strictEqual(found?.key, expected.key);
       assert.strictEqual(found?.mac, expected.mac);
-      assert.ok(found?.when?.includes('pinescript'), `${expected.command} when must include pinescript`);
-      assert.ok(found?.when?.includes('.pyne'), `${expected.command} when must include .pyne`);
+      for (const fragment of expected.whenIncludes) {
+        assert.ok(
+          found?.when?.includes(fragment),
+          `${expected.command} when must include ${fragment}`,
+        );
+      }
     }
   });
 

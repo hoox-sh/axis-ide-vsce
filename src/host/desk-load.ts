@@ -95,6 +95,17 @@ export async function loadDeskChartState<T>(opts: {
     barsPath?: string;
   };
   uri: T | undefined;
+  /**
+   * In-memory chart document when the custom editor is open. Avoids a disk
+   * read/parse on every tab or active-editor change; unsaved chart edits are
+   * visible to the desk immediately.
+   */
+  openDoc?: {
+    symbol?: unknown;
+    interval?: unknown;
+    exchange?: unknown;
+    barsPath?: unknown;
+  };
   readText: (uri: T) => Promise<string | undefined>;
   parse: (text: string) => ParsedDeskChart;
 }): Promise<DeskChartState> {
@@ -117,6 +128,17 @@ export async function loadDeskChartState<T>(opts: {
       datafeedExchange,
       ...engineFacts,
     };
+  }
+  if (opts.openDoc) {
+    return deskFromChartDoc(opts.openDoc, {
+      useMockBars,
+      chartOpen: true,
+      scriptName,
+      engineLabel,
+      datafeedSource,
+      datafeedExchange,
+      engineFacts,
+    });
   }
   const text = await opts.readText(opts.uri);
   const parsed = text === undefined ? undefined : opts.parse(text);

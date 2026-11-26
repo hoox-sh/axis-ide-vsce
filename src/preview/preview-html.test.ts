@@ -166,7 +166,7 @@ describe('renderPreviewDocument', () => {
       content: { kind: 'empty' },
     });
     expect(html).toContain('Nothing to preview');
-    expect(html).toContain('AXIS: Preview Post');
+    expect(html).toContain('AXIS: Open Post Preview');
     expect(html).toContain('[b]My script[/b]');
   });
 

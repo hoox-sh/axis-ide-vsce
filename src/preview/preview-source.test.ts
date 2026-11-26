@@ -20,6 +20,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   baseName,
   createDebouncer,
+  previewPanelTitle,
   resolvePreviewSource,
   shouldRefreshOnFileEvent,
   splitWatchTarget,
@@ -108,6 +109,18 @@ describe('baseName', () => {
     expect(baseName('/a/b/c.tvpost')).toBe('c.tvpost');
     expect(baseName('C:\\a\\b\\c.tvpost')).toBe('c.tvpost');
     expect(baseName('c.tvpost')).toBe('c.tvpost');
+  });
+});
+
+describe('previewPanelTitle', () => {
+  test('uses the Markdown-style Preview <file> title', () => {
+    expect(previewPanelTitle('/posts/draft.tvpost')).toBe('Preview draft.tvpost');
+    expect(previewPanelTitle('C:\\posts\\draft.post')).toBe('Preview draft.post');
+  });
+
+  test('falls back to the generic title without a file name', () => {
+    expect(previewPanelTitle('')).toBe('Preview Post');
+    expect(previewPanelTitle('   ')).toBe('Preview Post');
   });
 });
 

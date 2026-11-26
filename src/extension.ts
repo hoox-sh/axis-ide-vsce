@@ -49,7 +49,7 @@ import {
   workspace,
 } from 'vscode';
 
-import { RUN_NO_PINE_MESSAGE, RUN_NO_CHART_SCRIPT_MESSAGE, RUN_OUTPUT_CHANNEL_NAME } from './constants';
+import { RUN_NO_PINE_MESSAGE, RUN_NO_CHART_SCRIPT_MESSAGE, RUN_EMPTY_PINE_MESSAGE, RUN_OUTPUT_CHANNEL_NAME } from './constants';
 import {
   applyChartDocumentQuiet,
   chartScriptCandidate,
@@ -112,6 +112,7 @@ import {
 } from './host/run-control';
 import {
   AxisSecretStorage,
+  SECRET_SLOTS,
   SECRET_STORE_ERROR,
   proKeyPromptCopy,
   validateProKey,
@@ -182,7 +183,7 @@ import {
 } from './run';
 import { scanPineLookahead } from './host/lookahead';
 import { Profiler } from './run/profiler';
-import { chooseRunScript, type RunScriptCandidate } from './run/script-source';
+import { chooseRunScript, classifyMissingRunScript, type RunScriptCandidate } from './run/script-source';
 import { buildConfirmGatePlan } from './run/confirm-gate';
 import { declarePineInputs } from './run/pine-inputs';
 import {
@@ -269,6 +270,8 @@ const PYNE_EXT_ID = 'hoox-sh.pyne';
 
 let runOutput: OutputChannel | undefined;
 let secrets: AxisSecretStorage | undefined;
+/** Cached Pro-key presence; invalidated by SecretStorage onDidChange. */
+let proKeyPresentCache: boolean | undefined;
 let orchestrator: RunOrchestrator | undefined;
 let pyodideCalc: PyodideCalculator | undefined;
 let localEngine: LocalEngine | undefined;
@@ -483,11 +486,12 @@ function localEngineProvisioned(): boolean {
 /** Selected engine id; `auto` prefers a provisioned local engine. */
 function selectedEngineId(
   settings: ReturnType<typeof readEngineSettings>,
+  localProvisioned = localEngineProvisioned(),
 ): Exclude<EngineMode, 'auto'> {
   return chooseEngine({
     mode: settings.engineMode,
     localCommand: settings.localCommand,
-    localProvisioned: localEngineProvisioned(),
+    localProvisioned,
   });
 }
 
@@ -569,23 +573,26 @@ function currentScriptName(): string {
  */
 async function readDeskEngineFacts(): Promise<DeskEngineFacts> {
   const settings = readEngineSettings();
-  let resolved: DeskEngineFacts['resolvedEngine'] = 'server';
-  try {
-    resolved = selectedEngineId(settings);
-  } catch {
-    resolved = 'server';
-  }
-  let proKeyPresent = false;
-  try {
-    proKeyPresent = (await secrets?.hasProKey()) === true;
-  } catch {
-    proKeyPresent = false;
-  }
   let localProvisioned = false;
   try {
     localProvisioned = localEngineProvisioned();
   } catch {
     localProvisioned = false;
+  }
+  let resolved: DeskEngineFacts['resolvedEngine'] = 'server';
+  try {
+    resolved = selectedEngineId(settings, localProvisioned);
+  } catch {
+    resolved = 'server';
+  }
+  let proKeyPresent = proKeyPresentCache ?? false;
+  if (proKeyPresentCache === undefined && secrets) {
+    try {
+      proKeyPresent = (await secrets.hasProKey()) === true;
+    } catch {
+      proKeyPresent = false;
+    }
+    proKeyPresentCache = proKeyPresent;
   }
   return {
     resolvedEngine: resolved,
@@ -647,6 +654,7 @@ async function loadDeskChart(
 ): Promise<DeskChartState> {
   const settings = readEngineSettings();
   const pick = readChartPickSettings();
+  const uri = findOpenChartUri();
   return loadDeskChartState({
     scriptName,
     engineLabel: deskWiringLabel(facts),
@@ -655,8 +663,9 @@ async function loadDeskChart(
     datafeedSource: settings.datafeedSource,
     datafeedExchange: settings.datafeedExchange,
     closedDefaults: pick,
-    uri: findOpenChartUri(),
-    readText: (uri) => readUriText(uri),
+    uri,
+    openDoc: uri ? openChartDocumentData(uri) : undefined,
+    readText: (target) => readUriText(target),
     parse: (text) => parseChartDocument(text),
   });
 }
@@ -668,17 +677,17 @@ async function loadDeskChart(
 async function deskSelectCommand(choice: unknown): Promise<void> {
   if (deactivated) return;
   const settings = readEngineSettings();
-  let resolved: 'server' | 'local' | 'pyodide' = 'server';
-  try {
-    resolved = selectedEngineId(settings);
-  } catch {
-    resolved = 'server';
-  }
   let provisioned = false;
   try {
     provisioned = localEngineProvisioned();
   } catch {
     provisioned = false;
+  }
+  let resolved: 'server' | 'local' | 'pyodide' = 'server';
+  try {
+    resolved = selectedEngineId(settings, provisioned);
+  } catch {
+    resolved = 'server';
   }
   const plan = planDeskSelect(deskSelectArg(choice), {
     localProvisioned: provisioned,
@@ -1352,8 +1361,13 @@ async function runScriptCore(opts: {
     const active = explicit ? undefined : pineCandidateFromDocument(window.activeTextEditor?.document);
     const chosen = chooseRunScript({ explicit, active });
     if (!chosen) {
+      const gap = classifyMissingRunScript({ explicit, active });
       const err =
-        opts.scriptSource !== undefined ? RUN_NO_CHART_SCRIPT_MESSAGE : RUN_NO_PINE_MESSAGE;
+        gap === 'chart-no-script'
+          ? RUN_NO_CHART_SCRIPT_MESSAGE
+          : gap === 'empty-pine'
+            ? RUN_EMPTY_PINE_MESSAGE
+            : RUN_NO_PINE_MESSAGE;
       if (showErrors) void window.showErrorMessage(err);
       return { ok: false, mode, focus, error: err };
     }
@@ -1373,7 +1387,10 @@ async function runScriptCore(opts: {
       const siblingDoc = opts.document ?? window.activeTextEditor?.document;
       if (siblingDoc) {
         try {
-          await ensureSiblingChart(pinePath, siblingDoc, true);
+          // Normal Run reveals/focuses the chart so the paint is visible;
+          // silent / LM runs keep focus in the editor. An existing chart in
+          // another group keeps that group, so a source/chart split survives.
+          await ensureSiblingChart(pinePath, siblingDoc, !focus);
         } catch {
           // run still proceeds
         }
@@ -1782,6 +1799,10 @@ async function compareEnginesCore(opts: {
       if (showErrors) void window.showErrorMessage(RUN_NO_PINE_MESSAGE);
       return { ok: false, error: RUN_NO_PINE_MESSAGE };
     }
+    if (doc.getText().trim().length === 0) {
+      if (showErrors) void window.showErrorMessage(RUN_EMPTY_PINE_MESSAGE);
+      return { ok: false, error: RUN_EMPTY_PINE_MESSAGE };
+    }
     if (!secrets || !orchestrator || !runOutput) {
       const err = 'AXIS: Compare Engines is not ready (activate incomplete).';
       if (showErrors) void window.showErrorMessage(err);
@@ -2103,6 +2124,7 @@ async function promptAndSetProKey(): Promise<string | undefined> {
     void window.showInformationMessage(
       cleared ? 'AXIS Pro key cleared (SecretStorage).' : 'AXIS Pro key saved (SecretStorage).',
     );
+    proKeyPresentCache = undefined;
     void refreshDesk();
     return cleared ? 'cleared' : 'ok';
   } catch {
@@ -2152,6 +2174,7 @@ async function promptAndClearSecrets(): Promise<string | undefined> {
   if (deactivated || confirm !== 'Clear' || !secrets) return undefined;
   try {
     await secrets.clearWorkerAndProKeys();
+    proKeyPresentCache = undefined;
     void window.showInformationMessage('AXIS Worker and Pro secrets cleared.');
     void refreshDesk();
     return 'cleared';
@@ -2161,9 +2184,43 @@ async function promptAndClearSecrets(): Promise<string | undefined> {
   }
 }
 
-/** Open/reveal a chart in the active group — never Beside (no default split). */
+/**
+ * Column of an already-open chart tab, or undefined when the chart is not open.
+ * Reusing the existing column keeps a source/chart side-by-side layout intact;
+ * `ViewColumn.Active` is only the fallback for a chart that is not open yet.
+ */
+function findOpenChartColumn(target: Uri): ViewColumn | undefined {
+  try {
+    const key = target.toString();
+    for (const group of window.tabGroups.all) {
+      for (const tab of group.tabs) {
+        const input = tab.input;
+        if (
+          input instanceof TabInputCustom &&
+          input.viewType === CHART_VIEW_TYPE &&
+          input.uri.toString() === key
+        ) {
+          return group.viewColumn;
+        }
+        if (input instanceof TabInputText && input.uri.toString() === key) {
+          return group.viewColumn;
+        }
+      }
+    }
+  } catch {
+    // tab API unavailable
+  }
+  return undefined;
+}
+
+/**
+ * Open/reveal a chart. An already-open chart keeps its column (so an existing
+ * source/chart split survives); a new chart opens in the active group — never
+ * a new split.
+ */
 async function revealChart(uri: Uri, preserveFocus: boolean): Promise<void> {
-  const opts = openChartEditorOptions(preserveFocus);
+  const column = findOpenChartColumn(uri) ?? ViewColumn.Active;
+  const opts = { ...openChartEditorOptions(preserveFocus), viewColumn: column };
   try {
     await commands.executeCommand('vscode.openWith', uri, CHART_VIEW_TYPE, opts);
     return;
@@ -2171,7 +2228,7 @@ async function revealChart(uri: Uri, preserveFocus: boolean): Promise<void> {
     // fall through
   }
   await commands.executeCommand('vscode.open', uri, {
-    viewColumn: ViewColumn.Active,
+    viewColumn: column,
     preview: opts.preview,
     preserveFocus: opts.preserveFocus,
   });
@@ -2454,6 +2511,13 @@ export function activate(context: ExtensionContext): void {
   extensionContext = context;
 
   secrets = new AxisSecretStorage(context.secrets);
+  context.subscriptions.push(
+    context.secrets.onDidChange((event) => {
+      if (event.key !== SECRET_SLOTS.engineServerApiKey) return;
+      proKeyPresentCache = undefined;
+      void refreshDesk();
+    }),
+  );
   orchestrator = new RunOrchestrator();
   profiler = new Profiler(readProfilerEnabled);
   const cacheDir = context.globalStorageUri
@@ -2634,8 +2698,12 @@ export function activate(context: ExtensionContext): void {
     commands.registerCommand(COMMANDS.profilerShow, () => void profilerShowCommand()),
     commands.registerCommand(COMMANDS.profilerToggle, () => void profilerToggleCommand()),
     commands.registerCommand(COMMANDS.deskSelect, (choice?: unknown) => deskSelectCommand(choice)),
-    commands.registerCommand(COMMANDS.postOpenPreview, () => previewPanel?.reveal(ViewColumn.Active)),
-    commands.registerCommand(COMMANDS.postOpenPreviewToSide, () => previewPanel?.reveal(ViewColumn.Beside)),
+    commands.registerCommand(COMMANDS.postOpenPreview, (uri?: Uri) =>
+      previewPanel?.revealActive(ViewColumn.Active, uri),
+    ),
+    commands.registerCommand(COMMANDS.postOpenPreviewToSide, (uri?: Uri) =>
+      previewPanel?.revealActive(ViewColumn.Beside, uri),
+    ),
     commands.registerCommand(COMMANDS.strategyShow, () => revealViewCommand('axis.strategy')),
     commands.registerCommand(COMMANDS.logsShow, () => revealViewCommand('axis.logs')),
     commands.registerCommand(COMMANDS.glyphsShow, () => revealViewCommand('axis.glyphs')),
@@ -2643,7 +2711,7 @@ export function activate(context: ExtensionContext): void {
     commands.registerCommand(COMMANDS.postSaveVersion, () => savePostVersion()),
     commands.registerCommand(COMMANDS.postSetStatus, () => setPostStatus()),
     commands.registerCommand(COMMANDS.postChooseLayout, () => choosePostLayout()),
-    commands.registerCommand(COMMANDS.postCreate, () => createPostPreview()),
+    commands.registerCommand(COMMANDS.postCreate, () => createPostPreview(previewPanel)),
     commands.registerCommand(COMMANDS.addTypeDeclarations, () => addTypeDeclarationsCommand()),
     commands.registerCommand(COMMANDS.logsClear, () => clearRunResultLogs()),
     commands.registerCommand(COMMANDS.strategyCopyCsv, () => copyStrategyCsvCommand()),
@@ -2779,6 +2847,7 @@ export function deactivate(): void {
   setLogSink(null);
   runOutput = undefined;
   secrets = undefined;
+  proKeyPresentCache = undefined;
   orchestrator = undefined;
   try {
     pyodideCalc?.reset();

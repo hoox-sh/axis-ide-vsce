@@ -180,6 +180,9 @@ body {
   align-items: center;
   gap: var(--axis-gap-xs, 4px);
   min-height: 22px;
+  max-height: 54px;
+  overflow-y: auto;
+  scrollbar-width: thin;
   padding: 2px 8px 4px;
   border-bottom: var(--axis-border-w, 1px) solid
     var(--axis-border-soft, var(--vscode-widget-border, rgba(128, 128, 128, 0.22)));

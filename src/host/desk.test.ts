@@ -317,7 +317,8 @@ describe('desk html', () => {
     expect(html).toContain('class="pill__icon"');
     expect(html).toContain('stroke="currentColor"');
     expect(html).toContain('href="command:axis.stopRun"');
-    expect(html).toContain('class="btn__label">Run Script</span>');
+    expect(html).toContain('class="btn__label">Stop</span>');
+    expect(html).not.toContain('class="btn__label">Run Script</span>');
     expect(html).toContain('class="btn__label">Open Chart</span>');
     expect(html).toContain('class="grid grid--primary"');
     expect(html).toContain('outline: 2px solid var(--desk-focus)');
@@ -326,10 +327,17 @@ describe('desk html', () => {
     expect(html).toContain('<header class="session">');
     expect(html).not.toContain('class="session session--empty"');
     const hrefs = [...html.matchAll(/href="command:([^"]+)"/g)].map((match) => match[1]);
-    const painted = DESK_ACTIONS.flatMap((group) => [
-      ...group.actions.filter((action) => action.primary).map((action) => action.command),
-      ...group.actions.filter((action) => !action.primary).map((action) => action.command),
-    ]);
+    const painted = DESK_ACTIONS.flatMap((group) => {
+      const actions = group.actions
+        .filter((action) => action.command !== 'axis.runScript')
+        .map((action) =>
+          action.command === 'axis.stopRun' ? { ...action, primary: true } : action,
+        );
+      return [
+        ...actions.filter((action) => action.primary).map((action) => action.command),
+        ...actions.filter((action) => !action.primary).map((action) => action.command),
+      ];
+    });
     const buttons = [...html.matchAll(/<a class="btn(?: primary)?" href="command:([^"]+)"/g)].map(
       (match) => match[1],
     );

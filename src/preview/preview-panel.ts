@@ -17,141 +17,262 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * Post preview webview panel (spec §5). Read-only, no scripts, no
+ * Post preview webview panels (spec §5). Read-only, no scripts, no
  * local resources, no command links. The host pushes complete static
  * documents; the webview has no executable content at all.
+ *
+ * Markdown-preview parity: one panel per source document. A panel stays
+ * bound to the document it was opened for, so switching editors or creating
+ * another post never re-points an existing preview at a different source.
+ * Opening the same document again reuses its panel; opening a different
+ * document creates a second preview.
  *
  * This is the only `vscode`-importing module in src/preview. All decisions
  * are delegated to pure helpers (preview-source, preview-html, bbcode).
  */
 
 import { randomBytes } from 'node:crypto';
-import { Disposable, RelativePattern, Uri, ViewColumn, window, workspace, type WebviewPanel } from 'vscode';
+import {
+  Disposable,
+  RelativePattern,
+  Uri,
+  ViewColumn,
+  window,
+  workspace,
+  type TextDocument,
+  type TextEditor,
+  type WebviewPanel,
+} from 'vscode';
 import { logDebug, logError } from '../host/logger';
 import { renderBbcode } from './render';
 import { renderPreviewDocument } from './preview-html';
-import { baseName, createDebouncer, resolvePreviewSource, shouldRefreshOnFileEvent, splitWatchTarget } from './preview-source';
-import { PREVIEW_PANEL_TITLE } from './theme';
+import {
+  baseName,
+  createDebouncer,
+  previewPanelTitle,
+  resolvePreviewSource,
+  shouldRefreshOnFileEvent,
+  splitWatchTarget,
+  type Debounced,
+  type PreviewSource,
+} from './preview-source';
 
-type BoundKind = 'selection' | 'file' | 'empty';
+type BoundKind = PreviewSource['kind'];
 
 interface BoundSource {
   kind: BoundKind;
   uriString: string;
   fileName: string;
   badge: string;
-  /** Last non-empty selection text (selection sources only). */
+  /** Last text handed to the renderer (whole file or selection). */
   lastText: string;
+}
+
+interface PreviewEntry {
+  panel: WebviewPanel;
+  bound: BoundSource;
+  /** Watcher for externally-triggered changes to the bound file (not editor edits). */
+  fileWatcher: Disposable | undefined;
+  refresh: Debounced;
 }
 
 const DEBOUNCE_MS = 250;
 
 export class PreviewPanel {
-  private panel: WebviewPanel | undefined;
-  private bound: BoundSource | null = null;
+  /** One preview per source document URI. */
+  private readonly entries = new Map<string, PreviewEntry>();
   private disposed = false;
   private readonly subscriptions: Disposable[] = [];
-  /** Watcher for externally-triggered changes to the bound file (not editor edits). */
-  private fileWatcher: Disposable | undefined;
-  private readonly refresh: ReturnType<typeof createDebouncer>;
 
   constructor() {
-    this.refresh = createDebouncer(() => this.render(), DEBOUNCE_MS);
+    this.subscriptions.push(
+      workspace.onDidChangeTextDocument((event) => {
+        const entry = this.entries.get(event.document.uri.toString());
+        if (entry) entry.refresh();
+      }),
+      workspace.onDidOpenTextDocument((doc) => {
+        const entry = this.entries.get(doc.uri.toString());
+        if (entry) entry.refresh();
+      }),
+      window.onDidChangeTextEditorSelection((event) => {
+        const entry = this.entries.get(event.textEditor.document.uri.toString());
+        if (entry?.bound.kind === 'selection') entry.refresh();
+      }),
+      workspace.onDidCloseTextDocument((doc) => {
+        // Keep the last rendered content (Markdown-preview style); a later
+        // reopen of the same URI renders from the live document again.
+        const entry = this.entries.get(doc.uri.toString());
+        if (entry) entry.refresh();
+      }),
+    );
   }
 
   /**
-   * Reveal the preview. Pass `ViewColumn.Beside` (default) to open beside the
-   * editor, or `ViewColumn.Active` to replace the active editor column
-   * (Markdown-preview style).
+   * Reveal the preview for `document`, creating it when needed.
+   * Pass `ViewColumn.Active` for "Open Preview" (same column) or
+   * `ViewColumn.Beside` for "Open Preview to the Side" (Markdown style).
+   * A non-empty `selectionText` previews the selection instead of the file.
    */
-  reveal(column: ViewColumn = ViewColumn.Beside): void {
+  reveal(
+    document: TextDocument,
+    column: ViewColumn = ViewColumn.Beside,
+    selectionText?: string,
+  ): void {
     if (this.disposed) return;
-    if (this.panel) {
-      this.panel.reveal(column);
-      this.bindFromActiveEditor();
-      this.render();
+    const key = document.uri.toString();
+    const existing = this.entries.get(key);
+    if (existing) {
+      existing.panel.reveal(column);
+      this.bindEntry(existing, document, selectionText);
+      this.renderEntry(key);
       return;
     }
-    this.bindFromActiveEditor();
-    const title = this.bound?.fileName ? `${PREVIEW_PANEL_TITLE} — ${this.bound.fileName}` : PREVIEW_PANEL_TITLE;
+
+    const bound = this.resolveBound(document, selectionText);
+    const refresh = createDebouncer(() => this.renderEntry(key), DEBOUNCE_MS);
     const panel = window.createWebviewPanel(
       'axis.post.preview',
-      title,
+      previewPanelTitle(bound.fileName),
       column,
       {
         enableScripts: false,
         enableCommandUris: false,
+        enableFindWidget: true,
         localResourceRoots: [],
         retainContextWhenHidden: false,
       },
     );
-    this.panel = panel;
-    this.subscriptions.push(
-      panel.onDidDispose(() => {
-        this.panel = undefined;
-        this.bound = null;
-        this.fileWatcher?.dispose();
-        this.fileWatcher = undefined;
-      }),
-      panel.onDidChangeViewState((e) => {
-        if (e.webviewPanel.visible) this.render();
-      }),
-      workspace.onDidChangeTextDocument((e) => {
-        if (this.bound && e.document.uri.toString() === this.bound.uriString) {
-          this.refresh();
-        }
-      }),
-      window.onDidChangeTextEditorSelection((e) => {
-        if (this.bound?.kind === 'selection' && e.textEditor.document.uri.toString() === this.bound.uriString) {
-          this.refresh();
-        }
-      }),
+    const entry: PreviewEntry = { panel, bound, fileWatcher: undefined, refresh };
+    this.entries.set(key, entry);
+    panel.onDidDispose(() => {
+      if (this.entries.get(key) === entry) this.entries.delete(key);
+      entry.refresh.cancel();
+      entry.fileWatcher?.dispose();
+      entry.fileWatcher = undefined;
+    });
+    panel.onDidChangeViewState((event) => {
+      if (event.webviewPanel.visible) entry.refresh();
+    });
+    this.bindFileWatcher(entry);
+    this.renderEntry(key);
+  }
+
+  /**
+   * Reveal a preview for the active document. Commands use this path; the
+   * document is resolved before the panel is revealed so focus changes caused
+   * by revealing a webview cannot retarget the preview. An explicit `uri` from
+   * an editor-title command wins over the active editor.
+   */
+  revealActive(column: ViewColumn = ViewColumn.Beside, uri?: Uri): void {
+    if (this.disposed) return;
+    const requested = uri
+      ? workspace.textDocuments.find((doc) => doc.uri.toString() === uri.toString())
+      : undefined;
+    if (requested) {
+      const editor = window.visibleTextEditors.find(
+        (candidate) => candidate.document.uri.toString() === requested.uri.toString(),
+      );
+      const selection =
+        editor && editor === window.activeTextEditor
+          ? requested.getText(editor.selection)
+          : '';
+      this.reveal(requested, column, selection);
+      return;
+    }
+    const editor = this.pickActiveEditor();
+    if (!editor) {
+      void window.showInformationMessage(
+        'AXIS: Open a .post or .tvpost file to preview it.',
+      );
+      return;
+    }
+    this.reveal(
+      editor.document,
+      column,
+      editor === window.activeTextEditor ? editor.document.getText(editor.selection) : '',
     );
-    this.render();
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.refresh.cancel();
-    this.fileWatcher?.dispose();
-    this.fileWatcher = undefined;
     for (const sub of this.subscriptions.splice(0)) sub.dispose();
-    this.panel?.dispose();
-    this.panel = undefined;
-    this.bound = null;
+    for (const entry of [...this.entries.values()]) {
+      entry.refresh.cancel();
+      entry.fileWatcher?.dispose();
+      entry.fileWatcher = undefined;
+      entry.panel.dispose();
+    }
+    this.entries.clear();
   }
 
-  /** Re-resolve the preview source from the currently active editor. */
-  private bindFromActiveEditor(): void {
-    // Rebind from scratch: drop any file watcher for the previous binding.
-    this.fileWatcher?.dispose();
-    this.fileWatcher = undefined;
-    const editor = window.activeTextEditor;
-    if (!editor) {
-      this.bound = { kind: 'empty', uriString: '', fileName: '', badge: '', lastText: '' };
-      return;
+  /**
+   * Prefer the active editor when it can be previewed; otherwise fall back to
+   * a visible post/previewable editor. This keeps the command useful when a
+   * webview (the preview itself) has focus and `activeTextEditor` is undefined.
+   */
+  private pickActiveEditor(): TextEditor | undefined {
+    const active = window.activeTextEditor;
+    if (
+      active &&
+      this.isPreviewable(active.document, active.document.getText(active.selection))
+    ) {
+      return active;
     }
-    const doc = editor.document;
-    const fileName = baseName(doc.uri.path);
+    const candidates = [active, ...window.visibleTextEditors].filter(
+      (editor): editor is TextEditor => editor !== undefined,
+    );
+    const previewable = candidates.find((editor) => this.isPreviewable(editor.document));
+    return previewable ?? active ?? candidates[0];
+  }
+
+  private isPreviewable(document: TextDocument, selection = ''): boolean {
+    return (
+      resolvePreviewSource({
+        fileName: baseName(document.uri.path),
+        selection,
+        text: document.getText(),
+        languageId: document.languageId,
+      }).kind !== 'empty'
+    );
+  }
+
+  private resolveBound(document: TextDocument, selectionText?: string): BoundSource {
+    const fileName = baseName(document.uri.path);
     const resolved = resolvePreviewSource({
       fileName,
-      selection: doc.getText(editor.selection),
-      text: doc.getText(),
-      languageId: doc.languageId,
+      selection: selectionText ?? '',
+      text: document.getText(),
+      languageId: document.languageId,
     });
     if (resolved.kind === 'empty') {
-      this.bound = { kind: 'empty', uriString: doc.uri.toString(), fileName, badge: '', lastText: '' };
-      return;
+      return {
+        kind: 'empty',
+        uriString: document.uri.toString(),
+        fileName,
+        badge: '',
+        lastText: '',
+      };
     }
-    this.bound = {
+    return {
       kind: resolved.kind,
-      uriString: doc.uri.toString(),
+      uriString: document.uri.toString(),
       fileName: resolved.fileName,
       badge: resolved.badge,
       lastText: resolved.text,
     };
-    this.bindFileWatcher();
+  }
+
+  private bindEntry(
+    entry: PreviewEntry,
+    document: TextDocument,
+    selectionText?: string,
+  ): void {
+    entry.fileWatcher?.dispose();
+    entry.fileWatcher = undefined;
+    entry.bound = this.resolveBound(document, selectionText);
+    entry.panel.title = previewPanelTitle(entry.bound.fileName);
+    this.bindFileWatcher(entry);
   }
 
   /**
@@ -162,11 +283,11 @@ export class PreviewPanel {
    * Only file-scheme documents are watchable; empty and selection-bound
    * sources are skipped, matching the existing empty-state rules.
    */
-  private bindFileWatcher(): void {
-    this.fileWatcher?.dispose();
-    this.fileWatcher = undefined;
-    const bound = this.bound;
-    if (!bound || bound.kind !== 'file') return;
+  private bindFileWatcher(entry: PreviewEntry): void {
+    entry.fileWatcher?.dispose();
+    entry.fileWatcher = undefined;
+    const bound = entry.bound;
+    if (bound.kind !== 'file') return;
     let parsed: Uri;
     try {
       parsed = Uri.parse(bound.uriString);
@@ -180,9 +301,9 @@ export class PreviewPanel {
     const parent = Uri.from({ scheme: parsed.scheme, authority: parsed.authority, path: target.dir });
     const watcher = workspace.createFileSystemWatcher(new RelativePattern(parent, target.base));
     const onEvent = (changed: Uri): void => {
-      if (shouldRefreshOnFileEvent(bound.uriString, changed.toString())) this.refresh();
+      if (shouldRefreshOnFileEvent(bound.uriString, changed.toString())) entry.refresh();
     };
-    this.fileWatcher = Disposable.from(
+    entry.fileWatcher = Disposable.from(
       watcher,
       watcher.onDidChange(onEvent),
       watcher.onDidCreate(onEvent),
@@ -190,13 +311,13 @@ export class PreviewPanel {
     );
   }
 
-  private render(): void {
-    const panel = this.panel;
-    if (!panel) return;
-    const bound = this.bound;
+  private renderEntry(key: string): void {
+    const entry = this.entries.get(key);
+    if (!entry) return;
+    const { panel, bound } = entry;
     const nonce = randomBytes(16).toString('hex');
     try {
-      if (!bound || bound.kind === 'empty') {
+      if (bound.kind === 'empty') {
         panel.webview.html = renderPreviewDocument({
           content: { kind: 'empty' },
           sourceBadge: '—',
@@ -207,27 +328,17 @@ export class PreviewPanel {
         return;
       }
       const doc = workspace.textDocuments.find((d) => d.uri.toString() === bound.uriString);
-      if (!doc) {
-        panel.webview.html = renderPreviewDocument({
-          content: { kind: 'error', message: 'Source closed. Run AXIS: Preview Post again.' },
-          sourceBadge: bound.badge,
-          sourceName: bound.fileName,
-          warnings: [],
-          nonce,
-        });
-        return;
-      }
       let text: string;
       if (bound.kind === 'selection') {
-        const editor = window.activeTextEditor;
-        const live =
-          editor && editor.document.uri.toString() === bound.uriString
-            ? editor.document.getText(editor.selection)
-            : '';
-        if (live.trim().length > 0) bound.lastText = live;
+        const live = this.liveSelection(bound.uriString);
+        if (live !== undefined && live.trim().length > 0) bound.lastText = live;
         text = bound.lastText;
-      } else {
+      } else if (doc) {
         text = doc.getText();
+        bound.lastText = text;
+      } else {
+        // Source closed: keep the last rendered snapshot (Markdown-preview style).
+        text = bound.lastText;
       }
       const { html, warnings } = renderBbcode(text);
       panel.webview.html = renderPreviewDocument({
@@ -242,8 +353,8 @@ export class PreviewPanel {
       try {
         panel.webview.html = renderPreviewDocument({
           content: { kind: 'error' },
-          sourceBadge: bound?.badge ?? '—',
-          sourceName: bound?.fileName ?? '',
+          sourceBadge: bound.badge || '—',
+          sourceName: bound.fileName,
           warnings: [],
           nonce,
         });
@@ -252,5 +363,13 @@ export class PreviewPanel {
       }
     }
   }
-}
 
+  /** Live selection for the bound document, or undefined when it has no editor. */
+  private liveSelection(uriString: string): string | undefined {
+    const editor =
+      window.activeTextEditor?.document.uri.toString() === uriString
+        ? window.activeTextEditor
+        : window.visibleTextEditors.find((e) => e.document.uri.toString() === uriString);
+    return editor?.document.getText(editor.selection);
+  }
+}

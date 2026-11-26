@@ -22,6 +22,8 @@
  * editor state.
  */
 
+import { PREVIEW_PANEL_TITLE } from './theme';
+
 export type PreviewSource =
   | { kind: 'selection'; badge: 'Selection'; text: string; fileName: string }
   | { kind: 'file'; badge: '.post' | '.tvpost' | 'Whole file'; text: string; fileName: string }
@@ -47,6 +49,15 @@ export function baseName(fileName: string): string {
   const normalized = fileName.replace(/\\/g, '/');
   const idx = normalized.lastIndexOf('/');
   return idx === -1 ? normalized : normalized.slice(idx + 1);
+}
+
+/**
+ * Panel title for a preview. Markdown uses `Preview <file name>`; untitled or
+ * unnamed documents fall back to the generic panel title.
+ */
+export function previewPanelTitle(fileName: string): string {
+  const name = baseName(fileName).trim();
+  return name ? `Preview ${name}` : PREVIEW_PANEL_TITLE;
 }
 
 /**

@@ -64,8 +64,8 @@ export function previewCsp(nonce: string): string {
 const EMPTY_STATE = [
   '<div class="pv-empty">',
   '<h1>Nothing to preview</h1>',
-  '<p>Select the BBCode you want to preview, or open a .tvpost file,',
-  'then run <strong>AXIS: Preview Post</strong>.</p>',
+  '<p>Select the BBCode you want to preview, or open a .post / .tvpost file,',
+  'then run <strong>AXIS: Open Post Preview</strong>.</p>',
   '<pre tabindex="0" role="region" aria-label="Example BBCode">[b]My script[/b]\n[pine]plot(close)[/pine]</pre>',
   '</div>',
 ].join('\n');
