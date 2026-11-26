@@ -340,7 +340,7 @@ describe('renderGlyphsPaneHtml', () => {
     expect(out).toContain('id="pane-status"');
   });
 
-  test('copies characters and plotshape tokens, with reduced-motion fades opt-in', () => {
+  test('inserts characters and plotshape tokens at the editor cursor', () => {
     const out = html();
     expect(out).toContain('data-copy="▲"');
     expect(out).toContain('data-copy="shape.triangleup"');
@@ -351,7 +351,11 @@ describe('renderGlyphsPaneHtml', () => {
       expect(out).toContain(shape.label);
     }
     expect(out).toContain("closest('[data-copy]')");
-    expect(out).toContain('Copy failed');
+    expect(out).toContain('acquireVsCodeApi()');
+    expect(out).toContain("type: 'glyph.insert'");
+    expect(out).toContain('Inserted at cursor: ');
+    expect(out).toContain('Insert failed');
+    expect(out).not.toContain('Copy failed');
     const motionAt = GLYPHS_PANE_CSS.indexOf('@media (prefers-reduced-motion: no-preference)');
     expect(motionAt).toBeGreaterThan(0);
     expect(GLYPHS_PANE_CSS.slice(0, motionAt)).not.toContain('transition');

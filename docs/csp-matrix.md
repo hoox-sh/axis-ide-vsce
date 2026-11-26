@@ -107,14 +107,14 @@ swatches use generated `.sw-N` classes, never `style=` attributes).
 | `script-src` | `'none'` | `'none'` | `'nonce-<random>'` | `'nonce-<random>'` |
 | `enableScripts` | `false` | `false` | `true` | `true` |
 | `enableCommandUris` | `axis.strategy.copyCsv`, `axis.inspectTrade` | `axis.logs.clear` | none | none |
-| Inline `<script>` | **None** | **None** | **one** nonce script (search filter + click-to-copy) | **one** nonce script (click-to-copy) |
+| Inline `<script>` | **None** | **None** | **one** nonce script (search filter + insert-at-cursor, clipboard fallback) | **one** nonce script (click-to-copy) |
 
 Notes:
 
 - Strategy and Logs are script-free. Their actions are `command:` links allowlisted via
   `enableCommandUris` (`command:axis.strategy.copyCsv`, `command:axis.inspectTrade?[barIndex]`,
   `command:axis.logs.clear`); nothing else may execute.
-- Glyphs/Colors carry exactly one nonce'd inline script (filter / click-to-copy). The nonce is
+- Glyphs/Colors carry exactly one nonce'd inline script (filter / insert-at-cursor; Colors click-to-copy). The nonce is
   generated per paint from `randomBytes(16)` and sanitized by the shared `nonce()` helper.
 - No pane loads extension resources, fonts, images or network — `localResourceRoots` is empty and
   `connect-src` is `'none'`. Color swatches are generated CSS classes; glyph cells are text.

@@ -21,15 +21,16 @@
  * Logs, Glyphs, and Colors. Each pane is a WebviewView that repaints from the
  * host-side run-results store; the chart webview is not involved.
  *
- * Glyphs carry one nonce'd inline script (click-to-copy / filter). Colors
- * keeps that script and posts scan updates so a working-color draft survives
+ * Glyphs carry one nonce'd inline script (filter + insert-at-cursor). Colors
+ * keeps its copy script and posts scan updates so a working-color draft survives
  * keystrokes. Strategy/Logs are script-free; their actions (Copy CSV, Clear,
  * Inspect trade) are `command:` links allowlisted via `enableCommandUris`.
  */
 
 import { randomBytes } from 'node:crypto';
 import type { Disposable, WebviewView, WebviewViewProvider } from 'vscode';
-import { window } from 'vscode';
+import { env, Selection, window } from 'vscode';
+import { parseGlyphInsertMessage, type GlyphInsertRequest } from '../host/glyph-pane-message';
 import {
   renderColorsPaneHtml,
   renderGlyphsPaneHtml,
@@ -81,6 +82,9 @@ function renderPane(kind: RunPaneKind, nonce: string): string {
 class RunPaneProvider implements WebviewViewProvider {
   private view: WebviewView | undefined;
   private unsubscribe: (() => void) | undefined;
+  private messageSub: Disposable | undefined;
+  /** Serialize rapid glyph clicks so each reads the previous insert's cursor. */
+  private insertQueue: Promise<void> = Promise.resolve();
 
   constructor(private readonly kind: RunPaneKind) {}
 
@@ -91,6 +95,19 @@ class RunPaneProvider implements WebviewViewProvider {
       enableCommandUris: [...COMMAND_URIS[this.kind]],
       localResourceRoots: [],
     };
+    this.messageSub?.dispose();
+    this.messageSub = undefined;
+    const messageSub =
+      this.kind === 'glyphs'
+        ? view.webview.onDidReceiveMessage((raw) => {
+            const request = parseGlyphInsertMessage(raw);
+            if (!request) return;
+            this.insertQueue = this.insertQueue
+              .then(() => this.insertGlyph(request))
+              .catch(() => undefined);
+          })
+        : undefined;
+    this.messageSub = messageSub;
     this.paint();
     // Live panes follow the run store. Colors posts scans from its own provider.
     if (this.kind === 'strategy' || this.kind === 'logs') {
@@ -101,8 +118,61 @@ class RunPaneProvider implements WebviewViewProvider {
     view.onDidDispose(() => {
       this.unsubscribe?.();
       this.unsubscribe = undefined;
+      messageSub?.dispose();
+      if (this.messageSub === messageSub) this.messageSub = undefined;
       if (this.view === view) this.view = undefined;
     });
+  }
+
+  /**
+   * Insert at the visible active editor cursor; replace every selection. When
+   * there is no writable visible editor, copy to the clipboard instead so the
+   * pane still works with the chart/terminal focused.
+   */
+  private async insertGlyph(request: GlyphInsertRequest): Promise<void> {
+    let inserted = false;
+    const editor = window.activeTextEditor;
+    if (editor && window.visibleTextEditors.includes(editor)) {
+      try {
+        const selections = [...editor.selections];
+        const ok = await editor.edit((edit) => {
+          for (const selection of selections) edit.replace(selection, request.text);
+        });
+        if (ok) {
+          inserted = true;
+          try {
+            editor.selections = selections.map((selection) => {
+              const position = selection.start.translate(0, request.text.length);
+              return new Selection(position, position);
+            });
+            editor.revealRange(editor.selection);
+          } catch {
+            // Text landed; only the cursor/scroll update failed.
+          }
+        }
+      } catch {
+        inserted = false;
+      }
+    }
+    let copied = false;
+    if (!inserted) {
+      try {
+        await env.clipboard.writeText(request.text);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+    try {
+      await this.view?.webview.postMessage({
+        type: 'glyph.result',
+        inserted,
+        copied,
+        label: request.label,
+      });
+    } catch {
+      // View may be gone.
+    }
   }
 
   private paint(): void {

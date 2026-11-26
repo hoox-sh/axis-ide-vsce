@@ -17,15 +17,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * Glyphs pane composer. CSS, cell markup, and the filter script live next
- * to this file. `renderGlyphsPaneHtml` in `run-panes.ts` is the public
+ * Glyphs pane composer. CSS, cell markup, and the filter/insert script live
+ * next to this file. `renderGlyphsPaneHtml` in `run-panes.ts` is the public
  * document renderer.
  */
 
 import { PINE_PLOT_SHAPES, PINE_SYMBOLS } from '../pine/glyphs';
-import { colorPaneCopyListenerJs } from './color-pane-copy';
 import { GLYPHS_PANE_CSS } from './glyph-pane-css';
 import { glyphPaneFilterJs } from './glyph-pane-filter';
+import { glyphPaneInsertJs } from './glyph-pane-insert';
 import {
   renderGlyphCategoryOptions,
   renderGlyphCell,
@@ -39,7 +39,7 @@ export { GLYPHS_PANE_CSS } from './glyph-pane-css';
 /** Head CSS plus body for the Glyphs pane, including one nonce'd script. */
 export function buildGlyphsPane(nonce: string): { css: string; body: string } {
   const safeNonce = sanitizeNonce(nonce);
-  const script = `<script nonce="${safeNonce}">${glyphPaneFilterJs()}\n${colorPaneCopyListenerJs()}</script>`;
+  const script = `<script nonce="${safeNonce}">${glyphPaneFilterJs()}\n${glyphPaneInsertJs()}</script>`;
   const body = renderGlyphsPaneMain({
     options: renderGlyphCategoryOptions(),
     shapesHtml: PINE_PLOT_SHAPES.map(renderPlotShapeCell).join(''),

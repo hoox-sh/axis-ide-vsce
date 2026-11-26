@@ -17,8 +17,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * Glyphs pane markup. Cells are buttons. The copy value for a character is
- * the character; for a plot shape it is the Pine token.
+ * Glyphs pane markup. Cells are buttons. The insert value for a character is
+ * the character; for a plot shape it is the Pine token. Clicking inserts at the
+ * active editor cursor, or copies when no writable editor is active.
  */
 
 import {
@@ -37,13 +38,13 @@ function searchAttr(parts: readonly string[]): string {
 export function renderGlyphCell(sym: PineSymbol): string {
   const label = sym.hex ? `${sym.name} (${sym.hex})` : sym.name;
   const search = searchAttr([sym.name, sym.id, sym.hex ?? '', sym.char, sym.notes ?? '']);
-  return `<button type="button" class="cell" data-cell-cat="${escapeHtmlAttr(sym.category)}" data-search="${search}" data-copy="${escapeHtmlAttr(sym.char)}" data-label="${escapeHtmlAttr(`${sym.char} ${label}`)}" title="Copy ${escapeHtmlAttr(label)}"><span class="cell-char">${escapeHtml(sym.char)}</span><span class="cell-name">${escapeHtml(sym.name)}</span><span class="cell-hex">${escapeHtml(sym.hex ?? '')}</span></button>`;
+  return `<button type="button" class="cell" data-cell-cat="${escapeHtmlAttr(sym.category)}" data-search="${search}" data-copy="${escapeHtmlAttr(sym.char)}" data-label="${escapeHtmlAttr(`${sym.char} ${label}`)}" title="Insert ${escapeHtmlAttr(label)} at the cursor"><span class="cell-char">${escapeHtml(sym.char)}</span><span class="cell-name">${escapeHtml(sym.name)}</span><span class="cell-hex">${escapeHtml(sym.hex ?? '')}</span></button>`;
 }
 
 /** One plotshape style. No lookalike character; the token is the copy value. */
 export function renderPlotShapeCell(shape: PinePlotShape): string {
   const search = searchAttr([shape.label, shape.id, shape.token, shape.source]);
-  return `<button type="button" class="cell cell-shape" data-cell-cat="${PINE_PLOT_SHAPE_FILTER}" data-search="${search}" data-copy="${escapeHtmlAttr(shape.token)}" data-label="${escapeHtmlAttr(`${shape.token} ${shape.label}`)}" title="Copy ${escapeHtmlAttr(shape.token)}"><span class="cell-name">${escapeHtml(shape.label)}</span><span class="cell-hex">${escapeHtml(shape.token)}</span></button>`;
+  return `<button type="button" class="cell cell-shape" data-cell-cat="${PINE_PLOT_SHAPE_FILTER}" data-search="${search}" data-copy="${escapeHtmlAttr(shape.token)}" data-label="${escapeHtmlAttr(`${shape.token} ${shape.label}`)}" title="Insert ${escapeHtmlAttr(shape.token)} at the cursor"><span class="cell-name">${escapeHtml(shape.label)}</span><span class="cell-hex">${escapeHtml(shape.token)}</span></button>`;
 }
 
 /** Category `<option>` list: All, plot shapes, then character categories. */

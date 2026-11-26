@@ -372,7 +372,7 @@ export function renderLogsPaneHtml(logs: readonly RunLogLine[], nonce: string): 
   });
 }
 
-/** Glyphs reference pane. One nonce'd script: search filter + click-to-copy. */
+/** Glyphs reference pane. One nonce'd script: search filter + insert/copy. */
 export function renderGlyphsPaneHtml(nonce: string): string {
   const safeNonce = sanitizeNonce(nonce);
   const parts = buildGlyphsPane(safeNonce);
