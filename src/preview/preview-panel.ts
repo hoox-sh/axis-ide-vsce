@@ -183,7 +183,7 @@ export class PreviewPanel {
     const editor = this.pickActiveEditor();
     if (!editor) {
       void window.showInformationMessage(
-        'AXIS: Open a .post or .tvpost file to preview it.',
+        'AXIS: Open a .post, .tvpost, .txt, or .md file to preview it.',
       );
       return;
     }
