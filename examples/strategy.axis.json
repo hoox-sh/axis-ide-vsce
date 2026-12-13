@@ -1,7 +1,7 @@
 {
   "schema": "axis.chart.v1",
   "symbol": "ETHUSDT",
-  "exchange": "binance",
+  "exchange": "bybit",
   "market": "spot",
   "interval": "15m",
   "historyBars": 80,

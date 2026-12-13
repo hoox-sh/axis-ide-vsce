@@ -1,7 +1,7 @@
 {
   "schema": "axis.chart.v1",
   "symbol": "BTCUSDT",
-  "exchange": "binance",
+  "exchange": "bybit",
   "market": "spot",
   "interval": "1h",
   "historyBars": 90,
