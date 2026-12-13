@@ -312,7 +312,12 @@ function appendRunLine(line: string): void {
 
 function setRunRunning(running: boolean): void {
   try {
-    void commands.executeCommand('setContext', RUN_RUNNING_CONTEXT, running);
+    // executeCommand returns a promise; during deactivate the command service is
+    // already gone and the rejection must not surface as an unhandled error.
+    void commands.executeCommand('setContext', RUN_RUNNING_CONTEXT, running).then(
+      () => undefined,
+      () => undefined,
+    );
   } catch {
     // tests / host without setContext
   }
