@@ -98,7 +98,7 @@ import {
   openChartEditorOptions,
   resolveOpenChartReveal,
   planChartOpen,
-  chartPathForPine,
+  resolveChartPathForPine,
   chartSaveLocationFromConfig,
   dirOfPath,
   resolveChartSourcePath,
@@ -1132,9 +1132,14 @@ function chartSaveLocationSetting(): ChartSaveLocation {
   }
 }
 
-/** Active chart JSON path for a Pine file honoring `axis.chart.location`. */
+/** Active chart JSON path for a Pine file honoring `axis.chart.location` (and legacy tmp charts). */
 function chartPathForPineSetting(pinePath: string): string | null {
-  return chartPathForPine(pinePath, chartSaveLocationSetting());
+  return resolveChartPathForPine(
+    pinePath,
+    chartSaveLocationSetting(),
+    undefined,
+    (path) => existsSync(path),
+  );
 }
 
 async function readSiblingChartJson(pineFsPath: string): Promise<string | null> {
@@ -2443,6 +2448,7 @@ async function ensureSiblingChart(
     pinePath,
     pineFileName,
     chartExists: exists,
+    chartPath,
     historyBarsSetting,
     exchange,
     symbol: pick.symbol,

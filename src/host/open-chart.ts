@@ -71,19 +71,24 @@ function sanitizeChartStem(stem: string): string {
   return (cleaned || 'chart').slice(0, 48);
 }
 
-/**
- * Stable file name for a tmp chart: `<stem>-<hash>.axis.json`.
- * The hash of the absolute Pine path keeps same-stem scripts from colliding.
- */
-export function chartTmpFileName(pineFileName: string, pinePath: string): string {
-  const stem = sanitizeChartStem(String(pineFileName ?? ''));
-  const hash = createHash('sha256').update(String(pinePath)).digest('hex').slice(0, 10);
-  return `${stem}-${hash}${AXIS_JSON_SUFFIX}`;
+/** Stable hash of the absolute Pine path: keeps same-stem scripts from colliding. */
+export function chartTmpHash(pinePath: string): string {
+  return createHash('sha256').update(String(pinePath)).digest('hex').slice(0, 10);
 }
 
 /**
- * Where the chart JSON for a Pine file goes.
- * `tmp` → `<tmpDir|os.tmpdir()>/axis-charts/<stem>-<hash>.axis.json` (default);
+ * Legacy tmp file name: `<stem>-<hash>.axis.json`. Kept so charts created
+ * before the `<hash>/<stem>.axis.json` layout still resolve.
+ */
+export function chartTmpFileName(pineFileName: string, pinePath: string): string {
+  const stem = sanitizeChartStem(String(pineFileName ?? ''));
+  return `${stem}-${chartTmpHash(pinePath)}${AXIS_JSON_SUFFIX}`;
+}
+
+/**
+ * Where a new chart JSON for a Pine file goes.
+ * `tmp` → `<tmpDir|os.tmpdir()>/axis-charts/<hash>/<stem>.axis.json` (default;
+ * the hash directory keeps the tab label readable and same-stem scripts apart);
  * `file` → sibling `*.axis.json` next to the Pine file (previous behavior).
  */
 export function chartPathForPine(
@@ -93,8 +98,32 @@ export function chartPathForPine(
 ): string | null {
   if (!isPineFilePath(pinePath)) return null;
   if (location === 'file') return siblingAxisJsonPath(pinePath);
+  const stem = sanitizeChartStem(basename(String(pinePath)));
+  return join(tmpDir ?? tmpdir(), 'axis-charts', chartTmpHash(pinePath), `${stem}${AXIS_JSON_SUFFIX}`);
+}
+
+/** Pre-`<hash>/<stem>` tmp path, if it still exists on disk. */
+export function legacyChartPathForPine(pinePath: string, tmpDir?: string): string | null {
+  if (!isPineFilePath(pinePath)) return null;
   const stem = basename(String(pinePath));
   return join(tmpDir ?? tmpdir(), 'axis-charts', chartTmpFileName(stem, pinePath));
+}
+
+/**
+ * Prefer the new tmp path, but reuse a legacy `<stem>-<hash>.axis.json` when
+ * that file already exists (no data loss on upgrade). `exists` is injected so
+ * the decision stays testable.
+ */
+export function resolveChartPathForPine(
+  pinePath: string,
+  location: ChartSaveLocation,
+  tmpDir: string | undefined,
+  exists: (path: string) => boolean,
+): string | null {
+  const next = chartPathForPine(pinePath, location, tmpDir);
+  if (!next || location !== 'tmp' || exists(next)) return next;
+  const legacy = legacyChartPathForPine(pinePath, tmpDir);
+  return legacy && exists(legacy) ? legacy : next;
 }
 
 /** Directory of a path (posix or windows separators). */
@@ -398,12 +427,14 @@ export function planChartOpen(input: {
   location?: ChartSaveLocation;
   /** Override for tests; defaults to os.tmpdir(). */
   tmpDir?: string;
+  /** Pre-resolved path (legacy tmp fallback). Defaults to the new tmp/sibling path. */
+  chartPath?: string;
 }):
   | { ok: true; chartPath: string; writeBytes: Uint8Array | null }
   | { ok: false; error: string } {
   try {
     const location = input.location ?? 'tmp';
-    const chartPath = chartPathForPine(input.pinePath, location, input.tmpDir);
+    const chartPath = input.chartPath ?? chartPathForPine(input.pinePath, location, input.tmpDir);
     if (!chartPath) {
       return { ok: false, error: OPEN_CHART_NO_PINE_MESSAGE };
     }

@@ -24,7 +24,11 @@ import * as vscode from 'vscode';
 import { RUN_NO_PINE_MESSAGE } from '../constants';
 import { CHART_VIEW_TYPE } from '../editors/chart-document';
 import { LM_TOOL_CONTRIBUTES, LM_TOOL_NAMES } from '../host/lm-tools';
-import { OPEN_CHART_NO_PINE_MESSAGE } from '../host/open-chart';
+import {
+  OPEN_CHART_NO_PINE_MESSAGE,
+  chartPathForPine,
+  legacyChartPathForPine,
+} from '../host/open-chart';
 import { isVersionOlderThan } from '../semver';
 
 const PACKAGE_PATH = path.resolve(__dirname, '../../package.json');
@@ -793,6 +797,36 @@ suite('AXIS IDE Extension Activation', () => {
       await config.update('mode', previousMode, vscode.ConfigurationTarget.Global);
       await config.update('allowPyodide', previousAllowPyodide, vscode.ConfigurationTarget.Global);
     }
+  });
+
+  test('axis.openChart reuses the open chart column (no duplicate tab)', async () => {
+    const pine = path.resolve(__dirname, '../../fixtures/orb.pine');
+    await closeChartTabs();
+    for (const candidate of [chartPathForPine(pine, 'tmp'), legacyChartPathForPine(pine)]) {
+      if (candidate) fs.rmSync(candidate, { force: true });
+    }
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(pine));
+    await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.One });
+    await vscode.commands.executeCommand('axis.openChart');
+    await new Promise((resolve) => setTimeout(resolve, 600));
+
+    const first = chartTabLocations();
+    assert.strictEqual(first.length, 1, 'one chart tab after the first open');
+    const firstColumn = first[0]?.viewColumn;
+    const firstUri = first[0] ? tabUriString(first[0].tab) : undefined;
+    assert.ok(firstColumn !== undefined && firstUri, 'first chart must have a column and URI');
+
+    await vscode.commands.executeCommand('axis.openChart');
+    await new Promise((resolve) => setTimeout(resolve, 600));
+
+    const second = chartTabLocations();
+    assert.strictEqual(second.length, 1, 'a second Open Chart must not duplicate the chart tab');
+    assert.strictEqual(second[0]?.viewColumn, firstColumn, 'the chart must stay in its column');
+    assert.strictEqual(
+      second[0] ? tabUriString(second[0].tab) : undefined,
+      firstUri,
+      'the second open must target the same chart file',
+    );
   });
 
   test('default axis.chart.useMockBars is true (Sample candles for Marketplace)', () => {

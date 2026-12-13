@@ -36,7 +36,10 @@ import {
   chartPathForPine,
   chartSaveLocationFromConfig,
   chartTmpFileName,
+  chartTmpHash,
+  legacyChartPathForPine,
   planChartOpen,
+  resolveChartPathForPine,
   dirOfPath,
 } from './open-chart';
 
@@ -284,17 +287,32 @@ describe('chartPathForPine / planChartOpen (location setting)', () => {
     expect(chartSaveLocationFromConfig('sibling')).toBe('file');
   });
 
-  test('tmp paths are deterministic, sanitized, and live under <tmp>/axis-charts', () => {
+  test('tmp paths are deterministic, sanitized, and live under <tmp>/axis-charts/<hash>', () => {
     const a = chartPathForPine('/home/u/proj/My Strategy v2.pyne', 'tmp', '/tmp');
-    expect(a).toMatch(/^\/tmp\/axis-charts\/my-strategy-v2-[0-9a-f]{10}\.axis\.json$/i);
+    expect(a).toMatch(/^\/tmp\/axis-charts\/[0-9a-f]{10}\/my-strategy-v2\.axis\.json$/i);
     const b = chartPathForPine('/home/u/proj/My Strategy v2.pyne', 'tmp', '/tmp');
     expect(b).toBe(a);
-    // Same filename, different directory → different chart file (no collision)
+    // Same filename, different directory → different hash directory (no collision)
     const c = chartPathForPine('/home/u/other/My Strategy v2.pyne', 'tmp', '/tmp');
     expect(c).not.toBe(a);
     // Non-Pine input is rejected in both modes
     expect(chartPathForPine('/home/u/proj/readme.md', 'tmp', '/tmp')).toBeNull();
     expect(chartPathForPine('/home/u/proj/readme.md', 'file')).toBeNull();
+  });
+
+  test('legacy tmp charts are reused, new charts use the readable path', () => {
+    const pine = '/home/u/proj/My Strategy v2.pyne';
+    const next = chartPathForPine(pine, 'tmp', '/tmp');
+    const legacy = legacyChartPathForPine(pine, '/tmp');
+    expect(legacy).toBe(
+      `/tmp/axis-charts/My-Strategy-v2-${chartTmpHash(pine)}.axis.json`,
+    );
+    expect(resolveChartPathForPine(pine, 'tmp', '/tmp', () => false)).toBe(next);
+    expect(resolveChartPathForPine(pine, 'tmp', '/tmp', (path) => path === next)).toBe(next);
+    expect(resolveChartPathForPine(pine, 'tmp', '/tmp', (path) => path === legacy)).toBe(legacy);
+    expect(resolveChartPathForPine(pine, 'file', undefined, () => false)).toBe(
+      siblingAxisJsonPath(pine),
+    );
   });
 
   test('tmp file name is filesystem-safe for hostile stems', () => {
@@ -324,6 +342,15 @@ describe('chartPathForPine / planChartOpen (location setting)', () => {
     const tmpDoc = parseChartDocument(tmpText);
     expect(tmpDoc.ok).toBe(true);
     if (tmpDoc.ok) expect(tmpDoc.doc.sourceFile).toBe('/proj/rsi.pyne');
+
+    const legacyPlan = planChartOpen({
+      pinePath: '/proj/rsi.pyne',
+      pineFileName: 'rsi.pyne',
+      chartExists: false,
+      chartPath: '/tmp/axis-charts/legacy/rsi.axis.json',
+    });
+    if (!legacyPlan.ok) throw new Error(legacyPlan.error);
+    expect(legacyPlan.chartPath).toBe('/tmp/axis-charts/legacy/rsi.axis.json');
 
     const filePlan = planChartOpen({
       pinePath: '/proj/rsi.pyne',

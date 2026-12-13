@@ -21,6 +21,7 @@
  * Pure policy/scrub helpers live in `src/host/lm-tools.ts`.
  */
 
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import {
   ConfigurationTarget,
@@ -71,7 +72,7 @@ import {
 import { serializeChartDocument, type AxisChartDocV1 } from '../editors/chart-document';
 import { applyChartDocumentQuiet, resolveChartDocForPick } from '../editors/chart-editor';
 import { classifyLmCsvBarsPath } from '../host/csv-bars';
-import { chartPathForPine, chartSaveLocationFromConfig } from '../host/open-chart';
+import { resolveChartPathForPine, chartSaveLocationFromConfig } from '../host/open-chart';
 import { listLastChartFulls } from '../run/chart-bus';
 import { scrubSecrets } from '../run/scrub';
 import { buildInspectTradePayload } from '../debug/selected-trade';
@@ -156,7 +157,9 @@ async function resolvePickChart(): Promise<
       // configuration host missing — tmp is the product default
       location = 'tmp';
     }
-    const resolved = chartPathForPine(classified.pinePath, location);
+    const resolved = resolveChartPathForPine(classified.pinePath, location, undefined, (path) =>
+      existsSync(path),
+    );
     if (!resolved) {
       return { ok: false, error: 'AXIS: Open Chart / *.axis.json is required first.' };
     }
