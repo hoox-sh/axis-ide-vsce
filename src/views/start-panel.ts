@@ -17,8 +17,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * Editor panel for the three run choices. Setup progress is painted in the
- * same panel. The script only posts a card id.
+ * Editor panel for the three run choices. Setup progress is patched into the
+ * open document (`axis.start.view`) so the live region can announce each step
+ * and keyboard focus survives. The script only posts a card id.
  */
 
 import { randomBytes } from 'node:crypto';
@@ -30,6 +31,7 @@ import {
   pickingView,
   readStartMessage,
   renderStartHtml,
+  startViewMessage,
 } from '../host/start-run';
 
 export type StartChoiceHandler = (card: StartCardId, panel: StartPanel) => Promise<void>;
@@ -40,6 +42,8 @@ export class StartPanel {
   private view: StartView = pickingView();
   private busy = false;
   private disposed = false;
+  private painted = false;
+  private nonce = randomBytes(16).toString('hex');
   private readonly subscriptions: Disposable[] = [];
 
   constructor(
@@ -58,6 +62,8 @@ export class StartPanel {
       localResourceRoots: [],
     });
     this.panel = panel;
+    this.nonce = randomBytes(16).toString('hex');
+    this.painted = false;
     this.subscriptions.push(
       panel.onDidDispose(() => {
         if (this.panel === panel) this.panel = undefined;
@@ -66,12 +72,17 @@ export class StartPanel {
         void this.onMessage(message);
       }),
     );
-    this.paint();
+    this.paintDocument();
   }
 
   show(view: StartView): void {
     this.view = view;
-    this.paint();
+    if (!this.panel) return;
+    if (!this.painted) {
+      this.paintDocument();
+      return;
+    }
+    this.postView();
   }
 
   dispose(): void {
@@ -94,11 +105,32 @@ export class StartPanel {
     }
   }
 
-  private paint(): void {
+  /** First document for a panel. Every later view is patched in place. */
+  private paintDocument(): void {
     const panel = this.panel;
     if (!panel) return;
     try {
-      panel.webview.html = renderStartHtml(this.view, randomBytes(16).toString('hex'));
+      panel.webview.html = renderStartHtml(this.view, this.nonce);
+      this.painted = true;
+    } catch {
+      this.painted = false;
+      // The panel may already be gone.
+    }
+  }
+
+  /** Send the current view to the open document; repaint only if it cannot take it. */
+  private postView(): void {
+    const panel = this.panel;
+    if (!panel || !this.painted) return;
+    try {
+      void panel.webview.postMessage(startViewMessage(this.view)).then(
+        (delivered) => {
+          if (!delivered) this.paintDocument();
+        },
+        () => {
+          // The panel may already be gone.
+        },
+      );
     } catch {
       // The panel may already be gone.
     }
@@ -107,6 +139,11 @@ export class StartPanel {
   private async onMessage(message: unknown): Promise<void> {
     const action = readStartMessage(message, this.busy);
     if (action.type === 'ignore') return;
+    if (action.type === 'ready') {
+      // The document just loaded; replay so an update sent during load is not lost.
+      this.postView();
+      return;
+    }
     if (action.type === 'back') {
       this.show(pickingView());
       return;
@@ -129,6 +166,7 @@ export class StartPanel {
   }
 }
 
+/** Register the start (run-choice) panel: wires `onChoose`/`onDismiss` to a `StartPanel`. */
 export function registerStartPanel(
   onChoose: StartChoiceHandler,
   onDismiss?: StartDismissHandler,

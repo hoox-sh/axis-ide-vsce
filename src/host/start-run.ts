@@ -18,7 +18,11 @@
 
 /**
  * Start screen: three ways a script can run, then the setup steps for the
- * one the user picks. No VS Code imports. The panel only paints this HTML.
+ * one the user picks. No VS Code imports.
+ *
+ * The first document is rendered here. Every later view is sent as a JSON
+ * snapshot ({@link startViewMessage}) and applied in place by the nonced
+ * script, so the step list can announce progress without a document reload.
  */
 
 import { axisIconSvg, startCardIcon } from './icons';
@@ -26,6 +30,8 @@ import { buildHtmlDoc, escapeHtml, nonce as sanitizeNonce } from './html';
 
 export const START_COMMAND = 'axis.start';
 export const START_SEEN_KEY = 'axis.start.seen';
+/** Host → webview message that patches the open document in place. */
+export const START_VIEW_MESSAGE = 'axis.start.view';
 export const HOSTED_ENGINE_URL = 'https://pynescript.online';
 /** Pick-screen control that permanently skips auto-open. */
 export const START_DISMISS_LABEL = 'Skip for now';
@@ -63,6 +69,25 @@ export type StartView = {
   message?: string;
 };
 
+/** One step as the update script sees it: display strings, never HTML. */
+export type StartStepView = {
+  id: string;
+  label: string;
+  state: StartStepState;
+  mark: string;
+  detail: string;
+};
+
+/** JSON-safe snapshot of a view for the in-place update script. */
+export type StartViewUpdate = {
+  phase: StartPhase;
+  heading: string;
+  lead: string;
+  message: string;
+  steps: readonly StartStepView[];
+  announce: string;
+};
+
 export const START_CARDS: readonly StartCard[] = [
   {
     id: 'hosted',
@@ -97,13 +122,18 @@ export type StartMessage =
   | { type: 'choose'; id: StartCardId }
   | { type: 'back' }
   | { type: 'dismiss' }
+  | { type: 'ready' }
   | { type: 'ignore' };
 
-/** What the start panel should do with one webview message. Busy drops all of them. */
+/**
+ * What the start panel should do with one webview message. `ready` is the
+ * document asking for the current view; it is not input, so busy keeps it.
+ */
 export function readStartMessage(message: unknown, busy: boolean): StartMessage {
-  if (busy) return { type: 'ignore' };
   if (!message || typeof message !== 'object') return { type: 'ignore' };
   const kind = (message as { type?: unknown }).type;
+  if (kind === 'ready') return { type: 'ready' };
+  if (busy) return { type: 'ignore' };
   if (kind === 'back') return { type: 'back' };
   if (kind === 'dismiss') return { type: 'dismiss' };
   if (kind !== 'choose') return { type: 'ignore' };
@@ -191,9 +221,8 @@ function stepMark(state: StartStepState): string {
   }
 }
 
-function stepsHtml(steps: readonly StartStep[]): string {
-  if (steps.length === 0) return '';
-  const rows = steps
+function stepRowsHtml(steps: readonly StartStep[]): string {
+  return steps
     .map((step) => {
       const detail = step.detail
         ? `<p class="detail">${escapeHtml(step.detail)}</p>`
@@ -201,29 +230,182 @@ function stepsHtml(steps: readonly StartStep[]): string {
       return `<li data-state="${step.state}"><span class="mark">${stepMark(step.state)}</span><div><p class="label">${escapeHtml(step.label)}</p>${detail}</div></li>`;
     })
     .join('');
-  return `<ol class="steps">${rows}</ol>`;
 }
 
 function cardsHtml(): string {
-  return START_CARDS.map((card) => {
-    const facts = card.facts.map((fact) => `<li>${escapeHtml(fact)}</li>`).join('');
+  return START_CARDS.map((card, index) => {
+    // A <button> may only contain phrasing content; keep the facts as spans
+    // with list roles instead of an invalid <ul> inside the button.
+    const facts = card.facts
+      .map((fact) => `<span class="fact" role="listitem">${escapeHtml(fact)}</span>`)
+      .join('');
     const icon = axisIconSvg(startCardIcon(card.id), {
       size: 28,
       className: 'card__icon',
     });
-    return `<button type="button" class="card" data-choice="${card.id}">
+    // Focus the first choice so the pick screen is keyboard-reachable without Tab.
+    const autofocus = index === 0 ? ' autofocus' : '';
+    return `<button type="button" class="card" data-choice="${card.id}"${autofocus}>
       ${icon}
       <span class="kicker">${escapeHtml(card.kicker)}</span>
       <span class="title">${escapeHtml(card.title)}</span>
       <span class="body">${escapeHtml(card.body)}</span>
-      <ul>${facts}</ul>
+      <span class="facts" role="list">${facts}</span>
     </button>`;
   }).join('');
 }
 
+/** Heading and lead for a view; shared by the first document and every update. */
+function startHeadline(view: StartView): { heading: string; lead: string } {
+  if (view.phase === 'pick') {
+    return {
+      heading: 'How should a script run?',
+      lead: 'PYNE colors the script and checks it. This choice is only the engine that runs it. Pick one. Setup stays on this screen until it finishes.',
+    };
+  }
+  const chosen = view.card ? startCard(view.card) : undefined;
+  return { heading: chosen?.title ?? 'Setup', lead: chosen?.body ?? '' };
+}
+
 /**
- * Start-screen document. One static script posts the card id. Snapshot text
- * is escaped and never becomes a command.
+ * One line for the polite live region. The banner is not itself live, so
+ * pick/done/error announce their message; a running setup announces the step
+ * that changed (a failure first, then the active step, then the last finish).
+ */
+export function startAnnouncement(view: StartView): string {
+  if (view.phase === 'pick' || view.phase === 'done' || view.phase === 'error') {
+    return view.message ?? '';
+  }
+  const failed = view.steps.find((step) => step.state === 'bad');
+  if (failed) {
+    return failed.detail ? `${failed.label}: failed. ${failed.detail}` : `${failed.label}: failed`;
+  }
+  const active = view.steps.find((step) => step.state === 'run');
+  if (active) return `${active.label}: working`;
+  const finished = [...view.steps]
+    .reverse()
+    .find((step) => step.state === 'ok' || step.state === 'skip');
+  if (finished) return `${finished.label}: ${stepMark(finished.state).toLowerCase()}`;
+  return '';
+}
+
+/** Snapshot for the in-place update script. Display strings only — no HTML. */
+export function startViewUpdate(view: StartView): StartViewUpdate {
+  const { heading, lead } = startHeadline(view);
+  return {
+    phase: view.phase,
+    heading,
+    lead,
+    message: view.message ?? '',
+    steps: view.steps.map((step) => ({
+      id: step.id,
+      label: step.label,
+      state: step.state,
+      mark: stepMark(step.state),
+      detail: step.detail ?? '',
+    })),
+    announce: startAnnouncement(view),
+  };
+}
+
+/** Host → webview envelope for one in-place update. */
+export function startViewMessage(view: StartView): {
+  type: typeof START_VIEW_MESSAGE;
+  view: StartViewUpdate;
+} {
+  return { type: START_VIEW_MESSAGE, view: startViewUpdate(view) };
+}
+
+/**
+ * Nonced runtime for the start document. It applies `axis.start.view` payloads
+ * with textContent/replaceChildren only, keeps the existing card/back/dismiss
+ * posts, and asks the host to replay the current view once the document is
+ * live so an update sent during load cannot be lost.
+ */
+function startRuntimeScript(): string {
+  return `    const vscode = acquireVsCodeApi();
+    const heading = document.getElementById('start-heading');
+    const lead = document.getElementById('start-lead');
+    const banner = document.getElementById('start-banner');
+    const pick = document.getElementById('start-pick');
+    const run = document.getElementById('start-run');
+    const steps = document.getElementById('start-steps');
+    const live = document.getElementById('start-live');
+    const firstCard = document.querySelector('[data-choice]');
+    let phase = pick && !pick.hidden ? 'pick' : 'run';
+
+    function setText(node, value) {
+      if (node) node.textContent = typeof value === 'string' ? value : '';
+    }
+
+    function renderSteps(items) {
+      if (!steps) return;
+      const rows = [];
+      for (const step of items || []) {
+        const row = document.createElement('li');
+        row.setAttribute('data-state', step.state);
+        const mark = document.createElement('span');
+        mark.className = 'mark';
+        mark.textContent = step.mark;
+        const cell = document.createElement('div');
+        const label = document.createElement('p');
+        label.className = 'label';
+        label.textContent = step.label;
+        cell.appendChild(label);
+        if (step.detail) {
+          const detail = document.createElement('p');
+          detail.className = 'detail';
+          detail.textContent = step.detail;
+          cell.appendChild(detail);
+        }
+        row.appendChild(mark);
+        row.appendChild(cell);
+        rows.push(row);
+      }
+      steps.replaceChildren(...rows);
+    }
+
+    function apply(view) {
+      if (!view) return;
+      setText(heading, view.heading);
+      setText(lead, view.lead);
+      const message = typeof view.message === 'string' ? view.message : '';
+      if (banner) {
+        banner.setAttribute('data-phase', view.phase);
+        banner.hidden = message === '';
+        setText(banner, message);
+      }
+      const picking = view.phase === 'pick';
+      if (pick) pick.hidden = !picking;
+      if (run) run.hidden = picking;
+      renderSteps(view.steps);
+      const announcement = typeof view.announce === 'string' ? view.announce : '';
+      if (live && live.textContent !== announcement) setText(live, announcement);
+      if (picking && phase !== 'pick' && firstCard) firstCard.focus();
+      if (!picking && phase === 'pick' && heading) heading.focus();
+      phase = view.phase;
+    }
+
+    for (const button of document.querySelectorAll('[data-choice]')) {
+      button.addEventListener('click', () => {
+        vscode.postMessage({ type: 'choose', id: button.getAttribute('data-choice') });
+      });
+    }
+    const back = document.querySelector('[data-back]');
+    if (back) back.addEventListener('click', () => vscode.postMessage({ type: 'back' }));
+    const dismiss = document.querySelector('[data-dismiss]');
+    if (dismiss) dismiss.addEventListener('click', () => vscode.postMessage({ type: 'dismiss' }));
+    window.addEventListener('message', (event) => {
+      const data = event.data;
+      if (data && data.type === 'axis.start.view') apply(data.view);
+    });
+    vscode.postMessage({ type: 'ready' });
+`;
+}
+
+/**
+ * Start-screen document. One static script posts the card id and applies
+ * in-place updates. Snapshot text is escaped and never becomes a command.
  */
 export function renderStartHtml(view: StartView, nonce: string): string {
   const safeNonce = sanitizeNonce(nonce);
@@ -236,30 +418,19 @@ export function renderStartHtml(view: StartView, nonce: string): string {
     "img-src 'none'",
     "connect-src 'none'",
   ].join('; ');
-  const chosen = view.card ? startCard(view.card) : undefined;
-  const heading =
-    view.phase === 'pick'
-      ? 'How should a script run?'
-      : (chosen?.title ?? 'Setup');
-  const lead =
-    view.phase === 'pick'
-      ? 'PYNE colors the script and checks it. This choice is only the engine that runs it. Pick one. Setup stays on this screen until it finishes.'
-      : (chosen?.body ?? '');
-  const message = view.message
-    ? `<p class="banner" data-phase="${view.phase}">${escapeHtml(view.message)}</p>`
-    : '';
-  const back =
-    view.phase === 'pick'
-      ? ''
-      : '<button type="button" class="back" data-back="1">Choose a different way</button>';
-  const dismiss =
-    view.phase === 'pick'
-      ? `<p class="dismiss-row"><button type="button" class="back" data-dismiss="1">${escapeHtml(START_DISMISS_LABEL)}</button></p>`
-      : '';
-  const body =
-    view.phase === 'pick'
-      ? `<div class="cards">${cardsHtml()}</div>${dismiss}`
-      : `${stepsHtml(view.steps)}${back}`;
+  const { heading, lead } = startHeadline(view);
+  const messageText = view.message ?? '';
+  const picking = view.phase === 'pick';
+  const body = `<p class="banner" id="start-banner" data-phase="${view.phase}"${messageText ? '' : ' hidden'}>${escapeHtml(messageText)}</p>
+  <div id="start-pick"${picking ? '' : ' hidden'}>
+    <div class="cards">${cardsHtml()}</div>
+    <p class="dismiss-row"><button type="button" class="back" data-dismiss="1">${escapeHtml(START_DISMISS_LABEL)}</button></p>
+  </div>
+  <section id="start-run"${picking ? ' hidden' : ''} aria-label="Setup steps">
+    <ol class="steps" id="start-steps">${stepRowsHtml(view.steps)}</ol>
+    <button type="button" class="back" data-back="1">Choose a different way</button>
+  </section>
+  <p class="sr-only" id="start-live" role="status" aria-live="polite" aria-atomic="true"></p>`;
   const css = `  :root {
     color-scheme: light dark;
     --start-gap-xs: 4px;
@@ -268,7 +439,7 @@ export function renderStartHtml(view: StartView, nonce: string): string {
     --start-radius: 10px;
     --start-radius-ctl: 6px;
     --start-focus: var(--vscode-focusBorder, #8b9cff);
-    --start-border: var(--vscode-widget-border, rgba(128, 128, 128, 0.4));
+    --start-border: var(--vscode-widget-border, rgba(128, 128, 128, 0.7));
     --start-dim: var(--vscode-descriptionForeground, #9aa3b2);
     --start-link: var(--vscode-textLink-foreground, #8b9cff);
     --start-ok: var(--vscode-testing-iconPassed, #aad94c);
@@ -281,6 +452,18 @@ export function renderStartHtml(view: StartView, nonce: string): string {
     --start-label-tracking: 0.06em;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
   body {
     margin: 0;
     padding: 28px 24px 40px;
@@ -298,6 +481,7 @@ export function renderStartHtml(view: StartView, nonce: string): string {
     line-height: 1.2;
     text-wrap: balance;
   }
+  h1[tabindex="-1"]:focus { outline: 2px solid var(--start-focus); outline-offset: 2px; }
   .lead {
     margin: 0 0 24px;
     max-width: 68ch;
@@ -314,7 +498,7 @@ export function renderStartHtml(view: StartView, nonce: string): string {
     flex-direction: column;
     align-items: flex-start;
     gap: 10px;
-    min-height: 268px;
+    min-height: 200px;
     margin: 0;
     padding: 20px 20px 18px;
     text-align: left;
@@ -357,12 +541,14 @@ export function renderStartHtml(view: StartView, nonce: string): string {
     text-wrap: balance;
   }
   .body { color: var(--start-dim); line-height: 1.45; }
-  .card ul {
+  .card .facts {
+    display: block;
     margin: auto 0 0;
     padding-left: 1.15em;
     color: var(--start-dim);
     line-height: 1.45;
   }
+  .card .fact { display: list-item; }
   .steps {
     list-style: none;
     margin: 4px 0 20px;
@@ -381,6 +567,7 @@ export function renderStartHtml(view: StartView, nonce: string): string {
     border-bottom: 1px solid var(--start-border);
   }
   .steps li:last-child { border-bottom: 0; }
+  .steps:empty { display: none; }
   .mark {
     flex: 0 0 76px;
     margin-top: 1px;
@@ -441,23 +628,16 @@ export function renderStartHtml(view: StartView, nonce: string): string {
     .card, .back, .banner, .steps { border-color: CanvasText; }
     .card:focus-visible, .back:focus-visible { outline-color: Highlight; }
   }
+  @media (prefers-reduced-motion: reduce) {
+    .card, .back { transition: none; }
+    .card:active, .back:active { transform: none; }
+  }
 `;
-  const bodyHtml = `  <h1>${escapeHtml(heading)}</h1>
-  <p class="lead">${escapeHtml(lead)}</p>
-  ${message}
+  const bodyHtml = `  <h1 id="start-heading" tabindex="-1">${escapeHtml(heading)}</h1>
+  <p class="lead" id="start-lead">${escapeHtml(lead)}</p>
   ${body}
   <script nonce="${safeNonce}">
-    const vscode = acquireVsCodeApi();
-    for (const button of document.querySelectorAll('[data-choice]')) {
-      button.addEventListener('click', () => {
-        vscode.postMessage({ type: 'choose', id: button.getAttribute('data-choice') });
-      });
-    }
-    const back = document.querySelector('[data-back]');
-    if (back) back.addEventListener('click', () => vscode.postMessage({ type: 'back' }));
-    const dismiss = document.querySelector('[data-dismiss]');
-    if (dismiss) dismiss.addEventListener('click', () => vscode.postMessage({ type: 'dismiss' }));
-  </script>
+${startRuntimeScript()}  </script>
 `;
   return buildHtmlDoc({
     title: 'Choose how to run',

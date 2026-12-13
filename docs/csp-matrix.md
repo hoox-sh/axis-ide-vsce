@@ -37,7 +37,7 @@ micropip).
 
 The desk's buttons are `command:` links from a fixed allowlist in `DESK_ACTIONS`. Snapshot text (symbol, script name, engine) is escaped and never becomes a command id. `enableScripts` is false. `enableCommandUris` is that allowlist, not `true`.
 
-The start screen's script only posts `{ type: 'choose', id }` or `{ type: 'back' }`. Card ids are checked against `hosted`, `local`, and `editor`. Step text is escaped. `enableScripts` is true. `enableCommandUris` stays off. `localResourceRoots` is empty.
+The start screen's script posts `{ type: 'choose', id }`, `{ type: 'back' }`, `{ type: 'dismiss' }`, or `{ type: 'ready' }` (a replay request sent once the document is live, so a view update sent during load is not lost). It also receives host→view `axis.start.view` JSON snapshots (`startViewMessage()` in `src/host/start-run.ts`) that it applies **in place** with `textContent` / `replaceChildren` only — never `innerHTML`; snapshot strings are display text, not HTML. Card ids are checked against `hosted`, `local`, and `editor`. Step changes announce through one `role="status" aria-live="polite"` region (`#start-live`, fed by `startAnnouncement()`); keyboard focus is moved deliberately (heading on entering setup, first card on back). A `postMessage` delivery that fails falls back to a full repaint. `enableScripts` is true. `enableCommandUris` stays off. `localResourceRoots` is empty.
 
 The chart keeps `style-src 'unsafe-inline'` because the chart runtime sets element styles. Its stylesheet still loads via `asWebviewUri` from `dist/webview/chart/` under `localResourceRoots`. Lightweight Charts is bundled into the chart `main.js` (no CDN).
 

@@ -22,6 +22,7 @@ import {
   START_CARDS,
   START_COMMAND,
   START_DISMISS_LABEL,
+  START_VIEW_MESSAGE,
   isStartCard,
   markStep,
   pickingView,
@@ -30,7 +31,10 @@ import {
   runningView,
   settleWaiting,
   shouldMarkStartSeen,
+  startAnnouncement,
   startCard,
+  startViewMessage,
+  startViewUpdate,
   stepsFor,
 } from './start-run';
 
@@ -127,6 +131,8 @@ describe('start screen', () => {
       expect(pick).toContain(`data-choice="${card.id}"`);
       expect(pick).toContain(card.title);
     }
+    expect(pick).toContain('data-choice="hosted" autofocus');
+    expect(pick.match(/autofocus/g)?.length).toBe(1);
     expect(pick).toContain('class="card__icon"');
     expect(pick).toContain('stroke="currentColor"');
     expect(pick).toContain('aria-hidden="true"');
@@ -169,7 +175,103 @@ describe('start screen', () => {
     expect(done).toContain('class="banner"');
     expect(done).toContain('color: var(--start-ok)');
     const bare = renderStartHtml({ phase: 'done', steps: [] }, 'n');
-    expect(bare).toContain('<h1>Setup</h1>');
-    expect(bare).not.toContain('<ol');
+    expect(bare).toContain('<h1 id="start-heading" tabindex="-1">Setup</h1>');
+    expect(bare).toContain('<ol class="steps" id="start-steps"></ol>');
+  });
+
+  test('the document carries the in-place update hooks', () => {
+    const pick = renderStartHtml(pickingView(), 'n');
+    expect(pick).toContain('id="start-banner"');
+    expect(pick).toContain('id="start-pick"');
+    expect(pick).toContain('id="start-run" hidden');
+    expect(pick).toContain('id="start-steps"');
+    expect(pick).toContain('id="start-live" role="status" aria-live="polite" aria-atomic="true"');
+    expect(pick).toContain("data.type === 'axis.start.view'");
+    expect(pick).toContain("postMessage({ type: 'ready' })");
+    expect(pick).toContain('.sr-only');
+    expect(pick).toContain('[hidden] { display: none !important; }');
+    expect(pick).not.toContain('innerHTML');
+    expect(pick).not.toMatch(/\son[a-z]+=/i);
+    const run = renderStartHtml(runningView('editor'), 'n');
+    expect(run).toContain('id="start-pick" hidden');
+    expect(run).toContain('id="start-run" aria-label="Setup steps"');
+    expect(run).toContain('id="start-banner" data-phase="run" hidden');
+  });
+});
+
+describe('start view updates', () => {
+  test('a run view becomes a text-only payload', () => {
+    const update = startViewUpdate({
+      phase: 'run',
+      card: 'local',
+      steps: [
+        { id: 'python', label: 'Find Python', state: 'ok' },
+        { id: 'venv', label: 'Create the engine folder', state: 'run', detail: 'axis-env' },
+      ],
+    });
+    expect(update.heading).toBe('This computer');
+    expect(update.lead).toContain('PYNE engine');
+    expect(update.message).toBe('');
+    expect(update.steps).toEqual([
+      { id: 'python', label: 'Find Python', state: 'ok', mark: 'Done', detail: '' },
+      {
+        id: 'venv',
+        label: 'Create the engine folder',
+        state: 'run',
+        mark: 'Working',
+        detail: 'axis-env',
+      },
+    ]);
+    expect(update.announce).toBe('Create the engine folder: working');
+    expect(START_VIEW_MESSAGE).toBe('axis.start.view');
+    expect(startViewMessage(pickingView())).toEqual({
+      type: START_VIEW_MESSAGE,
+      view: startViewUpdate(pickingView()),
+    });
+  });
+
+  test('announces the changed step, a failure, or the banner', () => {
+    expect(startAnnouncement(pickingView())).toBe('');
+    expect(startAnnouncement({ ...pickingView(), message: 'Install cancelled.' })).toBe(
+      'Install cancelled.',
+    );
+    expect(startAnnouncement(runningView('hosted'))).toBe('');
+    expect(
+      startAnnouncement({
+        ...runningView('hosted'),
+        steps: markStep(stepsFor('hosted'), 'save', 'run'),
+      }),
+    ).toBe('Select the hosted engine: working');
+    expect(
+      startAnnouncement({
+        ...runningView('local'),
+        steps: [{ id: 'python', label: 'Find Python', state: 'bad', detail: 'need 3.10' }],
+      }),
+    ).toBe('Find Python: failed. need 3.10');
+    expect(
+      startAnnouncement({
+        ...runningView('local'),
+        steps: [{ id: 'python', label: 'Find Python', state: 'bad' }],
+      }),
+    ).toBe('Find Python: failed');
+    expect(
+      startAnnouncement({
+        ...runningView('editor'),
+        steps: [{ id: 'bundle', label: 'Check the Pyodide files', state: 'skip' }],
+      }),
+    ).toBe('Check the Pyodide files: skipped');
+    expect(
+      startAnnouncement({
+        ...runningView('editor'),
+        steps: [{ id: 'save', label: 'Select the in-editor engine', state: 'ok' }],
+      }),
+    ).toBe('Select the in-editor engine: done');
+    expect(
+      startAnnouncement({ phase: 'done', card: 'editor', steps: [], message: 'Ready.' }),
+    ).toBe('Ready.');
+    expect(
+      startAnnouncement({ phase: 'error', card: 'editor', steps: [], message: 'Setup stopped.' }),
+    ).toBe('Setup stopped.');
+    expect(startAnnouncement({ phase: 'done', steps: [] })).toBe('');
   });
 });
