@@ -18,6 +18,7 @@
 
 import * as assert from 'node:assert';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { RUN_NO_PINE_MESSAGE } from '../constants';
@@ -547,7 +548,8 @@ suite('AXIS IDE Extension Structure', () => {
           id: string;
           aliases?: string[];
           extensions?: string[];
-          icon?: string;
+          /** VS Code 1.95 requires a light/dark object, not a bare string. */
+          icon?: string | { light?: string; dark?: string };
           configuration?: string;
         }>;
         grammars?: Array<{ language: string; scopeName: string; path: string }>;
@@ -560,7 +562,14 @@ suite('AXIS IDE Extension Structure', () => {
     assert.deepStrictEqual(post.aliases, ['AXIS Post', 'Post']);
     assert.deepStrictEqual(post.extensions, ['.post', '.tvpost']);
     const root = path.resolve(__dirname, '../..');
-    assert.ok(post.icon && fs.existsSync(path.join(root, post.icon)), 'post icon missing');
+    const iconPaths =
+      typeof post.icon === 'string'
+        ? [post.icon]
+        : [post.icon?.light, post.icon?.dark].filter((value): value is string => !!value);
+    assert.ok(iconPaths.length > 0, 'post icon missing');
+    for (const iconPath of iconPaths) {
+      assert.ok(fs.existsSync(path.join(root, iconPath)), `post icon missing: ${iconPath}`);
+    }
     assert.ok(
       post.configuration && fs.existsSync(path.join(root, post.configuration)),
       'language-configuration.json missing',
@@ -612,6 +621,21 @@ suite('AXIS IDE Extension Activation', () => {
       commands.includes('axis.secrets.setWorkerKey'),
       'axis.secrets.setWorkerKey must stay registered (palette entry removed, command kept)',
     );
+  });
+
+  test('post language actually registers for .post files', async () => {
+    // The manifest test only reads package.json. VS Code silently rejects a
+    // language contribution when its schema is wrong (e.g. a string icon in
+    // 1.95), which leaves .post files as plaintext. Open a real file.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'axis-post-'));
+    const file = path.join(dir, 'audit.post');
+    fs.writeFileSync(file, '[b]hi[/b]');
+    try {
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+      assert.strictEqual(doc.languageId, 'post');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('axis.openChart without active Pine returns clear error (no await UI)', async () => {

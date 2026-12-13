@@ -27,7 +27,6 @@
 import {
   type ExtensionContext,
   type TextDocument,
-  type Disposable,
   CompletionItem,
   CompletionItemKind,
   Diagnostic,
@@ -52,7 +51,11 @@ const SEVERITY: Record<PostDiagnosticSeverity, DiagnosticSeverity> = {
   information: DiagnosticSeverity.Information,
 };
 
-const SELECTOR = { language: 'post' } as const;
+/** Explicit schemes: `Create Post` opens an untitled buffer, files are `file`. */
+const SELECTOR = [
+  { scheme: 'file', language: 'post' },
+  { scheme: 'untitled', language: 'post' },
+] as const;
 
 function isPostDocument(doc: TextDocument): boolean {
   return doc.languageId === 'post';

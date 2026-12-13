@@ -121,7 +121,10 @@
           ".post",
           ".tvpost"
         ],
-        "icon": "./media/icons/post.svg",
+        "icon": {
+          "light": "./media/icons/post-light.svg",
+          "dark": "./media/icons/post.svg"
+        },
         "configuration": "./language-configuration.json"
       }
     ],
