@@ -62,10 +62,19 @@ function isPostDocument(doc: TextDocument): boolean {
 }
 
 export function registerPostLanguage(context: ExtensionContext): void {
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  // First in `subscriptions` so pending timers are cleared before the
+  // diagnostic collection below is disposed; a timer firing inside the
+  // 250 ms deactivation window would otherwise touch a disposed collection.
+  context.subscriptions.push({
+    dispose() {
+      for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
+    },
+  });
   const diagnostics = languages.createDiagnosticCollection('post');
   context.subscriptions.push(diagnostics);
 
-  const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const refresh = (doc: TextDocument): void => {
     if (!isPostDocument(doc)) return;
     const key = doc.uri.toString();
