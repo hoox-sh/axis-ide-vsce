@@ -78,7 +78,7 @@ async function main(): Promise<void> {
   try {
     const extensionDevelopmentPath = path.resolve(__dirname, '../../');
     const extensionTestsPath = path.resolve(__dirname, './index');
-    const vscodeExecutablePath = await downloadAndUnzipVSCode('1.95.0');
+    const vscodeExecutablePath = await downloadAndUnzipVSCode('1.102.0');
 
     const pyneVsix = findPyneVsix();
     if (!pyneVsix) {
