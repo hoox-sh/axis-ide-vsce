@@ -1,3 +1,23 @@
+<!--
+Copyright (C) 2026 jango_blockchained
+
+This file is part of AXIS IDE (hoox-sh.axis-ide).
+
+AXIS IDE is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as published by
+the Free Software Foundation, version 3 of the License only.
+
+AXIS IDE is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with AXIS IDE.  If not, see <https://www.gnu.org/licenses/>.
+
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+
 # Glossary
 
 How axis-ide names things. Read this before naming a module, route, event,
@@ -24,6 +44,11 @@ Format: **Term** — one line. _Avoid:_ the near-synonym that causes drift.
 - **Post version (save-version)** — `axis.post.saveVersion` writes the next `v<N>` snapshot as `draft`; status lives in a sidecar, never in the file name. _Avoid:_ "autosave".
 - **Post status** — lifecycle state of a versioned Post: `draft` | `review` | `published` | `archived`, stored in the version's `.status.json` sidecar. _Avoid:_ "post state".
 - **Safe slug** — lowercase [a-z0-9] segments joined by single dashes, ≤80 chars (`^[a-z0-9]+(-[a-z0-9]+)*$`); the naming rule for Post versioned files and any user-chosen file slug in AXIS Post. _Avoid:_ free-form titles as file names.
+- **Hosted consent** — one-time per-remote-host approval before a server-mode run sends the script source; stored in `globalState` under `axis.engine.consentHost`, never a setting; save hot reload skips instead of prompting. _Avoid:_ "first-run prompt" (it is per-host, not per-install).
+- **Chart beside / `axis.chart.openBeside`** — default `true`; a new chart opens in a second editor column beside the Pine script, an existing chart reuses its column, and a same-group chart takes focus. _Avoid:_ "chart tab" (beside means a second column).
+- **Empty-chart hint** — "No plots yet — run a script" note over a settled chart with no plots, engine drawings, strategy, or divergence; hidden while running or on a host error. _Avoid:_ "empty state" (it only appears once bars are ready).
+- **Legacy tmp chart** — old `<tmp>/axis-charts/<stem>-<hash>.axis.json` path; reused only when it already exists; new charts use `<tmp>/axis-charts/<hash>/<stem>.axis.json`. _Avoid:_ "hash folder" (the whole path).
+- **Desk Flow** — data/engine flow section in the AXIS desk; previously called the sidebar flowchart. _Avoid:_ "sidebar flowchart" (stale term).
 
 <!-- oo:glossary:begin -->
 ## Engineering vocabulary

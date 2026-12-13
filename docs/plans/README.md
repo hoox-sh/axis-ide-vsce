@@ -13,8 +13,8 @@ Some snippets still mention monorepo-only paths (`src/indicators/builtins`,
 | [axis-vscode-extension-plan.mdx](./axis-vscode-extension-plan.mdx) | Condensed authoritative plan (KD-1…KD-15, phasing, PR map) |
 | [axis-vscode-extension-design.md](./axis-vscode-extension-design.md) | Full architecture and protocol design |
 | [axis-vscode-extension-tasks.mdx](./axis-vscode-extension-tasks.mdx) | Human task list |
+| [ux-optimization-plan-2026-12-01.md](./ux-optimization-plan-2026-12-01.md) | Current UX audit, verified fixes, and prioritized optimization plan |
 | [research/](./research/) | VS Code API, PYNE surface, and task-format research |
 | [tasks/](./tasks/) | Machine task tracker (`task.json` + subtasks) |
 
-Current implementation guidance lives in [`../../AGENTS.md`](../../AGENTS.md)
-and [`../../README.md`](../../README.md).
+Current implementation guidance lives in [`../../README.md`](../../README.md).

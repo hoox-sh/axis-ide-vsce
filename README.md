@@ -21,7 +21,7 @@ Open a `.pine` or `.pyne` file and choose **AXIS: Open Chart**. The chart opens 
 
 ## Run & Stop
 
-**AXIS: Run Script** and **AXIS: Stop Run** share one key: Ctrl+Enter (Cmd+Enter on a Mac). Stop shows up while a run is going. Saving a Pine script that is coupled to an open chart re-runs it and hot-reloads the chart automatically; the script goes to the selected engine. Turn this off with `axis.run.onSave`.
+**AXIS: Run Script** and **AXIS: Stop Run** share one key: Ctrl+Enter (Cmd+Enter on a Mac). Stop shows up while a run is going. The same key runs/stops when the chart is focused, and a normal run keeps typing focus in the script when the chart is beside it. Saving a Pine script that is coupled to an open chart re-runs it and hot-reloads the chart automatically; the script goes to the selected engine. Turn this off with `axis.run.onSave`.
 
 **AXIS: Choose How to Run** picks the engine. **Hosted** is the default: AXIS sends the script to `pynescript.online`. The first hosted run asks before the source leaves the machine; the approval is for the current host. Switching to a different host asks again; **This computer** installs the PYNE engine here and does not send the script. **In the editor** runs Pine in Pyodide and logs `uploaded=0`. Numba, sessions, and cron are not available there. If Pyodide cannot start, the run fails with a message pointing at the hosted engine or the local install — AXIS never fabricates strategy results locally.
 
@@ -61,7 +61,7 @@ Hover, diagnostics, and completion live in PYNE, not in AXIS.
 
 ## HOOX AXIS themes
 
-**HOOX AXIS** is the dark theme (near-black surfaces, periwinkle accent, mint strings, gold numbers). **HOOX AXIS Light** is the light pair. Both color Pine Script / PYNE scopes, including plot and builtin calls, and chart greens and reds use the same up/down pair as the candles.
+**HOOX AXIS** is the dark theme (near-black surfaces, periwinkle accent, pale periwinkle strings and soft lavender numbers). **HOOX AXIS Light** is the light pair. Both color Pine Script / PYNE scopes, including plot and builtin calls, and chart greens and reds use the same up/down pair as the candles.
 
 Pick either with **Preferences: Color Theme**. The `examples/` folder sets HOOX AXIS when you open that folder.
 
@@ -69,7 +69,7 @@ Pick either with **Preferences: Color Theme**. The `examples/` folder sets HOOX 
 
 ## Live candles (Coinbase and Bybit)
 
-Sample candles are the default, so a fresh install paints and runs without calling the network. For public candles, set `axis.chart.useMockBars` to `false` and pick `axis.datafeed.exchange` (`bybit` when nothing is saved, or `coinbase`). The sidebar flowchart sets both. **AXIS: Pick Data** offers the same Coinbase / Bybit choice. Symbols stay pair-form: `BTC/USD` maps to Coinbase `BTC-USD`, and `BTC/USDT` maps to Bybit `BTCUSDT` (spot). One request per history load. No API key and no orders. Coinbase Exchange does not offer `4h`. A removed saved exchange uses Sample candles instead of fetching. An HTTP error or an empty candle list fails the chart and the run.
+Sample candles are the default, so a fresh install paints and runs without calling the network. For public candles, set `axis.chart.useMockBars` to `false` and pick `axis.datafeed.exchange` (`bybit` when nothing is saved, or `coinbase`). The desk **Flow** section sets both. **AXIS: Pick Data** offers the same Coinbase / Bybit choice. Symbols stay pair-form: `BTC/USD` maps to Coinbase `BTC-USD`, and `BTC/USDT` maps to Bybit `BTCUSDT` (spot). One request per history load. No API key and no orders. Coinbase Exchange does not offer `4h`. A removed saved exchange uses Sample candles instead of fetching. An HTTP error or an empty candle list fails the chart and the run.
 
 ## AXIS side panel
 
@@ -95,7 +95,7 @@ From this repo, with [Bun](https://bun.sh):
 
 ```bash
 bun run package
-codium --install-extension axis-ide-0.4.0.vsix
+codium --install-extension axis-ide-*.vsix
 ```
 
 You need an editor compatible with VS Code 1.95 or newer.

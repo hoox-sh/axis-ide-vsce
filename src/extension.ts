@@ -2941,6 +2941,13 @@ function makeStatusbarHost(): StatusbarHost {
   };
 }
 
+/**
+ * Extension activation entry point. Wires up secret storage, the chart editor
+ * provider, the `axis.desk` activity-bar desk, Post language support, status bar,
+ * and the Copilot language-model tools (`runScript`, `compareEngines`, etc.).
+ * Registers all `axis.*` commands and starts the hot-reload watcher for coupled
+ * Pine saves.
+ */
 export function activate(context: ExtensionContext): void {
   deactivated = false;
   extensionContext = context;
@@ -3272,6 +3279,7 @@ export function activate(context: ExtensionContext): void {
   runOutput.appendLine(ver ? `AXIS IDE activated (lightweight core ${ver}).` : 'AXIS IDE activated (lightweight).');
 }
 
+/** Extension deactivation: stops the hot-reload watcher and bumps the run guard. */
 export function deactivate(): void {
   deactivated = true;
   runGuard.bump();
