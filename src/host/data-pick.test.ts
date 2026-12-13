@@ -28,6 +28,7 @@ import {
   formatDataPickSummary,
   isDataTimeframe,
   planDataPickPersist,
+  resolvePickDataTarget,
   venueIdForSource,
 } from './data-pick';
 
@@ -128,6 +129,34 @@ describe('planDataPickPersist', () => {
       kind: 'chart',
       chartPath: '/w/rsi.axis.json',
     });
+  });
+
+  test('resolvePickDataTarget prefers the editor, then the focused chart, then defaults', () => {
+    const pine = { scheme: 'file', fsPath: '/w/rsi.pyne', languageId: 'pinescript' };
+    const chart = { scheme: 'file', fsPath: '/w/rsi.axis.json' };
+    expect(resolvePickDataTarget({ activeEditor: pine, activeChart: chart })).toEqual({
+      kind: 'pine',
+      pinePath: '/w/rsi.pyne',
+    });
+    expect(resolvePickDataTarget({ activeChart: chart })).toEqual({
+      kind: 'chart',
+      chartPath: '/w/rsi.axis.json',
+    });
+    expect(resolvePickDataTarget({})).toEqual({ kind: 'defaults' });
+    expect(resolvePickDataTarget({ activeEditor: null, activeChart: null })).toEqual({
+      kind: 'defaults',
+    });
+    expect(
+      resolvePickDataTarget({
+        activeEditor: { scheme: 'untitled', fsPath: 'Untitled-1', languageId: 'pinescript' },
+      }),
+    ).toEqual({ kind: 'defaults' });
+    expect(
+      resolvePickDataTarget({ activeChart: { scheme: 'untitled', fsPath: 'chart.axis.json' } }),
+    ).toEqual({ kind: 'defaults' });
+    expect(
+      resolvePickDataTarget({ activeChart: { scheme: 'file', fsPath: '/w/notes.md' } }),
+    ).toEqual({ kind: 'defaults' });
   });
 
   test('no editor + Sample writes mock and clears bars path', () => {

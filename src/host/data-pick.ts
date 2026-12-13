@@ -181,6 +181,30 @@ export function classifyPickDataEditor(
   return { kind: 'defaults' };
 }
 
+export type PickDataTargetInput = {
+  /** `window.activeTextEditor?.document` when a text editor has focus. */
+  activeEditor?: PickDataEditorInput | null;
+  /** The visible `axis.chart` tab when no text editor has focus. */
+  activeChart?: { scheme?: string; fsPath?: string } | null;
+};
+
+/**
+ * Pick Data target. A focused text editor wins; a focused chart is a custom
+ * editor (so `activeTextEditor` is undefined), and using it beats writing
+ * defaults only. Anything else is defaults-only.
+ */
+export function resolvePickDataTarget(input: PickDataTargetInput): PickDataEditorClass {
+  if (input.activeEditor) return classifyPickDataEditor(input.activeEditor);
+  if (input.activeChart) {
+    return classifyPickDataEditor({
+      scheme: input.activeChart.scheme,
+      fsPath: input.activeChart.fsPath,
+      languageId: '',
+    });
+  }
+  return classifyPickDataEditor(null);
+}
+
 export type DataPickSettingWrite = {
   section: 'axis.chart' | 'axis.datafeed';
   key: 'symbol' | 'interval' | 'barsPath' | 'useMockBars' | 'exchange';

@@ -482,7 +482,9 @@ suite('AXIS IDE Extension Structure', () => {
         keybindings?: Array<{ command: string; key?: string; mac?: string; when?: string }>;
       }
     )?.keybindings ?? [];
-    assert.strictEqual(keybindings.length, EXPECTED_KEYBINDINGS.length);
+    // Two extra entries: Ctrl+Enter also runs/stops when the chart is focused
+    // (custom editors have no activeTextEditor, so the command resolves the chart).
+    assert.strictEqual(keybindings.length, EXPECTED_KEYBINDINGS.length + 2);
     for (const expected of EXPECTED_KEYBINDINGS) {
       const found = keybindings.find((k) => k.command === expected.command);
       assert.ok(found, `missing keybinding for ${expected.command}`);
@@ -494,6 +496,12 @@ suite('AXIS IDE Extension Structure', () => {
           `${expected.command} when must include ${fragment}`,
         );
       }
+    }
+    for (const command of ['axis.runScript', 'axis.stopRun']) {
+      const chartEntry = keybindings.find(
+        (k) => k.command === command && k.when?.includes('activeCustomEditorId == axis.chart'),
+      );
+      assert.ok(chartEntry, `${command} must also bind Ctrl+Enter on the chart`);
     }
   });
 
@@ -793,6 +801,41 @@ suite('AXIS IDE Extension Activation', () => {
         pine,
         'a run must not steal focus from the script',
       );
+    } finally {
+      await config.update('mode', previousMode, vscode.ConfigurationTarget.Global);
+      await config.update('allowPyodide', previousAllowPyodide, vscode.ConfigurationTarget.Global);
+    }
+  });
+
+  test('axis.runScript from a focused chart resolves the chart script', async () => {
+    const pine = path.resolve(__dirname, '../../fixtures/orb.pine');
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(pine));
+    await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.One });
+    await vscode.commands.executeCommand('axis.openChart');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    // Close the Pine tab so the chart custom editor is the only editor left.
+    // A custom editor does not set activeTextEditor; the test harness cannot
+    // click the webview to move keyboard focus the way a user does.
+    const pineTab = vscode.window.tabGroups.all
+      .flatMap((group) => group.tabs)
+      .find((tab) => tab.label === path.basename(pine));
+    if (pineTab) await vscode.window.tabGroups.close(pineTab);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.strictEqual(
+      vscode.window.activeTextEditor,
+      undefined,
+      'chart tab must be focused for this test',
+    );
+
+    const config = vscode.workspace.getConfiguration('axis.engine');
+    const previousMode = config.get<string>('mode');
+    const previousAllowPyodide = config.get<boolean>('allowPyodide');
+    await config.update('mode', 'pyodide', vscode.ConfigurationTarget.Global);
+    await config.update('allowPyodide', false, vscode.ConfigurationTarget.Global);
+    try {
+      const result = await vscode.commands.executeCommand('axis.runScript');
+      assert.notStrictEqual(result, RUN_NO_PINE_MESSAGE);
+      assert.ok(typeof result === 'string' && result.length > 0);
     } finally {
       await config.update('mode', previousMode, vscode.ConfigurationTarget.Global);
       await config.update('allowPyodide', previousAllowPyodide, vscode.ConfigurationTarget.Global);

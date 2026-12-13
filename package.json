@@ -476,6 +476,18 @@
         "when": "editorTextFocus && (editorLangId == pinescript || resourceExtname == .pyne || resourceExtname == .pine || resourceExtname == .pinev5 || resourceExtname == .pinev6 || resourceExtname == .pinescript) && axis.run.running"
       },
       {
+        "command": "axis.runScript",
+        "key": "ctrl+enter",
+        "mac": "cmd+enter",
+        "when": "activeCustomEditorId == axis.chart && !axis.run.running"
+      },
+      {
+        "command": "axis.stopRun",
+        "key": "ctrl+enter",
+        "mac": "cmd+enter",
+        "when": "activeCustomEditorId == axis.chart && axis.run.running"
+      },
+      {
         "command": "axis.post.openPreview",
         "key": "ctrl+shift+v",
         "mac": "cmd+shift+v",

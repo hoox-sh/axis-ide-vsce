@@ -78,7 +78,6 @@ import {
   DATA_PICK_COPY,
   DATA_TIMEFRAME_CHOICES,
   applyDataPickToDoc,
-  classifyPickDataEditor,
   dataSourceChoices,
   dataSourceLabel,
   fallbackPickInterval,
@@ -86,6 +85,7 @@ import {
   formatDataPickSummary,
   isDataTimeframe,
   planDataPickPersist,
+  resolvePickDataTarget,
   type DataPickSettingWrite,
 } from './host/data-pick';
 import { DEFAULT_VENUE_EXCHANGE, legacyDatafeedSource, normalizeVenueExchange } from './host/venue-exchange';
@@ -105,6 +105,7 @@ import {
   type ChartSaveLocation,
 } from './host/open-chart';
 import { RUN_RUNNING_CONTEXT } from './host/pine-lang';
+import { resolveChartScriptSource } from './host/script-source';
 import {
   abortInflightRun,
   beginCommandAbortController,
@@ -616,6 +617,17 @@ function toDeskTab(tab: { input: unknown }): DeskTabInput<Uri> {
     return { kind: 'text', fsPath: input.uri.fsPath, uri: input.uri };
   }
   return { kind: 'other' };
+}
+
+/** The chart tab itself when the active editor is `axis.chart` (custom editors have no activeTextEditor). */
+function activeChartUri(): Uri | undefined {
+  try {
+    const input = window.tabGroups.activeTabGroup.activeTab?.input;
+    if (input instanceof TabInputCustom && input.viewType === CHART_VIEW_TYPE) return input.uri;
+  } catch {
+    // tab API unavailable
+  }
+  return undefined;
 }
 
 function findOpenChartUri(): Uri | undefined {
@@ -1507,8 +1519,30 @@ async function runScriptCore(opts: {
     // Chart-bound reruns pass scriptSource; the command path resolves the
     // focused Pine editor. An explicit source is authoritative — we never
     // fall back to an unrelated editor when the chart's script is unreadable.
-    const explicit = opts.scriptSource ?? pineCandidateFromDocument(opts.document);
+    let explicit = opts.scriptSource ?? pineCandidateFromDocument(opts.document);
     const active = explicit ? undefined : pineCandidateFromDocument(window.activeTextEditor?.document);
+    // A focused chart is a custom editor: activeTextEditor is undefined. Run the
+    // chart's own script instead of failing with "no Pine editor".
+    let chartBound = opts.scriptSource !== undefined;
+    let chartJson: string | null | undefined = opts.chartJson;
+    if (!explicit && !active) {
+      const chartUri = activeChartUri();
+      const chartDoc = chartUri ? openChartDocumentData(chartUri) : undefined;
+      if (chartUri && chartDoc) {
+        const source = resolveChartScriptSource(chartDoc, chartUri.fsPath);
+        // Only Pine sources: a hand-edited chart must not turn Ctrl+Enter into
+        // "read an arbitrary file and send it to the engine".
+        const usable = source && isPineFilePath(source.path) ? source : undefined;
+        // An explicit empty candidate keeps the failure as `chart-no-script`.
+        explicit = usable ?? { text: '' };
+        chartBound = true;
+        try {
+          chartJson = JSON.stringify(chartDoc);
+        } catch {
+          chartJson = opts.chartJson;
+        }
+      }
+    }
     const chosen = chooseRunScript({ explicit, active });
     if (!chosen) {
       const gap = classifyMissingRunScript({ explicit, active });
@@ -1523,7 +1557,6 @@ async function runScriptCore(opts: {
     }
     const script = chosen.script;
     const pinePath = chosen.pinePath;
-    const chartBound = opts.scriptSource !== undefined;
     if (!secrets || !orchestrator || !runOutput) {
       const err = 'AXIS: Run Script is not ready (activate incomplete).';
       if (showErrors) void window.showErrorMessage(err);
@@ -1546,7 +1579,9 @@ async function runScriptCore(opts: {
         }
       }
     }
-    const chartJson = opts.chartJson ?? (pinePath ? await readSiblingChartJson(pinePath) : null);
+    if (chartJson === undefined) {
+      chartJson = pinePath ? await readSiblingChartJson(pinePath) : null;
+    }
     if (deactivated) {
       return { ok: false, mode, focus, reason: 'aborted', error: 'aborted' };
     }
@@ -2530,11 +2565,17 @@ async function pickDataCommand(): Promise<string | undefined> {
   try {
     const editor = window.activeTextEditor;
     const doc = editor?.document;
-    const classified = classifyPickDataEditor(
-      doc
+    // A focused chart is a custom editor, so activeTextEditor is undefined.
+    // Treat the visible chart as the target instead of only saving defaults.
+    const focusedChart = doc ? undefined : activeChartUri();
+    const classified = resolvePickDataTarget({
+      activeEditor: doc
         ? { scheme: doc.uri.scheme, fsPath: doc.uri.fsPath ?? '', languageId: doc.languageId }
-        : null,
-    );
+        : undefined,
+      activeChart: focusedChart
+        ? { scheme: focusedChart.scheme, fsPath: focusedChart.fsPath }
+        : undefined,
+    });
 
     let chartPath: string | undefined;
     let chartDoc: AxisChartDocV1 | undefined;
