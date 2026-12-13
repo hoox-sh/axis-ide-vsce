@@ -1121,10 +1121,15 @@
           "axis.telemetry.offline": {
             "type": "boolean",
             "default": true,
-            "description": "Keep product telemetry off by default in IDE."
+            "description": "Reserved. AXIS IDE sends no product telemetry; this setting is kept for compatibility."
           },
           "axis.engine.mode": {
             "type": "string",
+            "order": 1,
+            "tags": [
+              "engine",
+              "run"
+            ],
             "enum": [
               "auto",
               "server",
@@ -1197,6 +1202,11 @@
           },
           "axis.chart.useMockBars": {
             "type": "boolean",
+            "order": 2,
+            "tags": [
+              "chart",
+              "data"
+            ],
             "default": true,
             "markdownDescription": "Default `true`: chart and run use built-in Sample candles (no network). Set `false` to load bars from the CSV at `barsPath` when the chart file sets one, otherwise live public candles from Coinbase or Bybit. A Coinbase or Bybit failure errors the chart/run; it never silently falls back to Sample. Toggle via the sidebar flowchart or Pick Data."
           },
@@ -1217,19 +1227,29 @@
           },
           "axis.chart.location": {
             "type": "string",
+            "order": 3,
+            "tags": [
+              "chart",
+              "files"
+            ],
             "enum": [
               "tmp",
               "file"
             ],
             "default": "tmp",
             "enumDescriptions": [
-              "Create the chart JSON in a temp folder (`<tmp>/axis-charts/<name>-<hash>.axis.json`). Keeps workspaces clean; the OS may purge it.",
+              "Create the chart JSON in a temp folder (`<tmp>/axis-charts/<hash>/<name>.axis.json`). Keeps workspaces clean; the OS may purge it.",
               "Create the chart JSON next to the Pine file (e.g. `strategy.axis.json`). Persists; shows up in version control."
             ],
             "markdownDescription": "Where `axis.openChart` creates the chart JSON for a Pine file. `tmp` (default) writes to the OS temp folder; `file` writes next to the Pine file (previous behavior). Drawings and barsPath survive either way until the file is deleted."
           },
           "axis.run.onSave": {
             "type": "boolean",
+            "order": 5,
+            "tags": [
+              "run",
+              "workflow"
+            ],
             "default": true,
             "markdownDescription": "When true, saving a Pine/PYNE script that is coupled to an open chart re-runs it and hot-reloads the chart without Ctrl+Enter. The script is sent to the selected engine (hosted `pynescript.online` by default). Disable to run only on demand. Blank scripts are skipped."
           },
@@ -1248,6 +1268,11 @@
           },
           "axis.statusbar.enabled": {
             "type": "boolean",
+            "order": 6,
+            "tags": [
+              "ui",
+              "statusbar"
+            ],
             "default": true,
             "markdownDescription": "Show the AXIS status-bar button (symbol, timeframe, and run state). Click it to open the AXIS side panel. Turn off to hide the button. The command menu stays on **AXIS: Show AXIS Menu**."
           },

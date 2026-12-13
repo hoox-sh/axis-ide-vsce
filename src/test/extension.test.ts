@@ -140,6 +140,15 @@ const EXPECTED_SETTINGS = [
   'axis.libraries.path',
   'axis.post.layout',
 ] as const;
+/** Core six settings that carry Settings-UI `order` + `tags` (UX P2). */
+const CORE_ORDERED_SETTINGS = {
+  'axis.engine.mode': 1,
+  'axis.chart.useMockBars': 2,
+  'axis.chart.location': 3,
+  'axis.chart.openBeside': 4,
+  'axis.run.onSave': 5,
+  'axis.statusbar.enabled': 6,
+} as const;
 /** Must never appear as contributes.configuration — SecretStorage only (KD-8). */
 const FORBIDDEN_SETTINGS = ['axis.worker.apiKey', 'axis.pro.apiKey'] as const;
 const EXPECTED_WORKSPACE_CONTAINS = ['workspaceContains:**/*.axis.json'] as const;
@@ -409,6 +418,24 @@ suite('AXIS IDE Extension Structure', () => {
       [...EXPECTED_SETTINGS].sort(),
       'setting inventory drifted',
     );
+
+    // Core six carry Settings-UI order + tags, and orders stay unique.
+    const props = Object.assign(
+      {},
+      ...configuration.map((group) => group.properties ?? {}),
+    ) as Record<string, { order?: number; tags?: string[] }>;
+    const seenOrders = new Set<number>();
+    for (const [key, order] of Object.entries(CORE_ORDERED_SETTINGS)) {
+      const prop = props[key];
+      assert.ok(prop, `missing core setting ${key}`);
+      assert.strictEqual(prop.order, order, `${key} order drifted`);
+      assert.ok(
+        Array.isArray(prop.tags) && prop.tags.length > 0,
+        `${key} needs non-empty tags`,
+      );
+      assert.ok(!seenOrders.has(order), `duplicate settings order ${order}`);
+      seenOrders.add(order);
+    }
   });
 
   test('contributes keys stay on the lightweight allowlist', () => {

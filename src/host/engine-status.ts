@@ -27,6 +27,38 @@ export function engineStatusBarTooltip(tooltip: string): string {
   return scrubSecrets(`${tooltip} — click for Start / Stop / Install`);
 }
 
+/**
+ * Copy for the `axis.engine.status` command. `server` reports the hosted
+ * endpoint, `pyodide` reports the in-editor Wasm engine, and `local` reports
+ * the managed sidecar state. `auto` reports whichever path would run: local
+ * once it is active, otherwise the hosted endpoint.
+ */
+export function engineStatusMessage(
+  status: LocalEngineStatus | undefined,
+  mode: EngineMode,
+  endpoint: string,
+): string {
+  const current = status ?? ({ state: 'stopped' } as const);
+  const local =
+    current.state === 'ready'
+      ? `Local engine ready at ${current.endpoint}`
+      : current.state === 'error'
+        ? `Local engine error: ${current.error}`
+        : `Local engine ${current.state}`;
+  switch (mode) {
+    case 'local':
+      return `AXIS ${local}`;
+    case 'pyodide':
+      return 'AXIS in-editor Pyodide engine (Wasm; source stays local)';
+    case 'server':
+      return `AXIS hosted engine at ${endpoint}`;
+    default:
+      return current.state === 'stopped'
+        ? `AXIS hosted engine at ${endpoint} (auto)`
+        : `AXIS ${local} (auto)`;
+  }
+}
+
 export type EngineStatusView = {
   show: boolean;
   text: string;

@@ -52,6 +52,7 @@ import {
   type UserDrawing,
 } from './state';
 import { dataWindowPlotValue, engineDrawingsForView, loadingOverlayState } from './loading';
+import { hostErrorHint } from './host-error';
 
 interface VsCodeApi {
   postMessage(message: unknown): void;
@@ -1677,12 +1678,12 @@ function syncHostErrorChip(): void {
   const err = state.hostError;
   if (err) {
     const isHistoryFetch = err.code === 'HISTORY_FETCH';
-    const hint = 'Open Pick Data and choose Coinbase or Bybit.';
+    const hint = hostErrorHint(err.code);
     if (chip) {
       chip.hidden = false;
       chip.textContent = isHistoryFetch ? `Bars unavailable — ${err.message}` : err.message;
       chip.setAttribute('data-state', 'error');
-      chip.title = isHistoryFetch ? hint : err.message;
+      chip.title = hint ?? err.message;
     }
     if (shell) shell.setAttribute('data-run-status', 'error');
     hostErrorChipShown = true;

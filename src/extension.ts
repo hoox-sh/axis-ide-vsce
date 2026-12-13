@@ -120,7 +120,7 @@ import {
   workerKeyPromptCopy,
 } from './secrets';
 import { chooseEngine, type EngineMode } from './host/engine-choice';
-import { engineStatusBarTooltip, engineStatusView } from './host/engine-status';
+import { engineStatusBarTooltip, engineStatusMessage, engineStatusView } from './host/engine-status';
 import { makeGenerationGuard } from './host/generation-guard';
 import { AXIS_ICON_MEDIA } from './host/icons';
 import { logInfo, logWarn, setLogSink } from './host/logger';
@@ -805,13 +805,9 @@ function engineStopCommand(): void {
 
 function engineStatusCommand(): void {
   refreshEngineStatusBar();
-  const status = localEngine?.status() ?? { state: 'stopped' as const };
-  const message =
-    status.state === 'ready'
-      ? `AXIS local engine ready at ${status.endpoint}`
-      : status.state === 'error'
-        ? `AXIS local engine error: ${status.error}`
-        : `AXIS local engine ${status.state}`;
+  const settings = readEngineSettings();
+  const status = localEngine?.status();
+  const message = engineStatusMessage(status, settings.engineMode, settings.endpoint);
   void window.showInformationMessage(scrubSecrets(message));
 }
 

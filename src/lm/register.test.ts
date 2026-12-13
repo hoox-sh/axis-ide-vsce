@@ -311,6 +311,29 @@ describe('src/lm invoke path (OK_LM_INVOKE_PATH_2026_11_22)', () => {
     ]);
   });
 
+  test('axis_set_config invoke clamps historyBars above the contributed max', async () => {
+    registerAll();
+    const tool = registered.get('axis_set_config');
+    if (!tool) throw new Error('missing axis_set_config');
+
+    const clamped = await tool.invoke({ input: { historyBars: 999999 } }, cancel);
+    const text = resultText(clamped);
+    expect(text).toContain('"ok": true');
+    expect(text).toContain('"value": 20000');
+    expect(configUpdates).toEqual([
+      {
+        section: 'axis.chart',
+        key: 'historyBars',
+        value: 20000,
+        target: ConfigurationTarget.Global,
+      },
+    ]);
+
+    // prepareInvocation sees the same clamped value, so the confirmation copy matches.
+    const prepared = tool.prepareInvocation({ input: { historyBars: 999999 } }, cancel);
+    expect(prepared.invocationMessage).toBe('Update AXIS settings');
+  });
+
   test('structured pick with no editor saves defaults and does not invent a chart', async () => {
     registerAll();
     const tool = registered.get('axis_pick_data');

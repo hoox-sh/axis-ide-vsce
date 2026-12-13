@@ -125,6 +125,14 @@ export const LM_SETTABLE_KEYS = [
 
 export type LmSettableKey = (typeof LM_SETTABLE_KEYS)[number];
 
+/** Contributed `axis.chart.historyBars` maximum; LM values above it clamp. */
+export const LM_HISTORY_BARS_MAX = 20_000;
+
+/** LM `historyBars`: integer clamped to 1..`LM_HISTORY_BARS_MAX`. */
+export function clampLmHistoryBars(raw: number): number {
+  return Math.min(Math.max(1, Math.floor(raw)), LM_HISTORY_BARS_MAX);
+}
+
 export type LmConfigPatch = {
   section: string;
   key: string;
@@ -705,7 +713,7 @@ export function planConfigUpdates(
     if (!Number.isFinite(n) || n < 1) {
       return { ok: false, error: 'historyBars must be a positive number' };
     }
-    pushPatch(patches, 'axis.chart', 'historyBars', Math.floor(n));
+    pushPatch(patches, 'axis.chart', 'historyBars', clampLmHistoryBars(n));
   }
   if (input.datafeedExchange !== undefined) {
     const ex = String(input.datafeedExchange).trim().toLowerCase();

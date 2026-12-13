@@ -16,7 +16,9 @@ import {
   LM_SETTABLE_KEYS,
   LM_TOOL_CONTRIBUTES,
   LM_TOOL_NAMES,
+  LM_HISTORY_BARS_MAX,
   assertLmToolsRegistered,
+  clampLmHistoryBars,
   excerptAgentKnowledge,
   formatSecretsPresence,
   isLmAllowedLocalSpawnValue,
@@ -198,6 +200,27 @@ describe('lm-tools config patches', () => {
     expect(ok.patches.some((p) => p.key === 'local.package' && p.value === LM_LOCAL_PACKAGE_DEFAULT)).toBe(
       true,
     );
+  });
+
+  test('planConfigUpdates clamps historyBars to the contributed maximum', () => {
+    expect(LM_HISTORY_BARS_MAX).toBe(20_000);
+    expect(clampLmHistoryBars(999_999)).toBe(LM_HISTORY_BARS_MAX);
+    expect(clampLmHistoryBars(20_001)).toBe(LM_HISTORY_BARS_MAX);
+    expect(clampLmHistoryBars(20_000)).toBe(20_000);
+    expect(clampLmHistoryBars(500.9)).toBe(500);
+    expect(clampLmHistoryBars(1)).toBe(1);
+
+    const clamped = planConfigUpdates({ historyBars: 999_999 });
+    expect(clamped.ok).toBe(true);
+    if (!clamped.ok) return;
+    expect(clamped.patches).toEqual([
+      { section: 'axis.chart', key: 'historyBars', value: LM_HISTORY_BARS_MAX, target: 'global' },
+    ]);
+
+    // Lower bound still refuses, matching the pre-existing settings behavior.
+    expect(planConfigUpdates({ historyBars: 0 }).ok).toBe(false);
+    expect(planConfigUpdates({ historyBars: -5 }).ok).toBe(false);
+    expect(planConfigUpdates({ historyBars: Number.NaN }).ok).toBe(false);
   });
 
   test('LM local spawn defaults match package.json; non-defaults refuse with no patch', () => {
