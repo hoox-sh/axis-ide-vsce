@@ -38,6 +38,12 @@ examples/**
 !media/agent/**
 !media/pyodide/
 !media/pyodide/**
+# Doc-only screenshots: the README embeds them via raw GitHub URLs, so the
+# Marketplace renders them from the repo — the VSIX never needs them.
+media/screenshots/**
+media/*.png
+media/*.gif
+!media/icon.png
 # Vendored hoox-pyne-backend wheel for AXIS: Install Local Engine.
 !media/engine/
 !media/engine/**
