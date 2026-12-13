@@ -73,6 +73,100 @@ describe('venv paths', () => {
   });
 });
 
+describe('provisionLocalEngine cancellation', () => {
+  test('an already-aborted signal returns cancelled without running', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const run = sequenceRun([PY312]);
+    const result = await provisionLocalEngine(
+      baseOptions({
+        run: run.run,
+        exists: async () => false,
+        signal: controller.signal,
+      }),
+    );
+    expect(result).toEqual({ ok: false, step: 'python', error: 'cancelled' });
+    expect(run.calls).toEqual([]);
+  });
+
+  test('aborts after the Python probe and forwards the signal', async () => {
+    const controller = new AbortController();
+    const seen: Array<AbortSignal | undefined> = [];
+    let calls = 0;
+    const run: ProvisionRun = async (_command, _args, options) => {
+      calls += 1;
+      seen.push(options?.signal);
+      controller.abort();
+      return PY312;
+    };
+    const result = await provisionLocalEngine(
+      baseOptions({ run, exists: async () => false, signal: controller.signal }),
+    );
+    expect(result).toEqual({ ok: false, step: 'python', error: 'cancelled' });
+    expect(calls).toBe(1);
+    expect(seen[0]).toBe(controller.signal);
+  });
+
+  test('aborts after venv creation and skips pip', async () => {
+    const controller = new AbortController();
+    const calls: string[] = [];
+    const run: ProvisionRun = async (_command, args) => {
+      calls.push(args.join(' '));
+      if (args.includes('venv')) controller.abort();
+      return { code: 0, stdout: args.includes('--version') ? 'Python 3.12.4' : '' };
+    };
+    const result = await provisionLocalEngine(
+      baseOptions({ run, exists: async () => false, signal: controller.signal }),
+    );
+    expect(result).toEqual({ ok: false, step: 'venv', error: 'cancelled' });
+    expect(calls.some((call) => call.includes('pip'))).toBe(false);
+  });
+
+  test('aborts during the pip upgrade and skips the install', async () => {
+    const controller = new AbortController();
+    const calls: string[] = [];
+    const run: ProvisionRun = async (_command, args) => {
+      calls.push(args.join(' '));
+      if (args.includes('--upgrade')) controller.abort();
+      return { code: 0, stdout: args.includes('--version') ? 'Python 3.12.4' : '' };
+    };
+    const result = await provisionLocalEngine(
+      baseOptions({ run, exists: async () => false, signal: controller.signal }),
+    );
+    expect(result).toEqual({ ok: false, step: 'pip', error: 'cancelled' });
+    expect(calls.some((call) => call === 'install hoox-pyne-backend')).toBe(false);
+  });
+
+  test('aborts during verification', async () => {
+    const controller = new AbortController();
+    let checks = 0;
+    const result = await provisionLocalEngine(
+      baseOptions({
+        run: sequenceRun([PY312, { code: 0 }, { code: 0 }, { code: 0 }]).run,
+        exists: async () => {
+          checks += 1;
+          if (checks > 1) controller.abort();
+          return checks > 1;
+        },
+        signal: controller.signal,
+      }),
+    );
+    expect(result).toEqual({ ok: false, step: 'verify', error: 'cancelled' });
+  });
+
+  test('a throw while aborted reports cancelled, not the command error', async () => {
+    const controller = new AbortController();
+    const run: ProvisionRun = async () => {
+      controller.abort();
+      throw new Error('killed');
+    };
+    const result = await provisionLocalEngine(
+      baseOptions({ run, exists: async () => false, signal: controller.signal }),
+    );
+    expect(result).toEqual({ ok: false, step: 'python', error: 'cancelled' });
+  });
+});
+
 describe('provisionLocalEngine', () => {
   test('returns the existing console script without running pip', async () => {
     const run = sequenceRun([]);

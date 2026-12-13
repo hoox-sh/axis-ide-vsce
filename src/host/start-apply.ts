@@ -27,6 +27,7 @@ import {
   type StartStepState,
   type StartView,
   markStep,
+  pickingView,
   runningView,
   settleWaiting,
 } from './start-run';
@@ -45,7 +46,7 @@ export type StartApplyDeps = {
   update(section: StartSettingSection, key: string, value: string | boolean): Promise<void>;
   probe(url: string): Promise<string | undefined>;
   pyodideBundled: boolean;
-  setupLocal?: (report: StartStepReport) => Promise<boolean>;
+  setupLocal?: (report: StartStepReport) => Promise<'ok' | 'failed' | 'cancelled'>;
 };
 
 export const READY_MESSAGE =
@@ -54,6 +55,7 @@ export const HOSTED_UNREACHABLE_MESSAGE =
   'The hosted engine did not answer. The choice is saved. Try again when the network is up.';
 export const LOCAL_FAILED_MESSAGE =
   'Local setup stopped. Fix the failed step, or choose another way to run.';
+export const LOCAL_CANCELLED_MESSAGE = 'Setup cancelled. Local mode was not selected.';
 export const LOCAL_UNAVAILABLE_MESSAGE = 'Local setup is not available in this window.';
 export const SETUP_FAILED_MESSAGE = 'Setup stopped on a failed step.';
 
@@ -129,8 +131,13 @@ export async function runStartChoice(
           : 'The bundle is not in this build. The first run can fetch it.',
       );
     } else if (deps.setupLocal) {
-      const ok = await deps.setupLocal(report);
-      if (!ok) {
+      const setup = await deps.setupLocal(report);
+      if (setup === 'cancelled') {
+        view = { ...pickingView(), message: LOCAL_CANCELLED_MESSAGE };
+        paint();
+        return view;
+      }
+      if (setup !== 'ok') {
         view = { ...view, phase: 'error', message: LOCAL_FAILED_MESSAGE };
         paint();
         return view;

@@ -882,15 +882,44 @@ async function engineMenuCommand(): Promise<void> {
 function runProvisionCommand(
   command: string,
   args: string[],
+  options?: { cwd?: string; signal?: AbortSignal },
 ): Promise<ProvisionCommandResult> {
+  const signal = options?.signal;
+  if (signal?.aborted) return Promise.resolve({ code: -1, stderr: 'cancelled' });
   return new Promise((resolve) => {
     const child = spawnProcess(command, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: process.env,
       windowsHide: true,
+      ...(options?.cwd ? { cwd: options.cwd } : {}),
     });
     let stdout = '';
     let stderr = '';
+    let settled = false;
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (result: ProvisionCommandResult): void => {
+      if (settled) return;
+      settled = true;
+      if (killTimer) clearTimeout(killTimer);
+      signal?.removeEventListener('abort', onAbort);
+      resolve(result);
+    };
+    const onAbort = (): void => {
+      try {
+        child.kill('SIGTERM');
+      } catch {
+        // The process may already be gone.
+      }
+      killTimer = setTimeout(() => {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // The process may already be gone.
+        }
+      }, 2_000);
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) onAbort();
     child.stdout?.on('data', (chunk) => {
       const text = String(chunk);
       stdout += text;
@@ -901,30 +930,39 @@ function runProvisionCommand(
       stderr += text;
       appendRunLine(text.trimEnd());
     });
-    child.once('error', (err) => resolve({ code: -1, stderr: err.message }));
-    child.once('close', (code) => resolve({ code: code ?? -1, stdout, stderr }));
+    child.once('error', (err) => finish({ code: -1, stderr: err.message }));
+    child.once('close', (code) => finish({ code: code ?? -1, stdout, stderr }));
   });
 }
 
 /** Download a pinned runtime archive into `dest`. */
-async function downloadToFile(url: string, dest: string): Promise<void> {
-  const res = await fetch(url, { redirect: 'follow' });
+async function downloadToFile(url: string, dest: string, signal?: AbortSignal): Promise<void> {
+  const res = await fetch(url, { redirect: 'follow', ...(signal ? { signal } : {}) });
   if (!res.ok) throw new Error(`HTTP ${res.status} downloading ${url}`);
   const bytes = new Uint8Array(await res.arrayBuffer());
+  if (signal?.aborted) throw new Error('cancelled');
   const fs = await import('node:fs/promises');
   const path = await import('node:path');
   await fs.mkdir(path.dirname(dest), { recursive: true });
   await fs.writeFile(dest, bytes);
 }
 
-async function sha256File(file: string): Promise<string> {
+async function sha256File(file: string, signal?: AbortSignal): Promise<string> {
+  if (signal?.aborted) throw new Error('cancelled');
   const { createHash } = await import('node:crypto');
   const fs = await import('node:fs/promises');
-  return createHash('sha256').update(await fs.readFile(file)).digest('hex');
+  const data = await fs.readFile(file);
+  if (signal?.aborted) throw new Error('cancelled');
+  return createHash('sha256').update(data).digest('hex');
 }
 
 /** Extract a `.tar.gz` with the platform `tar` (bsdtar on Win10+). */
-async function extractTarGz(archive: string, destDir: string): Promise<void> {
+async function extractTarGz(
+  archive: string,
+  destDir: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (signal?.aborted) throw new Error('cancelled');
   const fs = await import('node:fs/promises');
   await fs.mkdir(destDir, { recursive: true });
   await new Promise<void>((resolve, reject) => {
@@ -933,31 +971,60 @@ async function extractTarGz(archive: string, destDir: string): Promise<void> {
       windowsHide: true,
     });
     let stderr = '';
+    let settled = false;
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
+    const cleanup = (): void => {
+      if (killTimer) clearTimeout(killTimer);
+      signal?.removeEventListener('abort', onAbort);
+    };
+    const finish = (fn: () => void): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      fn();
+    };
+    const onAbort = (): void => {
+      try {
+        child.kill('SIGTERM');
+      } catch {
+        // The process may already be gone.
+      }
+      killTimer = setTimeout(() => {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // The process may already be gone.
+        }
+      }, 2_000);
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) onAbort();
     child.stderr?.on('data', (chunk) => {
       stderr += String(chunk);
     });
-    child.once('error', reject);
+    child.once('error', (err) => finish(() => reject(err)));
     child.once('close', (code) => {
       if (code !== 0) {
-        reject(new Error(`tar exited with code ${code}: ${stderr.trim()}`));
+        finish(() => reject(new Error(`tar exited with code ${code}: ${stderr.trim()}`)));
         return;
       }
       // The extracted tree is enough; drop the ~68 MB archive.
       void fs.rm(archive, { force: true }).then(
-        () => resolve(),
-        () => resolve(),
+        () => finish(resolve),
+        () => finish(resolve),
       );
     });
   });
 }
 
 type StepReport = (id: string, state: StartStepState, detail?: string) => void;
+type EngineSetupResult = 'ok' | 'failed' | 'cancelled';
 
 /** Create the extension-owned venv, install the backend, select local mode. */
 async function engineSetupCommand(
   context: ExtensionContext,
   report?: StepReport,
-): Promise<boolean> {
+): Promise<EngineSetupResult> {
   const settings = readEngineSettings();
   const venvDir = Uri.joinPath(context.globalStorageUri, LOCAL_ENGINE_VENV_DIR).fsPath;
   const pkg = await resolveLocalEnginePackage({
@@ -968,7 +1035,9 @@ async function engineSetupCommand(
   });
   runOutput?.appendLine(`local engine package: ${pkg.source} ${pkg.spec}`);
   const runtimeDir = Uri.joinPath(context.globalStorageUri, 'pyne-runtime').fsPath;
+  let lastStep = 'python';
   const install = async (
+    signal: AbortSignal,
     progress?: { report: (update: { message?: string }) => void },
   ): Promise<ProvisionResult> => {
     const provision = (python: string) =>
@@ -980,16 +1049,20 @@ async function engineSetupCommand(
         exists: async (path) => existsSync(path),
         joinPath,
         platform: process.platform,
+        signal,
         log: (line) => appendRunLine(line),
-        onStep: (step, state, detail) =>
-          report?.(step, state, detail === undefined ? undefined : scrubSecrets(detail)),
+        onStep: (step, state, detail) => {
+          if (state === 'run') lastStep = step;
+          report?.(step, state, detail === undefined ? undefined : scrubSecrets(detail));
+        },
       });
 
+    lastStep = 'python';
     report?.('python', 'run');
     const first = await provision(settings.localPython);
     const canDownload =
       settings.localAllowDownload && settings.localPython === 'python3';
-    if (first.ok || first.step !== 'python' || !canDownload) return first;
+    if (first.ok || first.step !== 'python' || !canDownload || signal.aborted) return first;
 
     const target = resolveRuntimeTarget(process.platform, process.arch);
     if (!target) {
@@ -1001,6 +1074,7 @@ async function engineSetupCommand(
     }
 
     progress?.report({ message: 'downloading standalone Python…' });
+    lastStep = 'runtime';
     report?.('runtime', 'run', 'downloading standalone Python…');
     const runtime = await ensureStandalonePython({
       target,
@@ -1010,8 +1084,12 @@ async function engineSetupCommand(
       extract: extractTarGz,
       exists: (path) => existsSync(path),
       joinPath,
+      signal,
       log: (line) => appendRunLine(line),
     });
+    if (signal.aborted) {
+      return { ok: false, step: 'python', error: 'cancelled' };
+    }
     if (!runtime.ok) {
       report?.('runtime', 'bad', runtime.error);
       return {
@@ -1023,19 +1101,40 @@ async function engineSetupCommand(
     report?.('runtime', 'ok');
 
     progress?.report({ message: 'installing backend…' });
+    lastStep = 'python';
     return provision(runtime.python);
   };
 
-  const result = report
-    ? await install()
-    : await window.withProgress(
-        {
-          location: ProgressLocation.Notification,
-          title: 'AXIS: installing local engine',
-          cancellable: false,
-        },
-        (progress) => install(progress),
+  const controller = new AbortController();
+  let result: ProvisionResult;
+  if (report) {
+    result = await install(controller.signal);
+  } else {
+    result = await window.withProgress(
+      {
+        location: ProgressLocation.Notification,
+        title: 'AXIS: installing local engine',
+        cancellable: true,
+      },
+      async (progress, token) => {
+        const sub = token.onCancellationRequested(() => controller.abort());
+        try {
+          return await install(controller.signal, progress);
+        } finally {
+          sub.dispose();
+        }
+      },
+    );
+  }
+  if (controller.signal.aborted) {
+    report?.(result.ok ? 'save' : lastStep, 'skip', 'Cancelled');
+    if (!report) {
+      void window.showInformationMessage(
+        'AXIS local engine install cancelled. Local mode was not selected.',
       );
+    }
+    return 'cancelled';
+  }
   if (!result.ok) {
     const hint =
       pkg.source === 'pypi'
@@ -1044,7 +1143,7 @@ async function engineSetupCommand(
     const message = `Local engine setup failed (${result.step}): ${scrubSecrets(result.error)}${hint}`;
     report?.(result.step, 'bad', scrubSecrets(result.error));
     if (!report) void window.showErrorMessage(`AXIS ${message}`);
-    return false;
+    return 'failed';
   }
   report?.('save', 'run');
   const cfg = workspace.getConfiguration('axis.engine');
@@ -1058,7 +1157,56 @@ async function engineSetupCommand(
       'AXIS local engine installed. Run a script with Ctrl+Enter (Cmd+Enter on macOS).',
     );
   }
-  return true;
+  return 'ok';
+}
+
+/** Last remote host the user approved in this profile (globalState, not a setting). */
+function consentedHost(): string {
+  try {
+    return extensionContext?.globalState.get<string>(CONSENT_HOST_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+async function rememberConsentHost(host: string): Promise<void> {
+  if (!host || !extensionContext) return;
+  try {
+    await extensionContext.globalState.update(CONSENT_HOST_KEY, host);
+  } catch {
+    // Best-effort: a failed write only means the next run asks again.
+  }
+}
+
+/**
+ * Ask once per remote host before a server-mode run. Local and in-editor runs
+ * never prompt. Non-interactive callers (save hot reload) cancel instead of
+ * showing a modal; the caller reports the skip on the output channel.
+ */
+async function ensureHostedConsent(
+  endpoint: string,
+  interactive: boolean,
+): Promise<'run' | 'choose' | 'cancel'> {
+  const previous = consentedHost();
+  const result = await requestHostedConsent({
+    endpoint,
+    consentedHost: previous,
+    interactive,
+    show: (message, detail, labels) =>
+      Promise.resolve(window.showWarningMessage(message, { modal: true, detail }, ...labels)),
+  });
+  if (result.decision === 'run') {
+    // Only write on a new approval; repeated runs must not touch globalState.
+    if (result.host && previous.trim().toLowerCase() !== result.host) {
+      await rememberConsentHost(result.host);
+    }
+    return 'run';
+  }
+  if (result.decision === 'choose') {
+    startPanel?.show(pickingView());
+    startPanel?.reveal();
+  }
+  return result.decision;
 }
 
 /** Run the setup for one start-screen card and paint each step on the panel. */

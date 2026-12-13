@@ -44,7 +44,7 @@ export type ProvisionCommandResult = {
 export type ProvisionRun = (
   command: string,
   args: string[],
-  options?: { cwd?: string },
+  options?: { cwd?: string; signal?: AbortSignal },
 ) => Promise<ProvisionCommandResult>;
 
 export type ProvisionOptions = {
@@ -62,6 +62,8 @@ export type ProvisionOptions = {
   log?: (line: string) => void;
   /** Optional progress for the start screen. Never required. */
   onStep?: (step: ProvisionStep, state: 'run' | 'ok' | 'bad', detail?: string) => void;
+  /** Cancels between steps and kills the in-flight command. */
+  signal?: AbortSignal;
 };
 
 export type ProvisionStep = 'python' | 'venv' | 'pip' | 'verify';
@@ -128,6 +130,10 @@ function failure(
   };
 }
 
+function cancelled(step: ProvisionStep): Extract<ProvisionResult, { ok: false }> {
+  return { ok: false, step, error: 'cancelled' };
+}
+
 /**
  * Create the venv if needed, install `hoox-pyne-backend`, and verify the
  * console script exists. Never throws.
@@ -135,15 +141,21 @@ function failure(
 export async function provisionLocalEngine(opts: ProvisionOptions): Promise<ProvisionResult> {
   const consoleScript = venvConsoleScript(opts.venvDir, opts.platform, opts.joinPath);
   let step: ProvisionStep = 'python';
+  const run = (command: string, args: string[]) =>
+    opts.run(command, args, opts.signal ? { signal: opts.signal } : undefined);
   try {
-    if (await opts.exists(consoleScript)) {
+    if (opts.signal?.aborted) return cancelled('python');
+    const installedAlready = await opts.exists(consoleScript);
+    if (opts.signal?.aborted) return cancelled('python');
+    if (installedAlready) {
       opts.log?.(`local engine already provisioned: ${consoleScript}`);
       opts.onStep?.('python', 'ok', 'already installed');
       return { ok: true, command: consoleScript, venvDir: opts.venvDir };
     }
     opts.onStep?.('python', 'run');
 
-    const probe = await opts.run(opts.python, ['--version']);
+    const probe = await run(opts.python, ['--version']);
+    if (opts.signal?.aborted) return cancelled('python');
     const version = parsePythonVersion(`${probe.stdout ?? ''} ${probe.stderr ?? ''}`);
     if (!version) {
       opts.onStep?.('python', 'bad', `could not read a Python version from ${opts.python}`);
@@ -168,7 +180,8 @@ export async function provisionLocalEngine(opts: ProvisionOptions): Promise<Prov
     opts.log?.(`creating local engine venv: ${opts.venvDir}`);
     step = 'venv';
     opts.onStep?.('venv', 'run');
-    const venv = await opts.run(opts.python, ['-m', 'venv', opts.venvDir]);
+    const venv = await run(opts.python, ['-m', 'venv', opts.venvDir]);
+    if (opts.signal?.aborted) return cancelled('venv');
     if (venv.code !== 0) {
       const failed = failure('venv', venv);
       opts.onStep?.('venv', 'bad', failed.error);
@@ -180,14 +193,16 @@ export async function provisionLocalEngine(opts: ProvisionOptions): Promise<Prov
     opts.onStep?.('pip', 'run');
     const pip = venvPip(opts.venvDir, opts.platform, opts.joinPath);
     // A pip upgrade is best-effort: old pip can still install the wheel.
-    const upgraded = await opts.run(pip, ['install', '--upgrade', 'pip']);
+    const upgraded = await run(pip, ['install', '--upgrade', 'pip']);
+    if (opts.signal?.aborted) return cancelled('pip');
     if (upgraded.code !== 0) {
       opts.log?.('pip upgrade failed; continuing with the bundled pip');
     }
 
     const spec = (opts.packageSpec ?? '').trim() || LOCAL_ENGINE_PACKAGE;
     opts.log?.(`installing ${spec}`);
-    const installed = await opts.run(pip, ['install', spec]);
+    const installed = await run(pip, ['install', spec]);
+    if (opts.signal?.aborted) return cancelled('pip');
     if (installed.code !== 0) {
       const failed = failure('pip', installed);
       opts.onStep?.('pip', 'bad', failed.error);
@@ -197,7 +212,10 @@ export async function provisionLocalEngine(opts: ProvisionOptions): Promise<Prov
 
     step = 'verify';
     opts.onStep?.('verify', 'run');
-    if (!(await opts.exists(consoleScript))) {
+    if (opts.signal?.aborted) return cancelled('verify');
+    const verified = await opts.exists(consoleScript);
+    if (opts.signal?.aborted) return cancelled('verify');
+    if (!verified) {
       const error = `installed ${spec} but ${consoleScript} is missing`;
       opts.onStep?.('verify', 'bad', error);
       return {
@@ -211,10 +229,12 @@ export async function provisionLocalEngine(opts: ProvisionOptions): Promise<Prov
     opts.log?.(`local engine provisioned: ${consoleScript}`);
     return { ok: true, command: consoleScript, venvDir: opts.venvDir };
   } catch (e) {
-    return {
-      ok: false,
-      step,
-      error: errorMessage(e),
-    };
+    return opts.signal?.aborted
+      ? cancelled(step)
+      : {
+          ok: false,
+          step,
+          error: errorMessage(e),
+        };
   }
 }

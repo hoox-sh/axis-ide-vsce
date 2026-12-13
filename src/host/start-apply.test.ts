@@ -19,6 +19,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   HOSTED_UNREACHABLE_MESSAGE,
+  LOCAL_CANCELLED_MESSAGE,
   LOCAL_FAILED_MESSAGE,
   LOCAL_UNAVAILABLE_MESSAGE,
   READY_MESSAGE,
@@ -188,7 +189,7 @@ describe('runStartChoice', () => {
       deps({
         setupLocal: async (report) => {
           report('python', 'bad', 'missing');
-          return false;
+          return 'failed';
         },
       }),
       () => {},
@@ -202,6 +203,22 @@ describe('runStartChoice', () => {
     expect(missing.message).toBe(LOCAL_UNAVAILABLE_MESSAGE);
   });
 
+  test('a cancelled local setup returns to the pick screen without Ready', async () => {
+    const view = await runStartChoice(
+      'local',
+      deps({
+        setupLocal: async (report) => {
+          report('python', 'run');
+          return 'cancelled';
+        },
+      }),
+      () => {},
+    );
+    expect(view.phase).toBe('pick');
+    expect(view.message).toBe(LOCAL_CANCELLED_MESSAGE);
+    expect(view.steps).toEqual([]);
+  });
+
   test('local success skips steps the installer did not run', async () => {
     const view = await runStartChoice(
       'local',
@@ -209,7 +226,7 @@ describe('runStartChoice', () => {
         setupLocal: async (report) => {
           report('python', 'ok', '3.12');
           report('save', 'ok');
-          return true;
+          return 'ok';
         },
       }),
       () => {},

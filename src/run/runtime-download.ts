@@ -98,12 +98,14 @@ export type RuntimeDownloadDeps = {
   target: RuntimeTarget;
   /** Directory that will hold the extracted `python/` tree. */
   cacheDir: string;
-  download: (url: string, dest: string) => Promise<void>;
-  sha256: (path: string) => Promise<string>;
-  extract: (archive: string, destDir: string) => Promise<void>;
+  download: (url: string, dest: string, signal?: AbortSignal) => Promise<void>;
+  sha256: (path: string, signal?: AbortSignal) => Promise<string>;
+  extract: (archive: string, destDir: string, signal?: AbortSignal) => Promise<void>;
   exists: (path: string) => boolean | Promise<boolean>;
   joinPath: (...parts: string[]) => string;
   log?: (line: string) => void;
+  /** Cancels between steps and aborts the in-flight download / extract. */
+  signal?: AbortSignal;
 };
 
 export type RuntimeDownloadStep = 'target' | 'download' | 'checksum' | 'extract' | 'verify';
@@ -111,6 +113,10 @@ export type RuntimeDownloadStep = 'target' | 'download' | 'checksum' | 'extract'
 export type RuntimeDownloadResult =
   | { ok: true; python: string; cacheDir: string }
   | { ok: false; step: RuntimeDownloadStep; error: string };
+
+function cancelled(step: RuntimeDownloadStep): Extract<RuntimeDownloadResult, { ok: false }> {
+  return { ok: false, step, error: 'cancelled' };
+}
 
 async function safeExists(
   exists: RuntimeDownloadDeps['exists'],
@@ -135,23 +141,29 @@ export async function ensureStandalonePython(
       error: `unsupported runtime target ${deps.target.key}`,
     };
   }
+  if (deps.signal?.aborted) return cancelled('download');
 
   const python = deps.joinPath(deps.cacheDir, assetEntry.pythonPath);
   if (await safeExists(deps.exists, python)) {
     deps.log?.(`standalone Python already present: ${python}`);
     return { ok: true, python, cacheDir: deps.cacheDir };
   }
+  if (deps.signal?.aborted) return cancelled('download');
 
   const archive = deps.joinPath(deps.cacheDir, `${deps.target.key}.tar.gz`);
   deps.log?.(`downloading Python ${PYTHON_STANDALONE_VERSION} for ${deps.target.key}`);
   try {
-    await deps.download(assetEntry.url, archive);
+    await deps.download(assetEntry.url, archive, deps.signal);
   } catch (e) {
-    return { ok: false, step: 'download', error: errorMessage(e) };
+    return deps.signal?.aborted
+      ? cancelled('download')
+      : { ok: false, step: 'download', error: errorMessage(e) };
   }
+  if (deps.signal?.aborted) return cancelled('download');
 
   try {
-    const digest = (await deps.sha256(archive)).trim().toLowerCase();
+    const digest = (await deps.sha256(archive, deps.signal)).trim().toLowerCase();
+    if (deps.signal?.aborted) return cancelled('checksum');
     if (digest !== assetEntry.sha256.toLowerCase()) {
       return {
         ok: false,
@@ -160,15 +172,20 @@ export async function ensureStandalonePython(
       };
     }
   } catch (e) {
-    return { ok: false, step: 'checksum', error: errorMessage(e) };
+    return deps.signal?.aborted
+      ? cancelled('checksum')
+      : { ok: false, step: 'checksum', error: errorMessage(e) };
   }
 
   deps.log?.('extracting standalone Python');
   try {
-    await deps.extract(archive, deps.cacheDir);
+    await deps.extract(archive, deps.cacheDir, deps.signal);
   } catch (e) {
-    return { ok: false, step: 'extract', error: errorMessage(e) };
+    return deps.signal?.aborted
+      ? cancelled('extract')
+      : { ok: false, step: 'extract', error: errorMessage(e) };
   }
+  if (deps.signal?.aborted) return cancelled('extract');
 
   if (!(await safeExists(deps.exists, python))) {
     return {

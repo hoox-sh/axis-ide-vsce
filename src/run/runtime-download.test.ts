@@ -74,6 +74,104 @@ describe('RUNTIME_ASSETS', () => {
   });
 });
 
+describe('ensureStandalonePython cancellation', () => {
+  test('an already-aborted signal skips the download', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    let downloads = 0;
+    const result = await ensureStandalonePython(
+      baseDeps({
+        signal: controller.signal,
+        download: async () => {
+          downloads += 1;
+        },
+      }),
+    );
+    expect(result).toEqual({ ok: false, step: 'download', error: 'cancelled' });
+    expect(downloads).toBe(0);
+  });
+
+  test('a download aborted by its signal reports cancelled', async () => {
+    const controller = new AbortController();
+    const result = await ensureStandalonePython(
+      baseDeps({
+        signal: controller.signal,
+        download: async () => {
+          controller.abort();
+          throw new Error('aborted');
+        },
+      }),
+    );
+    expect(result).toEqual({ ok: false, step: 'download', error: 'cancelled' });
+  });
+
+  test('an abort after the download skips hashing', async () => {
+    const controller = new AbortController();
+    let hashes = 0;
+    const result = await ensureStandalonePython(
+      baseDeps({
+        signal: controller.signal,
+        download: async () => {
+          controller.abort();
+        },
+        sha256: async () => {
+          hashes += 1;
+          return RUNTIME_ASSETS['linux-x64'].sha256;
+        },
+      }),
+    );
+    expect(result).toEqual({ ok: false, step: 'download', error: 'cancelled' });
+    expect(hashes).toBe(0);
+  });
+
+  test('a hashing abort reports cancelled', async () => {
+    const controller = new AbortController();
+    const result = await ensureStandalonePython(
+      baseDeps({
+        signal: controller.signal,
+        sha256: async () => {
+          controller.abort();
+          throw new Error('aborted');
+        },
+      }),
+    );
+    expect(result).toEqual({ ok: false, step: 'checksum', error: 'cancelled' });
+  });
+
+  test('an extraction abort reports cancelled', async () => {
+    const controller = new AbortController();
+    const result = await ensureStandalonePython(
+      baseDeps({
+        signal: controller.signal,
+        extract: async () => {
+          controller.abort();
+          throw new Error('aborted');
+        },
+      }),
+    );
+    expect(result).toEqual({ ok: false, step: 'extract', error: 'cancelled' });
+  });
+
+  test('an abort after extraction skips verification', async () => {
+    const controller = new AbortController();
+    let checks = 0;
+    const result = await ensureStandalonePython(
+      baseDeps({
+        signal: controller.signal,
+        extract: async () => {
+          controller.abort();
+        },
+        exists: async () => {
+          checks += 1;
+          return false;
+        },
+      }),
+    );
+    expect(result).toEqual({ ok: false, step: 'extract', error: 'cancelled' });
+    expect(checks).toBe(1);
+  });
+});
+
 describe('ensureStandalonePython', () => {
   test('returns an existing runtime without downloading', async () => {
     let downloads = 0;
