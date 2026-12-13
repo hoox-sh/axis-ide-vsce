@@ -132,6 +132,7 @@ const EXPECTED_SETTINGS = [
   'axis.chart.interval',
   'axis.chart.barsPath',
   'axis.chart.location',
+  'axis.chart.openBeside',
   'axis.run.onSave',
   'axis.datafeed.exchange',
   'axis.debug.adapter',
@@ -631,6 +632,53 @@ suite('AXIS IDE Extension Structure', () => {
   });
 });
 
+type ChartTabLocation = { tab: vscode.Tab; viewColumn: vscode.ViewColumn };
+
+function chartTabLocations(): ChartTabLocation[] {
+  return vscode.window.tabGroups.all.flatMap((group) =>
+    group.tabs
+      .filter((tab) => (tab.input as { viewType?: string })?.viewType === CHART_VIEW_TYPE)
+      .map((tab) => ({ tab, viewColumn: group.viewColumn })),
+  );
+}
+
+function tabUriString(tab: vscode.Tab): string | undefined {
+  return (tab.input as { uri?: vscode.Uri })?.uri?.toString();
+}
+
+async function closeChartTabs(): Promise<void> {
+  for (const location of chartTabLocations()) {
+    await vscode.window.tabGroups.close(location.tab);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 200));
+}
+
+/** Open the chart for `pine` and leave the chart custom editor focused (no text editor). */
+async function focusChartOnly(pine: string): Promise<string> {
+  const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(pine));
+  await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.One });
+  await vscode.commands.executeCommand('axis.openChart');
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  const charts = chartTabLocations();
+  assert.strictEqual(charts.length, 1, 'exactly one chart tab must be open');
+  const chartUri = charts[0] ? tabUriString(charts[0].tab) : undefined;
+  assert.ok(chartUri, 'chart tab must expose a URI');
+  // Close the Pine tab so the chart custom editor is the only editor left.
+  // A custom editor does not set activeTextEditor; the test harness cannot
+  // click the webview to move keyboard focus the way a user does.
+  const pineTab = vscode.window.tabGroups.all
+    .flatMap((group) => group.tabs)
+    .find((tab) => tab.label === path.basename(pine));
+  if (pineTab) await vscode.window.tabGroups.close(pineTab);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.strictEqual(
+    vscode.window.activeTextEditor,
+    undefined,
+    'chart tab must be focused for this test',
+  );
+  return chartUri as string;
+}
+
 suite('AXIS IDE Extension Activation', () => {
   test('activates and registers commands including axis.secrets.*', async () => {
     const ext = vscode.extensions.getExtension('hoox-sh.axis-ide');
@@ -676,9 +724,85 @@ suite('AXIS IDE Extension Activation', () => {
     assert.strictEqual(result, RUN_NO_PINE_MESSAGE);
   });
 
+  test('axis.openChart opens the chart beside the script', async () => {
+    const pine = path.resolve(__dirname, '../../fixtures/orb.pine');
+    // Remove tmp charts from earlier runs so the legacy fallback cannot mask
+    // the new readable `<hash>/<stem>.axis.json` layout.
+    for (const candidate of [chartPathForPine(pine, 'tmp'), legacyChartPathForPine(pine)]) {
+      if (candidate) fs.rmSync(candidate, { force: true });
+    }
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(pine));
+    await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.One });
+    await vscode.commands.executeCommand('axis.openChart');
+    await new Promise((resolve) => setTimeout(resolve, 600));
+
+    const groups = vscode.window.tabGroups.all;
+    const pineGroup = groups.find((group) =>
+      group.tabs.some((tab) => tab.label === path.basename(pine)),
+    );
+    const chartGroup = groups.find((group) =>
+      group.tabs.some((tab) => {
+        const input = tab.input as { viewType?: string };
+        return input?.viewType === CHART_VIEW_TYPE;
+      }),
+    );
+    assert.ok(pineGroup, 'Pine tab must stay open');
+    assert.ok(chartGroup, 'chart tab must open');
+    assert.notStrictEqual(
+      pineGroup?.viewColumn,
+      chartGroup?.viewColumn,
+      'chart must open beside the script, not over it',
+    );
+    const chartTab = chartGroup?.tabs.find(
+      (tab) => (tab.input as { viewType?: string })?.viewType === CHART_VIEW_TYPE,
+    );
+    assert.ok(chartTab?.label.includes('orb'), 'chart tab should name the script stem');
+    assert.ok(
+      !/[0-9a-f]{10}/.test(chartTab?.label ?? ''),
+      'chart tab should not show the tmp hash',
+    );
+  });
+
+  test('axis.runScript from the script keeps editor focus', async () => {
+    const pine = path.resolve(__dirname, '../../fixtures/orb.pine');
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(pine));
+    await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.One });
+    // Let the previous test's chart finish resolving before the run; the
+    // custom editor is async and can otherwise race the focus assertion.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.strictEqual(
+      vscode.window.activeTextEditor?.document.uri.fsPath,
+      pine,
+      'Pine editor must be focused before the run',
+    );
+
+    const config = vscode.workspace.getConfiguration('axis.engine');
+    const previousMode = config.get<string>('mode');
+    const previousAllowPyodide = config.get<boolean>('allowPyodide');
+    await config.update('mode', 'pyodide', vscode.ConfigurationTarget.Global);
+    await config.update('allowPyodide', false, vscode.ConfigurationTarget.Global);
+    try {
+      const result = await vscode.commands.executeCommand('axis.runScript');
+      assert.notStrictEqual(result, RUN_NO_PINE_MESSAGE);
+      assert.strictEqual(
+        vscode.window.activeTextEditor?.document.uri.fsPath,
+        pine,
+        'a run must not steal focus from the script',
+      );
+    } finally {
+      await config.update('mode', previousMode, vscode.ConfigurationTarget.Global);
+      await config.update('allowPyodide', previousAllowPyodide, vscode.ConfigurationTarget.Global);
+    }
+  });
+
   test('default axis.chart.useMockBars is true (Sample candles for Marketplace)', () => {
     const config = vscode.workspace.getConfiguration('axis.chart');
     assert.strictEqual(config.get('useMockBars'), true);
+  });
+
+  test('default axis.chart.openBeside is true', () => {
+    const config = vscode.workspace.getConfiguration('axis.chart');
+    assert.strictEqual(config.get('openBeside'), true);
   });
 
   test('default axis.chart.location is tmp with tmp/file enum', () => {

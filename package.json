@@ -1243,6 +1243,16 @@
             ],
             "markdownDescription": "Where `axis.openChart` creates the chart JSON for a Pine file. `tmp` (default) writes to the OS temp folder; `file` writes next to the Pine file (previous behavior). Drawings and barsPath survive either way until the file is deleted."
           },
+          "axis.chart.openBeside": {
+            "type": "boolean",
+            "order": 4,
+            "tags": [
+              "chart",
+              "layout"
+            ],
+            "default": true,
+            "markdownDescription": "Open a new chart **beside** the Pine editor instead of in its tab group, so the script and the chart stay visible together. Reopening an existing chart always reuses its column. Turn off to open charts as tabs in the active group."
+          },
           "axis.run.onSave": {
             "type": "boolean",
             "order": 5,

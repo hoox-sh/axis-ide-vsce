@@ -15,7 +15,7 @@ Pine Script™ and TradingView® are trademarks of TradingView®, Inc.
 
 ## Chart beside the script
 
-Open a `.pine` or `.pyne` file and choose **AXIS: Open Chart**. The chart sits next to the script. A sibling `*.axis.json` file remembers the symbol, the timeframe, and any trendlines you draw.
+Open a `.pine` or `.pyne` file and choose **AXIS: Open Chart**. The chart opens beside the script by default, so both stay visible. A chart file (`*.axis.json`; temp by default) remembers the symbol, the timeframe, and any trendlines you draw. Turn off `axis.chart.openBeside` if you prefer the chart as a tab in the script's group.
 
 ![Chart beside the script](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/chart-beside-script.png)
 

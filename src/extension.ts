@@ -94,6 +94,7 @@ import {
   OPEN_CHART_NO_PINE_MESSAGE,
   PINE_LANGUAGE_ID,
   isPineFilePath,
+  openChartColumn,
   openChartEditorOptions,
   resolveOpenChartReveal,
   planChartOpen,
@@ -1523,10 +1524,10 @@ async function runScriptCore(opts: {
       const siblingDoc = opts.document ?? window.activeTextEditor?.document;
       if (siblingDoc) {
         try {
-          // Normal Run reveals/focuses the chart so the paint is visible;
-          // silent / LM runs keep focus in the editor. An existing chart in
-          // another group keeps that group, so a source/chart split survives.
-          await ensureSiblingChart(pinePath, siblingDoc, !focus);
+          // Keep typing in the script: the chart opens beside it and paints
+          // without taking focus. A same-group chart still takes focus so the
+          // paint is visible; silent / LM runs keep editor focus too.
+          await ensureSiblingChart(pinePath, siblingDoc, true);
         } catch {
           // run still proceeds
         }
@@ -2358,13 +2359,22 @@ function findOpenChartColumn(target: Uri): ViewColumn | undefined {
   return undefined;
 }
 
+/** `axis.chart.openBeside` — default true: new charts split beside the script. */
+function openChartBesideEnabled(): boolean {
+  try {
+    return workspace.getConfiguration('axis.chart').get<boolean>('openBeside', true) !== false;
+  } catch {
+    return true;
+  }
+}
+
 /**
  * Open/reveal a chart. An already-open chart keeps its column (so an existing
- * source/chart split survives); a new chart opens in the active group — never
- * a new split.
+ * source/chart split survives); a new chart opens beside the script unless
+ * `axis.chart.openBeside` is false.
  */
 async function revealChart(uri: Uri, preserveFocus: boolean): Promise<void> {
-  const column = findOpenChartColumn(uri) ?? ViewColumn.Active;
+  const column = findOpenChartColumn(uri) ?? openChartColumn(openChartBesideEnabled());
   const opts = { ...openChartEditorOptions(preserveFocus), viewColumn: column };
   try {
     await commands.executeCommand('vscode.openWith', uri, CHART_VIEW_TYPE, opts);
@@ -2397,9 +2407,19 @@ async function ensureSiblingChart(
     openChartFsPath: openFs,
   });
   const siblingUri = Uri.file(reveal.path);
+  // Keep the script focused only when the chart will be visible beside it.
+  // Same-group charts (or `openBeside: false`) must take focus to show paint.
+  const chartColumn = findOpenChartColumn(siblingUri);
+  const activeColumn = window.tabGroups.activeTabGroup.viewColumn;
+  const chartBeside =
+    chartColumn === undefined ? openChartBesideEnabled() : chartColumn !== activeColumn;
+  const keepEditorFocus = preserveFocus && chartBeside;
   if (reveal.reuseExisting) {
     if (deactivated) return;
-    await revealChart(siblingUri, preserveFocus);
+    // Already open beside the script: the run paints through the chart bus.
+    // Do not reveal/focus it — that would move keyboard focus on every run.
+    if (keepEditorFocus) return;
+    await revealChart(siblingUri, false);
     return;
   }
   let exists = false;
@@ -2436,12 +2456,18 @@ async function ensureSiblingChart(
     await workspace.fs.writeFile(siblingUri, plan.writeBytes);
   }
   if (deactivated) return;
-  await revealChart(siblingUri, preserveFocus);
+  await revealChart(siblingUri, keepEditorFocus);
 }
 
 async function openChartCommand(): Promise<string | undefined> {
   if (deactivated) return undefined;
   try {
+    // A focused chart is already "open"; reveal it instead of asking for a Pine editor.
+    const focusedChart = activeChartUri();
+    if (focusedChart) {
+      await revealChart(focusedChart, false);
+      return focusedChart.toString();
+    }
     const editor = window.activeTextEditor;
     const doc = editor?.document;
     const fsPath = doc?.uri?.fsPath ?? '';

@@ -102,14 +102,19 @@ export function dirOfPath(filePath: string): string {
   return parentDir(String(filePath ?? ''));
 }
 
-/**
- * `vscode.ViewColumn.Active` — open/reveal in the current editor group.
- * Product: reuse one chart tab; never default to a side-by-side split (`Beside`).
- */
+/** `vscode.ViewColumn.Active` — open/reveal in the current editor group. */
 export const OPEN_CHART_VIEW_COLUMN_ACTIVE = -1;
 
-/** @deprecated Use {@link OPEN_CHART_VIEW_COLUMN_ACTIVE}; Beside splits are no longer the openChart default. */
+/** `vscode.ViewColumn.Beside` — split the chart next to the script. */
 export const OPEN_CHART_VIEW_COLUMN_BESIDE = -2;
+
+/**
+ * Column for a chart that is not open yet. `axis.chart.openBeside` (default
+ * true) keeps the script visible; an existing chart always reuses its column.
+ */
+export function openChartColumn(openBeside: boolean): number {
+  return openBeside ? OPEN_CHART_VIEW_COLUMN_BESIDE : OPEN_CHART_VIEW_COLUMN_ACTIVE;
+}
 
 /** Show options for `vscode.open` / `vscode.openWith` (preview off so the chart stays). */
 export function openChartEditorOptions(preserveFocus = false): {
@@ -131,7 +136,7 @@ function normalizeFsPath(path: string): string {
 /**
  * Decide which chart URI to reveal for Open Chart.
  * If the sibling is already open as a chart tab, reuse it; otherwise open the sibling.
- * Never implies a split — callers must pass {@link openChartEditorOptions}.
+ * The caller chooses the column (see {@link openChartColumn}).
  */
 export function resolveOpenChartReveal(input: {
   siblingPath: string;

@@ -25,6 +25,7 @@ import {
   chartSourceFromScripts,
   defaultChartDocumentForPine,
   isPineFilePath,
+  openChartColumn,
   openChartEditorOptions,
   planSiblingChartOpen,
   resolveChartSourcePath,
@@ -40,9 +41,11 @@ import {
 } from './open-chart';
 
 describe('openChart sibling helper', () => {
-  test('openChartEditorOptions uses Active (no split) and disables preview', () => {
+  test('openChartEditorOptions disables preview; openChartColumn picks Active or Beside', () => {
     expect(OPEN_CHART_VIEW_COLUMN_ACTIVE).toBe(-1);
     expect(OPEN_CHART_VIEW_COLUMN_BESIDE).toBe(-2);
+    expect(openChartColumn(true)).toBe(-2);
+    expect(openChartColumn(false)).toBe(-1);
     expect(openChartEditorOptions()).toEqual({
       viewColumn: -1,
       preview: false,
