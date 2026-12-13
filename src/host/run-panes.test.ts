@@ -377,11 +377,9 @@ describe('renderGlyphsPaneHtml', () => {
 
   test('every glyph char is escaped in cell markup', () => {
     const out = html();
-    for (const sym of PINE_SYMBOLS) {
-      // The raw char must not break out of its span; escaped or raw-but-safe is fine,
-      // but the cell must always carry the search attribute.
-      expect(out).toContain(`data-search=`);
-    }
+    // The raw char must not break out of its span; escaped or raw-but-safe is fine,
+    // but the cell must always carry the search attribute.
+    expect(out).toContain(`data-search=`);
     expect(PINE_SYMBOLS.length).toBeGreaterThan(0);
   });
 });

@@ -38,7 +38,7 @@ import { formatPyodideRunBanner } from '../host/pyodide-profile';
 import { declarePineInputs } from './pine-inputs';
 import { chartFullFromRunResult, withLookahead } from './run-envelope';
 import { scrubSecrets } from './scrub';
-import { type Profiler } from './profiler';
+import type { Profiler } from './profiler';
 import { errorMessage, isPlainObject } from '../shared/guards';
 
 export type { RunMode };
@@ -183,7 +183,7 @@ function ensureDeclaredInputs(
 function symbolFromSeriesKey(seriesKey: string): string {
   const parts = String(seriesKey ?? '').split('|');
   const sym = parts.length >= 3 ? parts[2] : '';
-  return sym && sym.trim() ? sym.trim() : 'CHART';
+  return sym?.trim() ? sym.trim() : 'CHART';
 }
 
 function toRunDiagnostics(items: EngineCompileDiagnostic[]): RunDiagnostic[] {

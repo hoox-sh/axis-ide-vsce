@@ -55,7 +55,7 @@ describe('renderPreviewDocument', () => {
       content: { kind: 'post', html: '<p>hi</p>' },
     });
     expect(html).toContain('http-equiv="Content-Security-Policy"');
-    expect(html).toContain("script-src \'none\'");
+    expect(html).toContain("script-src 'none'");
     expect(html).toContain(`<style nonce="${NONCE}">`);
     expect((html.match(/<style/g) ?? []).length).toBe(1);
   });

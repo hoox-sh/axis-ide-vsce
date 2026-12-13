@@ -22,22 +22,7 @@ import {
   PROFILER_SETTING,
   PROFILE_RING_SIZE,
   Profiler,
-  type RunProfile,
 } from './profiler';
-
-function makeProfile(overrides?: Partial<RunProfile>): RunProfile {
-  return {
-    engineMs: 0,
-    paintMs: 0,
-    deltaMs: 0,
-    stepMs: 0,
-    totalMs: 0,
-    runId: 'run-1',
-    epoch: 1,
-    ts: 0,
-    ...overrides,
-  };
-}
 
 describe('Profiler', () => {
   test('constants', () => {

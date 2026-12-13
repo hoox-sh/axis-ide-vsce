@@ -569,8 +569,8 @@ export function filterPineSymbols(
     return (
       sym.name.toLowerCase().includes(q) ||
       sym.id.toLowerCase().includes(q) ||
-      (sym.hex !== undefined && sym.hex.toLowerCase().includes(q)) ||
-      (sym.notes !== undefined && sym.notes.toLowerCase().includes(q)) ||
+      (sym.hex?.toLowerCase().includes(q)) ||
+      (sym.notes?.toLowerCase().includes(q)) ||
       sym.char.includes(query.trim())
     );
   });

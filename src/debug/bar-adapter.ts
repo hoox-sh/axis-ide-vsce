@@ -21,7 +21,7 @@
  * Bar-step + chart-bar breakpoints + series/na variables. VS Code-free.
  */
 
-import { type Profiler } from '../run/profiler';
+import type { Profiler } from '../run/profiler';
 import { isPlainObject } from '../shared/guards';
 
 export const AXIS_BAR_DAP_TYPE = 'axis-bar';

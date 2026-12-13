@@ -6,6 +6,8 @@ extracted from the AXIS monorepo with its commit history preserved.
 
 ## [Unreleased]
 
+- **Lint hygiene: dead code removed, safe lint class cleared.** All 11 dead-code findings are gone (unused imports/variables/params — including the never-called `readSidecarStatus` post helper, a dead `makeProfile` test helper, a dead `clearDrawingHoverTimers` in the chart webview, and `chart-editor`'s unused `notifyChart` import / `sessionForDocument` context param), and the safe biome classes are fixed: `Object.hasOwn` replaces `hasOwnProperty.call` (host `lib` bumps to ES2022 for the type), optional chains replace `x && x.trim()` guards, `import type` for type-only imports, `Math.max` for clamp ternaries, `const`/template-literal fixes. 149 warnings → 101; the remainder are the deliberately kept `noNonNullAssertion` (81), CSS `!important`/specificity and template-curly-string styles. No behavior change; gates stay green (1539 unit tests, pure-host and protocol coverage still 100%).
+
 - **Dead venue ids fixed.** `fixtures/sample.axis.json`, `fixtures/pyodide-strategy.axis.json`, `examples/sma.axis.json`, `examples/strategy.axis.json` now say `exchange: "bybit"` (USDT pairs; product default) with matching `source`, instead of `binance`.
 
 - **Electron tests run on VS Code 1.102.0.** The test harness now calls `downloadAndUnzipVSCode('1.102.0')` so the PYNE 0.6.1 VSIX (`engines ^1.102.0`) installs; `engines.vscode` stays `^1.95.0` for users.

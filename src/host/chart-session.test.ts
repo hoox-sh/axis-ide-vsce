@@ -160,7 +160,7 @@ describe('chart session', () => {
   });
 
   test('buildChartSession rejects over-long interval tokens', () => {
-    const doc = { ...defaultChartDocument(), interval: '1x' + '0'.repeat(30), historyBars: 0 };
+    const doc = { ...defaultChartDocument(), interval: `1x${'0'.repeat(30)}`, historyBars: 0 };
     const session = buildChartSession({ doc, useMockBars: true });
     expect(session.init.timeframe).toBeUndefined();
     expect(session.init.timeframeOptions).toEqual(['1m', '5m', '15m', '1h', '4h', '1d']);

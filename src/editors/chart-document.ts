@@ -307,7 +307,7 @@ export function translateStoredInputs(
   const titleOwner = new Map<string, string>();
   const consumed = new Set<string>();
   for (const decl of decls) {
-    if (!Object.prototype.hasOwnProperty.call(stored, decl.id)) continue;
+    if (!Object.hasOwn(stored, decl.id)) continue;
     consumed.add(decl.id);
     const existing = titleOwner.get(decl.title);
     if (existing !== undefined) {
@@ -360,19 +360,19 @@ export function migrateStoredInputs(
   const consumed = new Set<string>();
   const source = stored ?? {};
   for (const decl of decls) {
-    if (submitted && Object.prototype.hasOwnProperty.call(submitted, decl.id)) {
+    if (submitted && Object.hasOwn(submitted, decl.id)) {
       out[decl.id] = submitted[decl.id];
       consumed.add(decl.id);
       continue;
     }
-    if (Object.prototype.hasOwnProperty.call(source, decl.id)) {
+    if (Object.hasOwn(source, decl.id)) {
       out[decl.id] = source[decl.id];
       consumed.add(decl.id);
       continue;
     }
     if (
       decl.title !== '' &&
-      Object.prototype.hasOwnProperty.call(source, decl.title) &&
+      Object.hasOwn(source, decl.title) &&
       !consumed.has(decl.title)
     ) {
       out[decl.id] = source[decl.title];
@@ -381,7 +381,7 @@ export function migrateStoredInputs(
   }
   for (const [key, value] of Object.entries(source)) {
     if (consumed.has(key)) continue;
-    if (Object.prototype.hasOwnProperty.call(out, key)) continue;
+    if (Object.hasOwn(out, key)) continue;
     // Stale id-keyed entry (declaration no longer exists): drop it rather
     // than carry dead keys forward on every apply.
     if (isIdKeyedInputKey(key)) continue;

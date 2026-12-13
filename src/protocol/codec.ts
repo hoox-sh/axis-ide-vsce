@@ -493,7 +493,7 @@ function validatePayload(
             ),
           };
         }
-        if (!Object.prototype.hasOwnProperty.call(entry, 'value')) {
+        if (!Object.hasOwn(entry, 'value')) {
           return {
             error: err(
               PROTOCOL_ERROR_CODES.BAD_PAYLOAD,

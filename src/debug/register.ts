@@ -33,7 +33,7 @@ import {
   workspace,
 } from 'vscode';
 import { notifyChart } from '../run/chart-bus';
-import { type Profiler } from '../run/profiler';
+import type { Profiler } from '../run/profiler';
 import { AxisBarDebugSession, AXIS_BAR_DAP_TYPE, type DapRequest } from './bar-adapter';
 import { lastBarDebugLaunch } from './snapshot';
 

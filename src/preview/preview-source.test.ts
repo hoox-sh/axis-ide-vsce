@@ -126,7 +126,6 @@ describe('previewPanelTitle', () => {
 
 describe('createDebouncer', () => {
   function fakeTimers() {
-    let now = 0;
     const queue = new Map<number, () => void>();
     let id = 0;
     return {

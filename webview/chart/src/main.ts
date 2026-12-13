@@ -1898,17 +1898,6 @@ function closeDrawingMenu(): void {
   }
 }
 
-function clearDrawingHoverTimers(): void {
-  if (drawingHoverOpenTimer !== null) {
-    window.clearTimeout(drawingHoverOpenTimer);
-    drawingHoverOpenTimer = null;
-  }
-  if (drawingHoverCloseTimer !== null) {
-    window.clearTimeout(drawingHoverCloseTimer);
-    drawingHoverCloseTimer = null;
-  }
-}
-
 function scheduleDrawingMenuClose(): void {
   if (drawingHoverCloseTimer !== null) window.clearTimeout(drawingHoverCloseTimer);
   drawingHoverCloseTimer = window.setTimeout(() => {

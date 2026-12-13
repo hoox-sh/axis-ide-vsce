@@ -33,10 +33,8 @@ import {
   LAYOUT_CHOICES,
   POST_STATUSES,
   type PostLayoutMode,
-  type PostStatus,
   parseLayout,
   parseStatus,
-  planPostPaths,
   planPostWrites,
   safeRelativeParts,
 } from './layout';
@@ -157,27 +155,6 @@ async function findExistingVersions(
     }
   }
   return versions;
-}
-
-/** Read the existing sidecar status for `version`, or null when missing/invalid. */
-async function readSidecarStatus(
-  root: Uri,
-  mode: PostLayoutMode,
-  slug: string,
-  version: number,
-): Promise<PostStatus | null> {
-  const paths = planPostPaths({ mode, slug, version, imageName: 'unused.png' });
-  if (!paths.ok) return null;
-  const parts = safeRelativeParts(paths.plan.statusFile);
-  if (!parts) return null;
-  try {
-    const bytes = await workspace.fs.readFile(Uri.joinPath(root, ...parts));
-    const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
-    if (typeof parsed !== 'object' || parsed === null) return null;
-    return parseStatus((parsed as { status?: unknown }).status);
-  } catch {
-    return null;
-  }
 }
 
 async function writeText(root: Uri, rel: string, text: string): Promise<void> {

@@ -1663,7 +1663,7 @@ export function createChartPainter(host: HTMLElement): ChartPainter {
         // setData rejected (duplicate times) — do not advertise the new count.
         host.setAttribute(
           'data-axis-bar-count',
-          String(paintedBarCount < 0 ? 0 : paintedBarCount),
+          String(Math.max(paintedBarCount, 0)),
         );
       }
     },

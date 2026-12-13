@@ -107,8 +107,8 @@ export function resolvePyodideAssets(opts: ResolvePyodideAssetsOpts): PyodideAss
   }
 
   const roots: string[] = [];
-  if (opts.extensionRoot && opts.extensionRoot.trim()) roots.push(trimSlash(opts.extensionRoot.trim()));
-  if (opts.cwd && opts.cwd.trim()) roots.push(trimSlash(opts.cwd.trim()));
+  if (opts.extensionRoot?.trim()) roots.push(trimSlash(opts.extensionRoot.trim()));
+  if (opts.cwd?.trim()) roots.push(trimSlash(opts.cwd.trim()));
 
   const wheelFiles = [VENDORED_PYNE_WHEEL, VENDORED_PYNESCRIPT_WHEEL];
   let wheelUrl: string | undefined;
@@ -129,7 +129,7 @@ export function resolvePyodideAssets(opts: ResolvePyodideAssetsOpts): PyodideAss
     if (!runtimePath && opts.exist(runtime)) runtimePath = runtime;
   }
 
-  if (opts.cwd && opts.cwd.trim()) {
+  if (opts.cwd?.trim()) {
     for (const p of siblingCandidates(opts.joinPath, opts.cwd.trim())) {
       searched.push(p);
       const base = p.replace(/\\/g, '/');

@@ -713,7 +713,7 @@ function makeList(
 
 function joinItem(parts: { text: string; offset: number }[]): { text: string; offset: number } {
   let text = '';
-  let offset = parts.length > 0 ? parts[0].offset : 0;
+  const offset = parts.length > 0 ? parts[0].offset : 0;
   for (let i = 0; i < parts.length; i++) {
     if (i > 0) text += '\n';
     text += parts[i].text;

@@ -86,14 +86,14 @@ function makeDeps(overrides?: {
     secrets: {
       async getProKey() {
         if (overrides?.missingProKey) return undefined;
-        if (overrides && Object.prototype.hasOwnProperty.call(overrides, 'proKey')) {
+        if (overrides && Object.hasOwn(overrides, 'proKey')) {
           return overrides.proKey;
         }
         return PRO_KEY;
       },
       async getWorkerKey() {
         if (overrides?.missingWorkerKey) return undefined;
-        if (overrides && Object.prototype.hasOwnProperty.call(overrides, 'workerKey')) {
+        if (overrides && Object.hasOwn(overrides, 'workerKey')) {
           return overrides.workerKey;
         }
         return undefined;

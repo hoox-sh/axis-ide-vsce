@@ -84,7 +84,7 @@ export function scrubTradeSummary(raw: unknown): ScrubbedTradeSummary | undefine
       : typeof t.direction === 'string'
         ? t.direction
         : undefined;
-  if (side && side.trim()) out.side = side.trim().slice(0, 16);
+  if (side?.trim()) out.side = side.trim().slice(0, 16);
   const qty = finiteNumber(t.qty);
   if (qty !== undefined) out.qty = qty;
   const price = finiteNumber(t.price);

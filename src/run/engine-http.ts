@@ -549,7 +549,7 @@ export async function postEngineRun(req: EngineHttpRequest): Promise<EngineRunRe
       const ms = Date.now() - t0;
       let parsed: unknown;
       try {
-        parsed = text && text.trim() ? JSON.parse(text) : null;
+        parsed = text?.trim() ? JSON.parse(text) : null;
       } catch {
         parsed = {
           status: 'error',

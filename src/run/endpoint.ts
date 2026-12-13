@@ -49,7 +49,7 @@ export function checkHttpBaseUrl(
   raw: string | undefined | null,
   opts: HttpBaseUrlOptions,
 ): EndpointCheck {
-  const label = (opts.label && opts.label.trim()) || 'endpoint';
+  const label = (opts.label?.trim()) || 'endpoint';
   try {
     const trimmed = String(raw ?? '')
       .trim()

@@ -23,7 +23,6 @@ import {
   parseBbcode,
   truncateUtf8,
   type BlockNode,
-  type InlineNode,
   type PreviewWarningCode,
 } from './bbcode';
 

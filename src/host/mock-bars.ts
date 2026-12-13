@@ -75,7 +75,7 @@ export function intervalToSeconds(interval: string): number | undefined {
   const raw = String(interval ?? '').trim();
   if (raw === '1M') return MONTH_SECONDS;
   const key = raw.toLowerCase();
-  if (!Object.prototype.hasOwnProperty.call(INTERVAL_SECONDS, key)) return undefined;
+  if (!Object.hasOwn(INTERVAL_SECONDS, key)) return undefined;
   return INTERVAL_SECONDS[key];
 }
 

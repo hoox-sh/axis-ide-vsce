@@ -275,12 +275,12 @@ export async function resolveRunContext(
     }
 
     const engineId =
-      (settings?.engineId && settings.engineId.trim()) ||
-      (settings?.activeEngineId && settings.activeEngineId.trim()) ||
-      (doc.engine && doc.engine.trim()) ||
+      (settings?.engineId?.trim()) ||
+      (settings?.activeEngineId?.trim()) ||
+      (doc.engine?.trim()) ||
       'server';
     const endpoint =
-      (settings?.endpoint && settings.endpoint.trim()) || DEFAULT_ENGINE_ENDPOINT;
+      (settings?.endpoint?.trim()) || DEFAULT_ENGINE_ENDPOINT;
 
     const seriesKey = buildSeriesKey(doc);
     const pathRoots = [settings?.chartDir, settings?.workspaceRoot].filter(

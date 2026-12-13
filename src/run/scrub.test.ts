@@ -20,7 +20,7 @@ import { describe, expect, test } from 'bun:test';
 import { scrubSecrets } from './scrub';
 
 const PRO = 'pyn_abcdefghijklmnopqrstuvwxyz0123456789';
-const WORKER = 'pn_' + 'a'.repeat(48);
+const WORKER = `pn_${'a'.repeat(48)}`;
 
 describe('scrubSecrets', () => {
   test('redacts pyn_ / pn_ / Bearer tokens', () => {

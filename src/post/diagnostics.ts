@@ -23,7 +23,7 @@
  * raw blocks (contents are not parsed there).
  */
 
-import { parseBbcode, type PreviewWarning, type PreviewWarningCode } from '../preview/bbcode';
+import { parseBbcode, type PreviewWarningCode } from '../preview/bbcode';
 
 export type PostDiagnosticSeverity = 'error' | 'warning' | 'information';
 
@@ -101,7 +101,7 @@ function tokenRange(text: string, offset: number): [number, number] {
     if (start > rel) break;
   }
   // Else expand over the run of tag-ish chars around the position.
-  const isWord = (ch: string) => /[A-Za-z0-9_*\/=-]/.test(ch);
+  const isWord = (ch: string) => /[A-Za-z0-9_*/=-]/.test(ch);
   let a = rel;
   let b = rel;
   while (a > 0 && isWord(line[a - 1])) a--;

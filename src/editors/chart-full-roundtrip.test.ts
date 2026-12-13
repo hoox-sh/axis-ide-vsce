@@ -367,7 +367,7 @@ describe('chart.delta merge + seq gap → requestReload', () => {
   });
 
   test('unsafe baseIndex / malformed delta handling', () => {
-    let state = reduceChartMessage(initialChartState(), 'chart.full', {
+    const state = reduceChartMessage(initialChartState(), 'chart.full', {
       bars: [b(1)],
       seq: 1,
     });

@@ -53,7 +53,6 @@ mock.module('vscode', () => ({
   },
   DebugAdapterInlineImplementation: class {
     readonly kind = 'inline';
-    constructor(_impl: unknown) {}
   },
   EventEmitter: class {},
   debug: {

@@ -271,7 +271,7 @@ function tradeSignature(t: StrategyTrade): EventSig {
   const dir = t.direction ? String(t.direction) : '';
   return {
     key: `${t.kind}|${barIndex}|${time ?? ''}|${dir}`,
-    barIndex: barIndex >= 0 ? barIndex : 0,
+    barIndex: Math.max(barIndex, 0),
     ...(time !== undefined ? { time } : {}),
   };
 }
@@ -298,7 +298,7 @@ function eventSignatures(result: EngineRunResult): EventSig[] {
     const idx = barIndex !== null ? Math.trunc(barIndex) : -1;
     out.push({
       key: `${kind}|${idx}|${time ?? ''}|${direction}`,
-      barIndex: idx >= 0 ? idx : 0,
+      barIndex: Math.max(idx, 0),
       ...(time !== undefined ? { time } : {}),
     });
   }

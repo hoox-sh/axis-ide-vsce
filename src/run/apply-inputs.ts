@@ -204,7 +204,7 @@ export function planInputApply(args: PlanInputApplyArgs): PlanInputApplyResult {
   });
   // An anonymous declaration (no title) cannot be addressed by the engine;
   // drop it from the title map rather than broadcast one value to every blank title.
-  if (Object.prototype.hasOwnProperty.call(titleMap, '')) {
+  if (Object.hasOwn(titleMap, '')) {
     delete titleMap[''];
     warnings.push('dropping value for an input without a title; the engine requires a title');
   }

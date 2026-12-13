@@ -144,7 +144,7 @@ export function createDebouncer(
   waitMs: number,
   timers: DebounceTimers = defaultTimers,
 ): Debounced {
-  let handle: unknown = undefined;
+  let handle: unknown;
   let scheduled = false;
   const debounced = (() => {
     if (scheduled) timers.clear(handle);

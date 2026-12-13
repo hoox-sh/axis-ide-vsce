@@ -177,7 +177,7 @@ export type PickDataEditorClass =
 export function classifyPickDataEditor(
   input: PickDataEditorInput | null | undefined,
 ): PickDataEditorClass {
-  if (!input || input.scheme !== 'file') return { kind: 'defaults' };
+  if (input?.scheme !== 'file') return { kind: 'defaults' };
   const fsPath = String(input.fsPath ?? '');
   if (!fsPath) return { kind: 'defaults' };
   const langOk = input.languageId === PINE_LANGUAGE_ID;

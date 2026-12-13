@@ -19,7 +19,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
   COINBASE_MAX_CANDLES,
-  coinbaseCandlesUrl,
   coinbaseGranularity,
   coinbaseProductId,
   coinbaseWindow,

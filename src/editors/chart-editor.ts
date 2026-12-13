@@ -51,8 +51,8 @@ import { logError, logProtocolReject, logWarn } from '../host/logger';
 import { resolveHistoryBars } from '../host/resolve-bars';
 import { DEFAULT_VENUE_EXCHANGE, legacyDatafeedSource, normalizeVenueExchange } from '../host/venue-exchange';
 import { encode, HOST_TO_VIEW } from '../protocol';
-import { getLastChartFull, notifyChart, subscribeChartNotify } from '../run/chart-bus';
-import { type Profiler } from '../run/profiler';
+import { getLastChartFull, subscribeChartNotify } from '../run/chart-bus';
+import type { Profiler } from '../run/profiler';
 import { recordChartViewport } from '../run/run-context';
 import {
   type AxisChartDocV1,
@@ -515,7 +515,7 @@ export function chartScriptCandidate(
 }
 
 /** Read chart settings + document into a fresh session (no stale init closure). */
-function sessionForDocument(document: AxisChartDocument, context: ExtensionContext) {
+function sessionForDocument(document: AxisChartDocument) {
   const settings = readChartHostSettings();
   const fileBars = Boolean(document.documentData.barsPath?.trim());
   return buildChartSession({
@@ -530,7 +530,7 @@ function sessionForDocument(document: AxisChartDocument, context: ExtensionConte
 function replayLastRunFull(webview: Webview, seriesKey: string): void {
   try {
     const last = getLastChartFull(seriesKey);
-    if (!last || last.type !== 'chart.full') return;
+    if (last?.type !== 'chart.full') return;
     void webview.postMessage(encode(HOST_TO_VIEW.ChartFull, last.payload));
   } catch {
     // panel may be disposing
@@ -809,7 +809,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
   private refreshPanels(document: AxisChartDocument): void {
     const set = this.panels.get(document);
     if (!set) return;
-    const session = sessionForDocument(document, this.context);
+    const session = sessionForDocument(document);
     for (const panel of set) {
       const signal = this.beginHistoryFetch(panel, session.seriesKey, session.bars.length);
       postHandshake(panel.webview, session, {
@@ -873,7 +873,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
       if (disposed) return;
       let handshake: ChartSessionSnapshot | undefined;
       const result = handleChartWebviewMessage(raw, () => {
-        const session = sessionForDocument(document, this.context);
+        const session = sessionForDocument(document);
         handshake = session;
         // Keep bus filter in sync when handshake rebuilds the seriesKey.
         rememberSession(session);
@@ -911,7 +911,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
       }
       if (result.kind === 'requestReload') {
         try {
-          const session = sessionForDocument(document, this.context);
+          const session = sessionForDocument(document);
           rememberSession(session);
           postChartReload(webviewPanel.webview, session, session.seriesKey);
           this.onRequestReload?.();
@@ -1107,7 +1107,7 @@ export async function saveChartDocumentAs(
  * The cached run for `seriesKey` wins; otherwise the session handshake full.
  */
 export function postChartReload(
-  webview: { postMessage(message: unknown): void | Thenable<boolean> },
+  webview: { postMessage(message: unknown): void },
   session: Pick<ReturnType<typeof buildChartSession>, 'init' | 'full' | 'seriesKey'>,
   seriesKey: string,
 ): void {
