@@ -77,6 +77,7 @@ interface PreviewEntry {
 }
 
 const DEBOUNCE_MS = 250;
+const PREVIEW_PANEL_TYPE = 'axis.post.preview';
 
 /** One read-only Post preview panel per source document URI (debounced refresh). */
 export class PreviewPanel {
@@ -105,6 +106,17 @@ export class PreviewPanel {
         const entry = this.entries.get(doc.uri.toString());
         if (entry) entry.refresh();
       }),
+      // The preview webview is script-free (spec §5, docs/csp-matrix.md), so
+      // it persists no webview state and a window reload cannot restore its
+      // content. Registering a serializer still matters: without one VS Code
+      // shows a "lost state" error tab after reload; with one the stale
+      // preview tab closes itself cleanly and the preview commands reopen it.
+      window.registerWebviewPanelSerializer(PREVIEW_PANEL_TYPE, {
+        deserializeWebviewPanel(panel: WebviewPanel): Thenable<void> {
+          panel.dispose();
+          return Promise.resolve();
+        },
+      }),
     );
   }
 
@@ -132,7 +144,7 @@ export class PreviewPanel {
     const bound = this.resolveBound(document, selectionText);
     const refresh = createDebouncer(() => this.renderEntry(key), DEBOUNCE_MS);
     const panel = window.createWebviewPanel(
-      'axis.post.preview',
+      PREVIEW_PANEL_TYPE,
       previewPanelTitle(bound.fileName),
       column,
       {

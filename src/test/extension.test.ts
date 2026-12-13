@@ -114,12 +114,18 @@ const EXPECTED_COMMANDS = [
   'axis.addTypeDeclarations',
 ] as const;
 /**
- * Commands whose `onCommand` activation event is intentionally kept even
- * though the command is no longer contributed to the palette — kept for
- * programmatic / LM-tool callers. `axis.secrets.setWorkerKey` stays registered
- * (src/extension.ts) and activatable; only the palette entry was removed.
+ * Activation events that are not derivable from a contributes entry and are
+ * intentionally kept explicit:
+ * - `axis.secrets.setWorkerKey` is registered but not palette-contributed;
+ *   the `onCommand` event keeps it activatable for LM-tool callers.
+ * - `onWebviewPanelSerializer:axis.post.preview` lets the serializer
+ *   registered in `src/preview/preview-panel.ts` run after a window reload,
+ *   so a stale preview tab closes cleanly instead of showing an error page.
  */
-const KEPT_ACTIVATION_ONLY = ['onCommand:axis.secrets.setWorkerKey'] as const;
+const KEPT_ACTIVATION_ONLY = [
+  'onCommand:axis.secrets.setWorkerKey',
+  'onWebviewPanelSerializer:axis.post.preview',
+] as const;
 const EXPECTED_SETTINGS = [
   'axis.telemetry.offline',
   'axis.engine.mode',

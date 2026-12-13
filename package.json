@@ -106,6 +106,7 @@
     "onCommand:axis.post.chooseLayout",
     "onCommand:axis.post.create",
     "onLanguage:post",
+    "onWebviewPanelSerializer:axis.post.preview",
     "onCommand:axis.addTypeDeclarations"
   ],
   "main": "./out/extension.js",
