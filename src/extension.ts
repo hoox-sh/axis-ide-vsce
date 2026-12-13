@@ -213,10 +213,12 @@ import { probeHost, runStartChoice } from './host/start-apply';
 import {
   START_COMMAND,
   START_SEEN_KEY,
+  pickingView,
   shouldMarkStartSeen,
   type StartCardId,
   type StartStepState,
 } from './host/start-run';
+import { CONSENT_HOST_KEY, hostedConsentHost, requestHostedConsent } from './host/consent';
 import { registerAxisLanguageModelTools } from './lm/register';
 import {
   confirmChoiceAllowsRun,
@@ -1068,6 +1070,12 @@ async function applyStartChoice(card: StartCardId, panel: StartPanel): Promise<v
     },
     (next) => panel.show(next),
   );
+  // Picking Hosted is explicit consent for that host; local/editor choices
+  // leave the consent slot empty so a later manual switch to server asks.
+  if (view.phase === 'done' && card === 'hosted') {
+    const host = hostedConsentHost(readEngineSettings().endpoint);
+    if (host) await rememberConsentHost(host);
+  }
   if (shouldMarkStartSeen(view.phase === 'done' ? 'done' : 'error') && context) {
     void context.globalState.update(START_SEEN_KEY, true);
   }
@@ -1556,6 +1564,21 @@ async function runScriptCore(opts: {
     }
     const endpoint = endpointCheck.ok ? endpointCheck.endpoint : DEFAULT_ENGINE_ENDPOINT;
 
+    // First run against a remote host: ask before the source leaves the machine.
+    // Save hot reload (interactive: false) skips instead of opening a modal.
+    if (engineId === 'server') {
+      const consent = await ensureHostedConsent(endpoint, opts.interactive !== false);
+      if (consent !== 'run') {
+        if (consent === 'cancel' && opts.interactive === false) {
+          const host = hostedConsentHost(endpoint) ?? 'the remote engine';
+          output.appendLine(
+            `AXIS: Run skipped: no consent to send the script to ${host}. Run once manually.`,
+          );
+        }
+        return { ok: false, mode, focus, reason: 'aborted', error: 'aborted' };
+      }
+    }
+
     const librariesForRun = await resolveLibrariesForRun(script, opts.interactive !== false);
     if (!librariesForRun.ok) {
       output.appendLine(librariesForRun.error);
@@ -2000,6 +2023,12 @@ async function compareEnginesCore(opts: {
       return { ok: false, error: err };
     }
     const endpoint = endpointCheck.endpoint;
+
+    // Compare always runs one side on the hosted engine; ask once per host.
+    const consent = await ensureHostedConsent(endpoint, true);
+    if (consent !== 'run') {
+      return { ok: false, reason: 'aborted', error: 'aborted' };
+    }
 
     const signal = beginCommandAbort();
     myGen = runGuard.bump();
