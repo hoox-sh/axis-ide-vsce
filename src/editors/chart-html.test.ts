@@ -53,6 +53,8 @@ describe('chart CSP HTML builder', () => {
     expect(html).toContain(`src="${CSP_SOURCE}/main.js"`);
     expect(html).toContain(`href="${CSP_SOURCE}/main.css"`);
     expect(html).toContain('id="chart-host"');
+    expect(html).toContain('id="chart-empty"');
+    expect(html).toContain('No plots yet');
     expect(html).toContain('id="chart-toolbar"');
     expect(html).toContain('aria-label="Chart tools"');
     expect(html).toContain('id="tool-trendline"');

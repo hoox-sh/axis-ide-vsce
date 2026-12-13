@@ -188,6 +188,10 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
         <span id="chart-debug-cursor-label" class="chart-debug-cursor__label"></span>
       </div>
       <div id="chart-engine-tables" class="chart-engine-tables" hidden></div>
+      <div id="chart-empty" class="chart-empty" role="status" aria-live="polite" hidden>
+        <p class="chart-empty__title">No plots yet</p>
+        <p class="chart-empty__hint">Run a script with Ctrl+Enter (Cmd+Enter on macOS) to paint it here.</p>
+      </div>
       <div id="chart-loading" class="chart-loading" role="status" aria-live="polite" aria-label="Loading chart">
         <svg class="chart-loading__logo" viewBox="0 0 1505.3611 1330.7858" aria-hidden="true" focusable="false">
           <g transform="matrix(2.2062294,0,0,2.2117592,-1506.9584,-1032.9513)" fill="currentColor">

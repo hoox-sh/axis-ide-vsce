@@ -52,6 +52,7 @@ import {
   type UserDrawing,
 } from './state';
 import { dataWindowPlotValue, engineDrawingsForView, loadingOverlayState } from './loading';
+import { emptyHintState } from './empty';
 import { hostErrorHint } from './host-error';
 
 interface VsCodeApi {
@@ -1617,8 +1618,25 @@ function renderEngineTables(): void {
 
 // plugin chips removed in lightweight core (no plugins studio)
 
+/** Show/hide the "run a script" hint only when the stage has no content. */
+function syncEmptyHint(): void {
+  const hint = document.getElementById('chart-empty');
+  if (!hint) return;
+  const next = emptyHintState({
+    barsReady,
+    plotCount: state.plots.length,
+    engineDrawingCount: state.engineDrawings.length,
+    hasStrategy: Boolean(state.strategy),
+    hasDivergence: Boolean(state.divergence),
+    runBusy,
+    hostError: Boolean(state.hostError),
+  });
+  hint.hidden = !next.visible;
+}
+
 /** Show/hide the HOOX loading overlay from the two readiness flags. */
 function syncLoadingOverlay(): void {
+  syncEmptyHint();
   const overlay = document.getElementById('chart-loading');
   if (!overlay) return;
   const next = loadingOverlayState(barsReady, runBusy);
