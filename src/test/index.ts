@@ -16,6 +16,13 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
+/**
+ * Electron test runner entry.
+ * Discovers `*.test.js` files under `src/test` and runs them with Mocha (TDD UI)
+ * for the `@vscode/test-electron` suite. Not executed by `bun test` (that glob is
+ * ignored in `bunfig.toml`).
+ */
+
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import Mocha from 'mocha';

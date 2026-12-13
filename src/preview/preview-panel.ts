@@ -78,6 +78,7 @@ interface PreviewEntry {
 
 const DEBOUNCE_MS = 250;
 
+/** One read-only Post preview panel per source document URI (debounced refresh). */
 export class PreviewPanel {
   /** One preview per source document URI. */
   private readonly entries = new Map<string, PreviewEntry>();

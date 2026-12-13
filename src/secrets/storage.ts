@@ -59,6 +59,7 @@ function trimOrNull(raw: unknown): string | null {
   return raw.trim();
 }
 
+/** Secret storage facade: validates and stores redactor-friendly keys in `ExtensionContext.secrets`. */
 export class AxisSecretStorage {
   constructor(private readonly store: SecretStore) {}
 

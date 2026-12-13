@@ -16,6 +16,15 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
+/**
+ * Secret storage barrel.
+ * Re-exports secret-slot constants and key regexes (`./slots`), key prompt copy
+ * (`./prompts`), secret-status formatting (`./status`), the `AxisSecretStorage`
+ * implementation plus an in-memory store (`./storage`), and key validators /
+ * redactor (`./validate`). Pro keys (`pyn_...`) and worker keys (`pn_...`) are
+ * validated here and never logged or written to settings.
+ */
+
 export {
   BETA_KEY_COPY,
   PRO_API_KEY_RE,

@@ -228,6 +228,7 @@ function finiteInt(value: unknown): number | undefined {
   return Math.trunc(value);
 }
 
+/** Build the JSON request body for POST /run: script, bars, mode, symbol, inputs. */
 export function buildRunBody(req: EngineHttpRequest): Record<string, unknown> {
   const body: Record<string, unknown> = {
     script: req.script,

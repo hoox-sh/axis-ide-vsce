@@ -242,6 +242,12 @@ function dumpEngineLogs(output: RunOutput, logs: unknown): void {
   }
 }
 
+/**
+ * Runs a Pine script against one engine (Pro HTTP, local PyNE worker, or Pyodide)
+ * and applies chart + diagnostics only when the epoch is still current. Owns the
+ * epoch / in-flight fetch lifecycle so a stale run never overwrites a newer one.
+ * Never logs secret material.
+ */
 export class RunOrchestrator {
   private epoch = 0;
   private seq = 0;

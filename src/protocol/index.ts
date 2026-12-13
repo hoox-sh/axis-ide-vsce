@@ -16,6 +16,14 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
+/**
+ * `axis.webview.v1` host<->webview protocol barrel.
+ * Re-exports the codec (`encode`/`decode`/`isHostToView`/`isViewToHost`) and all
+ * message-type constants, payload types, and envelope types from `./codec` and
+ * `./types`. The host and chart webview share these envelopes; `decode` never
+ * throws on untrusted wire input — it returns a `{ ok, error }` result instead.
+ */
+
 export { decode, encode, isHostToView, isViewToHost } from './codec';
 export {
   ALL_MESSAGE_TYPES,

@@ -16,6 +16,15 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
+/**
+ * Run orchestration barrel.
+ * Re-exports the run surface: chart bus, engine endpoint checks, the Py/HTTP
+ * engine client, the local engine, the run orchestrator, engine-result comparison,
+ * run context, run envelopes, Pyodide boot/calculator/runtime-bridge, Pine input
+ * declarations, secret scrubbing, local-engine provisioning, and runtime download.
+ * Most functions return `{ ok, ... } | { ok: false, error }` result unions.
+ */
+
 export {
   getLastChartFull,
   listLastChartFulls,

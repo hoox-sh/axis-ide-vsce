@@ -398,6 +398,7 @@ function summarize(trips: readonly RoundTrip[]): {
   };
 }
 
+/** Build a `StrategyReport` from trades (+ optional equity curve): P&L, drawdown, win rate, profit factor. */
 export function buildStrategyReport(input: {
   trades: readonly MetricTrade[];
   equity?: readonly (number | null)[] | null;
