@@ -86,6 +86,7 @@ import {
   isDataTimeframe,
   planDataPickPersist,
   resolvePickDataTarget,
+  timeframeSupportedByExchange,
   type DataPickSettingWrite,
 } from './host/data-pick';
 import { DEFAULT_VENUE_EXCHANGE, legacyDatafeedSource, normalizeVenueExchange } from './host/venue-exchange';
@@ -2783,7 +2784,7 @@ async function pickDataCommand(): Promise<string | undefined> {
       },
     );
     if (deactivated || !tfPick || !isDataTimeframe(tfPick.label)) return 'cancelled';
-    const tf = tfPick.label;
+    let tf = tfPick.label;
 
     const workspaceRoot = workspace.workspaceFolders?.[0]?.uri.fsPath;
     const barsMode = await window.showQuickPick(
@@ -2796,8 +2797,23 @@ async function pickDataCommand(): Promise<string | undefined> {
     );
     if (deactivated || !barsMode) return 'cancelled';
 
+    // The timeframe is picked before the source; Coinbase has no 4h bucket.
+    let sourceId = barsMode.id;
+    if (!timeframeSupportedByExchange(sourceId, tf)) {
+      const choice = await window.showWarningMessage(
+        'Coinbase does not offer 4h candles.',
+        { modal: true, detail: 'Use 1h on Coinbase, switch to Bybit, or cancel.' },
+        'Use 1h',
+        'Switch to Bybit',
+        'Cancel',
+      );
+      if (deactivated || choice === undefined || choice === 'Cancel') return 'cancelled';
+      if (choice === 'Use 1h') tf = '1h';
+      else if (choice === 'Switch to Bybit') sourceId = 'bybit';
+    }
+
     let barsPath = '';
-    if (barsMode.id === 'csv') {
+    if (sourceId === 'csv') {
       const found = await workspace.findFiles(
         '**/*.csv',
         '**/{node_modules,.git,out,dist,coverage}/**',
@@ -2843,7 +2859,7 @@ async function pickDataCommand(): Promise<string | undefined> {
       chartPath,
       symbol,
       interval: tf,
-      source: barsMode.id,
+      source: sourceId,
       barsPath,
     });
     let summarySymbol = fallbackPickSymbol(symbol);
@@ -2863,7 +2879,7 @@ async function pickDataCommand(): Promise<string | undefined> {
     }
     await writeDataPickSettings(plan.settings);
 
-    const sourceLabel = dataSourceLabel(barsMode.id, summaryBars);
+    const sourceLabel = dataSourceLabel(sourceId, summaryBars);
     const summary = formatDataPickSummary(summarySymbol, summaryInterval, sourceLabel);
     void window.showInformationMessage(`AXIS: ${summary}`);
     void refreshDesk();

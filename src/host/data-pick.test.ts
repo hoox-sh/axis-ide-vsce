@@ -29,6 +29,7 @@ import {
   isDataTimeframe,
   planDataPickPersist,
   resolvePickDataTarget,
+  timeframeSupportedByExchange,
   venueIdForSource,
 } from './data-pick';
 
@@ -39,6 +40,11 @@ describe('data pick', () => {
     expect(DATA_TIMEFRAME_CHOICES.find((item) => item.label === '1d')?.description).toBe('1 day');
     expect(isDataTimeframe('1h')).toBe(true);
     expect(isDataTimeframe('2h')).toBe(false);
+    expect(timeframeSupportedByExchange('coinbase', '4h')).toBe(false);
+    expect(timeframeSupportedByExchange('coinbase', '1h')).toBe(true);
+    expect(timeframeSupportedByExchange('bybit', '4h')).toBe(true);
+    expect(timeframeSupportedByExchange('mock', '4h')).toBe(true);
+    expect(timeframeSupportedByExchange('csv', '4h')).toBe(true);
     expect(isDataTimeframe('')).toBe(false);
   });
 

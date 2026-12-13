@@ -54,6 +54,11 @@ export const DATA_PICK_COPY = {
 
 export type DataSourceId = 'csv' | 'mock' | 'coinbase' | 'bybit';
 
+/** Coinbase Exchange has no 4h candle bucket; every other Pick Data source does. */
+export function timeframeSupportedByExchange(exchange: string, timeframe: string): boolean {
+  return !(exchange === 'coinbase' && timeframe === '4h');
+}
+
 export interface DataSourceChoice {
   id: DataSourceId;
   label: string;
