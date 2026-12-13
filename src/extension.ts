@@ -2148,16 +2148,26 @@ async function compareEnginesCore(opts: {
   let myGen = 0;
   let markedRunning = false;
   try {
-    const doc = window.activeTextEditor?.document;
-    if (
-      !doc ||
-      (doc.languageId !== PINE_LANGUAGE_ID &&
-        !(doc.uri.scheme === 'file' && isPineFilePath(doc.uri.fsPath)))
-    ) {
-      if (showErrors) void window.showErrorMessage(RUN_NO_PINE_MESSAGE);
-      return { ok: false, error: RUN_NO_PINE_MESSAGE };
+    const activeDoc = window.activeTextEditor?.document;
+    // A focused chart is a custom editor: resolve its coupled script instead
+    // of failing with "no Pine editor".
+    const chartUri = activeDoc ? undefined : activeChartUri();
+    const chartDoc = chartUri ? openChartDocumentData(chartUri) : undefined;
+    const chartSource =
+      chartUri && chartDoc ? resolveChartScriptSource(chartDoc, chartUri.fsPath) : undefined;
+    const pineDoc =
+      activeDoc &&
+      (activeDoc.languageId === PINE_LANGUAGE_ID ||
+        (activeDoc.uri.scheme === 'file' && isPineFilePath(activeDoc.uri.fsPath)))
+        ? activeDoc
+        : undefined;
+    if (!pineDoc && !(chartSource && isPineFilePath(chartSource.path))) {
+      const err = chartUri ? RUN_NO_CHART_SCRIPT_MESSAGE : RUN_NO_PINE_MESSAGE;
+      if (showErrors) void window.showErrorMessage(err);
+      return { ok: false, error: err };
     }
-    if (doc.getText().trim().length === 0) {
+    const script = pineDoc ? pineDoc.getText() : (chartSource?.text ?? '');
+    if (script.trim().length === 0) {
       if (showErrors) void window.showErrorMessage(RUN_EMPTY_PINE_MESSAGE);
       return { ok: false, error: RUN_EMPTY_PINE_MESSAGE };
     }
@@ -2185,16 +2195,25 @@ async function compareEnginesCore(opts: {
       return { ok: false, error: err };
     }
 
-    const script = doc.getText();
-    const pinePath = doc.uri.scheme === 'file' ? doc.uri.fsPath : '';
-    if (pinePath) {
+    const pinePath =
+      pineDoc?.uri.scheme === 'file' ? pineDoc.uri.fsPath : (chartSource?.path ?? '');
+    if (pineDoc && pinePath) {
       try {
-        await ensureSiblingChart(pinePath, doc, true);
+        await ensureSiblingChart(pinePath, pineDoc, true);
       } catch {
         // compare still proceeds
       }
     }
-    const chartJson = pinePath ? await readSiblingChartJson(pinePath) : null;
+    let chartJson: string | null = null;
+    if (chartDoc) {
+      try {
+        chartJson = JSON.stringify(chartDoc);
+      } catch {
+        chartJson = null;
+      }
+    } else if (pinePath) {
+      chartJson = await readSiblingChartJson(pinePath);
+    }
     if (deactivated) return { ok: false, reason: 'aborted', error: 'aborted' };
 
     const endpointCheck = checkEngineEndpoint(settings.endpoint, {

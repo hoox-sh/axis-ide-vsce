@@ -29,6 +29,7 @@ import {
   chartPathForPine,
   legacyChartPathForPine,
 } from '../host/open-chart';
+import { COMPARE_NO_PAIR_ERROR } from '../run/compare-engines';
 import { isVersionOlderThan } from '../semver';
 
 const PACKAGE_PATH = path.resolve(__dirname, '../../package.json');
@@ -870,6 +871,37 @@ suite('AXIS IDE Extension Activation', () => {
       firstUri,
       'the second open must target the same chart file',
     );
+  });
+
+  test('axis.openChart on a focused chart returns the chart URI, not the no-Pine error', async () => {
+    const pine = path.resolve(__dirname, '../../fixtures/orb.pine');
+    const chartUri = await focusChartOnly(pine);
+    const result = await vscode.commands.executeCommand('axis.openChart');
+    assert.notStrictEqual(result, OPEN_CHART_NO_PINE_MESSAGE);
+    assert.strictEqual(result, chartUri);
+    assert.ok(typeof result === 'string' && result.endsWith('.axis.json'));
+  });
+
+  test('axis.compareEngines on a focused chart resolves the chart script', async () => {
+    const pine = path.resolve(__dirname, '../../fixtures/orb.pine');
+    await focusChartOnly(pine);
+
+    const config = vscode.workspace.getConfiguration('axis.engine');
+    const previousAllowPyodide = config.get<boolean>('allowPyodide');
+    await config.update('allowPyodide', false, vscode.ConfigurationTarget.Global);
+    // No local engine is provisioned in the test workspace, so pickComparePair
+    // has no second engine to compare.
+    try {
+      const result = (await vscode.commands.executeCommand('axis.compareEngines')) as {
+        ok?: boolean;
+        error?: string;
+      };
+      assert.notStrictEqual(result.error, RUN_NO_PINE_MESSAGE);
+      assert.strictEqual(result.ok, false);
+      assert.strictEqual(result.error, COMPARE_NO_PAIR_ERROR);
+    } finally {
+      await config.update('allowPyodide', previousAllowPyodide, vscode.ConfigurationTarget.Global);
+    }
   });
 
   test('default axis.chart.useMockBars is true (Sample candles for Marketplace)', () => {
