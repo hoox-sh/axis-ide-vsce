@@ -2949,6 +2949,10 @@ function makeStatusbarHost(): StatusbarHost {
  * Pine saves.
  */
 export function activate(context: ExtensionContext): void {
+  // Instrumented for the Extension Host profiler (Performance: measures are
+  // named `axis:activate`); the duration is also logged to the AXIS Run output.
+  const activateStarted = performance.now();
+  performance.mark('axis:activate/start');
   deactivated = false;
   extensionContext = context;
 
@@ -3275,8 +3279,15 @@ export function activate(context: ExtensionContext): void {
   });
 
   warnIfPyneBelowRecommended();
+  performance.mark('axis:activate/end');
+  performance.measure('axis:activate', 'axis:activate/start', 'axis:activate/end');
+  const activateMs = Math.round(performance.now() - activateStarted);
   const ver = String(context.extension.packageJSON?.version ?? '');
-  runOutput.appendLine(ver ? `AXIS IDE activated (lightweight core ${ver}).` : 'AXIS IDE activated (lightweight).');
+  runOutput.appendLine(
+    ver
+      ? `AXIS IDE activated (lightweight core ${ver}) in ${activateMs}ms.`
+      : `AXIS IDE activated (lightweight) in ${activateMs}ms.`,
+  );
 }
 
 /** Extension deactivation: stops the hot-reload watcher and bumps the run guard. */

@@ -30,6 +30,7 @@ import {
   legacyChartPathForPine,
 } from '../host/open-chart';
 import { COMPARE_NO_PAIR_ERROR } from '../run/compare-engines';
+import { resolvePickDataTarget } from '../host/data-pick';
 import { isVersionOlderThan } from '../semver';
 
 const PACKAGE_PATH = path.resolve(__dirname, '../../package.json');
@@ -709,6 +710,11 @@ suite('AXIS IDE Extension Activation', () => {
       commands.includes('axis.secrets.setWorkerKey'),
       'axis.secrets.setWorkerKey must stay registered (palette entry removed, command kept)',
     );
+
+    // Activation is instrumented for the Extension Host profiler.
+    const measures = performance.getEntriesByName('axis:activate');
+    assert.ok(measures.length >= 1, 'axis:activate performance measure missing');
+    assert.ok(measures[0]?.duration >= 0, 'axis:activate measure must carry a duration');
   });
 
   test('post language actually registers for .post files', async () => {
@@ -901,6 +907,38 @@ suite('AXIS IDE Extension Activation', () => {
       assert.strictEqual(result.error, COMPARE_NO_PAIR_ERROR);
     } finally {
       await config.update('allowPyodide', previousAllowPyodide, vscode.ConfigurationTarget.Global);
+    }
+  });
+
+  test('Pick Data resolves a focused chart as the target (no activeTextEditor)', async () => {
+    // VS Code 1.102's quick-input widget is not drivable through
+    // `vscode.commands` from a test (accept commands resolve but never
+    // submit headlessly), so the wizard itself cannot be walked from
+    // Electron. What the wizard's first step consumes is the target
+    // resolution — that is what previously fell through to "no Pine
+    // editor" / defaults-only. Lock it here against real tab state; the
+    // prompt -> persist -> apply chain stays covered by the 100%-covered
+    // pure helpers (planDataPickPersist / applyDataPickToDoc) plus the
+    // focused-chart run and compare tests.
+    const pine = path.resolve(__dirname, '../../fixtures/orb.pine');
+    const chartUri = await focusChartOnly(pine);
+
+    const focused = vscode.window.tabGroups.activeTabGroup.activeTab;
+    const input = (focused?.input as { viewType?: string; uri?: vscode.Uri }) ?? {};
+    assert.strictEqual(input.viewType, CHART_VIEW_TYPE, 'the focused tab must be the chart');
+    assert.strictEqual(vscode.window.activeTextEditor, undefined);
+
+    const target = resolvePickDataTarget({
+      activeEditor: undefined,
+      activeChart: { scheme: input.uri?.scheme, fsPath: input.uri?.fsPath },
+    });
+    assert.strictEqual(target.kind, 'chart', 'a focused chart must be the pick target');
+    if (target.kind === 'chart') {
+      assert.strictEqual(
+        vscode.Uri.file(target.chartPath).toString(),
+        chartUri,
+        'the pick target must be the focused chart document',
+      );
     }
   });
 
