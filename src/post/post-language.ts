@@ -51,10 +51,21 @@ const SEVERITY: Record<PostDiagnosticSeverity, DiagnosticSeverity> = {
   information: DiagnosticSeverity.Information,
 };
 
-/** Explicit schemes: `Create Post` opens an untitled buffer, files are `file`. */
-const SELECTOR = [
+/**
+ * Explicit schemes (a bare `{ language }` selector triggers the
+ * "document selector without scheme" warning): `file` for on-disk posts,
+ * `untitled` for `Create Post`, and `vscode-remote` for SSH / WSL /
+ * dev-container workspaces — the extension runs on the remote host
+ * (`extensionKind: workspace`), where open files carry the
+ * `vscode-remote` scheme. Without it, remote posts keep highlighting and
+ * snippets (scheme-independent) but silently lose completions, hover, and
+ * diagnostics. Diff editors (`git` scheme) stay excluded; they are
+ * read-only.
+ */
+export const POST_LANGUAGE_SELECTOR = [
   { scheme: 'file', language: 'post' },
   { scheme: 'untitled', language: 'post' },
+  { scheme: 'vscode-remote', language: 'post' },
 ] as const;
 
 function isPostDocument(doc: TextDocument): boolean {
@@ -110,7 +121,7 @@ export function registerPostLanguage(context: ExtensionContext): void {
 
   context.subscriptions.push(
     languages.registerCompletionItemProvider(
-      SELECTOR,
+      POST_LANGUAGE_SELECTOR,
       {
         provideCompletionItems(document, position) {
           const textBefore = document.getText(new Range(new Position(0, 0), position));
@@ -131,7 +142,7 @@ export function registerPostLanguage(context: ExtensionContext): void {
       '[',
       '/',
     ),
-    languages.registerHoverProvider(SELECTOR, {
+    languages.registerHoverProvider(POST_LANGUAGE_SELECTOR, {
       provideHover(document, position) {
         const text = document.getText();
         const offset = document.offsetAt(position);

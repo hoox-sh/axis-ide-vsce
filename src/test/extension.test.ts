@@ -31,6 +31,7 @@ import {
 } from '../host/open-chart';
 import { COMPARE_NO_PAIR_ERROR } from '../run/compare-engines';
 import { resolvePickDataTarget } from '../host/data-pick';
+import { POST_LANGUAGE_SELECTOR } from '../post/post-language';
 import { isVersionOlderThan } from '../semver';
 
 const PACKAGE_PATH = path.resolve(__dirname, '../../package.json');
@@ -730,6 +731,18 @@ suite('AXIS IDE Extension Activation', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+    // Provider selectors must cover remote workspaces: extensionKind
+    // `workspace` runs the extension on the remote host, where open files
+    // carry the vscode-remote scheme.
+    const schemes = POST_LANGUAGE_SELECTOR.map((entry) => entry.scheme);
+    assert.ok(
+      schemes.includes('file') && schemes.includes('untitled'),
+      'post providers must cover file and untitled documents',
+    );
+    assert.ok(
+      schemes.includes('vscode-remote'),
+      'post providers must cover remote workspaces (vscode-remote)',
+    );
   });
 
   test('axis.openChart without active Pine returns clear error (no await UI)', async () => {
