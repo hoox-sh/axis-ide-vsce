@@ -17,6 +17,7 @@ import {
   initialChartState,
   inlineRows,
   inputColorValue,
+  inputMetaLine,
   inputWidget,
   isInvalidDeclaration,
   normalizeInputs,
@@ -205,6 +206,68 @@ describe('normalizeInputs', () => {
     expect(normalizeInputs('nope')).toEqual([]);
     expect(normalizeInputs(null)).toEqual([]);
     expect(normalizeInputs([null, 'x', 3])).toEqual([]);
+  });
+});
+
+describe('inputMetaLine', () => {
+  const base = (over: Partial<ChartInputDef>): ChartInputDef => ({
+    id: 'id-x',
+    varName: 'x',
+    title: 'X',
+    titleProvided: true,
+    type: 'int',
+    value: 1,
+    ...over,
+  });
+
+  test('joins type, default, range, step, options, group, inline, confirm', () => {
+    expect(
+      inputMetaLine(
+        base({
+          type: 'int',
+          value: 14,
+          defval: 14,
+          min: 1,
+          max: 100,
+          step: 1,
+          group: 'Trend',
+          inline: 'sma',
+          confirm: true,
+        }),
+      ),
+    ).toBe('int · default 14 · range 1–100 · step 1 · group Trend · inline sma · confirm');
+  });
+
+  test('omits missing pieces and display=all', () => {
+    expect(inputMetaLine(base({ type: 'string', value: 'x', defval: 'x', display: 'all' }))).toBe(
+      'string · default x',
+    );
+  });
+
+  test('shows one-sided ranges and non-default display', () => {
+    expect(inputMetaLine(base({ type: 'float', value: 1.5, min: 0, display: 'status_line' }))).toBe(
+      'float · default 1.5 · min 0 · display status_line',
+    );
+    expect(inputMetaLine(base({ type: 'float', value: 2, max: 9 }))).toBe(
+      'float · default 2 · max 9',
+    );
+  });
+
+  test('formats booleans, option counts, and invalid numbers', () => {
+    expect(inputMetaLine(base({ type: 'bool', value: false, defval: false }))).toBe(
+      'bool · default false',
+    );
+    expect(
+      inputMetaLine(
+        base({ type: 'source', value: 'close', defval: 'close', options: ['open', 'close'] }),
+      ),
+    ).toBe('source · default close · 2 options');
+    expect(inputMetaLine(base({ type: 'float', value: Number.NaN, defval: Number.NaN }))).toBe(
+      'float',
+    );
+    expect(inputMetaLine(base({ type: 'int', value: 3, defval: 3, options: ['3'] }))).toBe(
+      'int · default 3 · 1 option',
+    );
   });
 });
 

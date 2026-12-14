@@ -350,6 +350,55 @@ export function inputWidget(
  * Pure functions — no DOM. Used by the webview renderer and unit tests.
  * ---------------------------------------------------------------------- */
 
+function metaScalar(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '';
+  if (typeof value === 'boolean') return value ? 'true' : 'false';
+  if (Array.isArray(value)) {
+    return value.map(metaScalar).filter((part) => part !== '').join(', ');
+  }
+  if (typeof value === 'object') {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+/**
+ * Extra per-input info for the dialog's details overlay (TradingView shows
+ * none of this): declaration type, default, range/step, option count, group,
+ * inline key, display mode, and the confirm flag. Joined with ` · `.
+ */
+export function inputMetaLine(def: ChartInputDef): string {
+  const parts: string[] = [];
+  const type = String(def.type ?? '').trim();
+  if (type) parts.push(type);
+  const defval = metaScalar(def.defval ?? def.value);
+  if (defval !== '') parts.push(`default ${defval}`);
+  const min = typeof def.min === 'number' && Number.isFinite(def.min) ? def.min : undefined;
+  const max = typeof def.max === 'number' && Number.isFinite(def.max) ? def.max : undefined;
+  if (min !== undefined && max !== undefined) parts.push(`range ${min}–${max}`);
+  else if (min !== undefined) parts.push(`min ${min}`);
+  else if (max !== undefined) parts.push(`max ${max}`);
+  if (typeof def.step === 'number' && Number.isFinite(def.step) && def.step > 0) {
+    parts.push(`step ${def.step}`);
+  }
+  const optionCount = Array.isArray(def.options) ? def.options.length : 0;
+  if (optionCount > 0) parts.push(`${optionCount} option${optionCount === 1 ? '' : 's'}`);
+  const group = typeof def.group === 'string' ? def.group.trim() : '';
+  if (group) parts.push(`group ${group}`);
+  const inline = typeof def.inline === 'string' ? def.inline.trim() : '';
+  if (inline) parts.push(`inline ${inline}`);
+  const display = typeof def.display === 'string' ? def.display.trim() : '';
+  if (display && display !== 'all') parts.push(`display ${display}`);
+  if (def.confirm === true) parts.push('confirm');
+  return parts.join(' · ');
+}
+
 export interface InputSection {
   /** Group heading text; `''` for the ungrouped leading section. */
   group: string;

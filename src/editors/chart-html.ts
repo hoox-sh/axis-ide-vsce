@@ -210,6 +210,10 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
         <h2 id="chart-inputs-title" class="chart-modal__title">Inputs</h2>
         <button type="button" id="chart-inputs-close" class="chart-modal__close" title="Close inputs" aria-label="Close inputs"><span aria-hidden="true">×</span></button>
       </header>
+      <div class="chart-inputs__toolbar" role="toolbar" aria-label="Inputs view options">
+        <button type="button" id="chart-inputs-details" class="chart-inputs__viewbtn" aria-pressed="false" title="Show input details: type, default, range, options, group">Info</button>
+        <button type="button" id="chart-inputs-groups" class="chart-inputs__viewbtn" aria-pressed="false" title="Show the group gutter overlay">Groups</button>
+      </div>
       <div id="chart-inputs-fields" class="chart-inputs__fields"></div>
       <p id="chart-inputs-errors" class="chart-inputs__announcer" aria-live="polite"></p>
       <footer class="chart-modal__foot">

@@ -6,6 +6,8 @@ extracted from the AXIS monorepo with its commit history preserved.
 
 ## [Unreleased]
 
+- **Inputs dialog: inline help + view overlays.** The `?` tooltip button now sits on the input row instead of wrapping under it (the value flexes; the color swatch stays fixed), matching TradingView's inline help. New **Info** and **Groups** toggles (persisted per webview) add a per-input meta line (type, default, range/step, options, group, inline, display, confirm) and a numbered group gutter overlay with outlines; the Groups toggle is disabled when the script declares no groups.
+
 - **Compare Engines removed.** The command, its desk button, the Copilot `axis_compare_engines` tool, and the divergence-marker pipeline (protocol field, webview normalization and markers, empty-hint input) are gone. LM tools drop to eleven; `src/run/compare-engines.ts` and its tests are deleted.
 
 - **Open Chart is gone; Run Script owns the chart.** The `axis.openChart` command, its editor-title/context/explorer/desk/statusbar entries, and the Copilot `axis_open_chart` tool are removed — a chart needs a run, so **AXIS: Run Script** creates or reuses the chart tab and paints it. Pick Data and the LM tools create the chart JSON without opening a tab, and the walkthrough fixture opens only `orb.pine`.

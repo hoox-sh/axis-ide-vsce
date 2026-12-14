@@ -117,6 +117,10 @@ describe('chart CSP HTML builder', () => {
     expect(html).toContain('aria-label="Back to inputs"');
     expect(html).toContain('aria-label="Confirm these values and run"');
     expect(html).toContain('id="chart-inputs-fields"');
+    expect(html).toContain('id="chart-inputs-details"');
+    expect(html).toContain('id="chart-inputs-groups"');
+    expect(html).toContain('role="toolbar"');
+    expect(html).toContain('aria-pressed="false"');
     expect(html).not.toContain('chart-panel chart-inputs');
     expect(html).not.toContain('role="dialog"');
     expect(html).not.toContain('aria-modal');

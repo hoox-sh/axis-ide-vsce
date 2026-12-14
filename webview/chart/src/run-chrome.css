@@ -217,6 +217,53 @@
   color: var(--axis-text, var(--vscode-editor-foreground, CanvasText));
 }
 
+.chart-inputs__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 16px 10px;
+}
+
+.chart-inputs__viewbtn {
+  appearance: none;
+  min-block-size: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--axis-border, var(--vscode-input-border, rgba(128, 128, 128, 0.35)));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--axis-dim, var(--vscode-descriptionForeground, CanvasText));
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease-out,
+    background-color 120ms ease-out,
+    color 120ms ease-out;
+}
+
+.chart-inputs__viewbtn:hover:not(:disabled) {
+  color: var(--axis-text, var(--vscode-foreground, inherit));
+  border-color: var(--axis-dim, var(--vscode-input-border, rgba(128, 128, 128, 0.6)));
+}
+
+.chart-inputs__viewbtn[aria-pressed='true'] {
+  border-color: var(--axis-accent, var(--vscode-focusBorder, #007acc));
+  color: var(--axis-text, var(--vscode-foreground, inherit));
+  background: color-mix(in oklab, var(--axis-accent, #007acc) 18%, transparent);
+}
+
+.chart-inputs__viewbtn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.chart-inputs__viewbtn:focus-visible {
+  outline: 2px solid var(--vscode-focusBorder, Highlight);
+  outline-offset: 2px;
+}
+
 .chart-inputs__fields {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
@@ -291,6 +338,7 @@ input[type='color'].chart-inputs__value {
   min-block-size: 28px;
   padding: 2px;
   justify-self: start;
+  flex: 0 0 auto;
 }
 
 .chart-inputs__check {
@@ -374,6 +422,17 @@ input[type='color'].chart-inputs__value {
   min-inline-size: 0;
 }
 
+/*
+ * Keep the control and its `?` help button on one line. The value flexes to
+ * the remaining width; without this the 100%-wide value pushed the button onto
+ * a second row (TradingView keeps them inline).
+ */
+.chart-inputs__control > .chart-inputs__value {
+  flex: 1 1 0;
+  inline-size: auto;
+  min-inline-size: 0;
+}
+
 .chart-inputs__pair .chart-inputs__control {
   min-inline-size: 96px;
 }
@@ -453,6 +512,49 @@ input[type='color'].chart-inputs__value {
   letter-spacing: 0.03em;
   text-transform: uppercase;
   white-space: nowrap;
+}
+
+/* Details overlay: extra declaration info under each row (off by default). */
+.chart-inputs__meta {
+  display: none;
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--axis-dim, var(--vscode-descriptionForeground, CanvasText));
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-inputs__fields[data-details='on'] .chart-inputs__meta {
+  display: block;
+}
+
+/* Group overlay: numbered gutter badges + group outlines (off by default). */
+.chart-inputs__gutter {
+  display: none;
+}
+
+.chart-inputs__fields[data-groups='on'] .chart-inputs__group {
+  position: relative;
+  border-inline-start: 2px solid var(--axis-accent, var(--vscode-focusBorder, #007acc));
+  padding-inline-start: 14px;
+}
+
+.chart-inputs__fields[data-groups='on'] .chart-inputs__gutter {
+  display: inline-grid;
+  place-items: center;
+  position: absolute;
+  inset-inline-start: -11px;
+  inset-block-start: 10px;
+  inline-size: 18px;
+  block-size: 18px;
+  border-radius: 50%;
+  background: var(--axis-accent, var(--vscode-focusBorder, #007acc));
+  color: var(--axis-on-accent, #fbfbfe);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .chart-inputs__row[data-duplicate='true'],

@@ -45,6 +45,7 @@ import {
   groupInputs,
   inlineRows,
   initialChartState,
+  inputMetaLine,
   isInvalidDeclaration,
   splitHexColor,
   validateInput,
@@ -91,6 +92,29 @@ let runBusy = false;
  * confirm-gated rows and swaps the footer for Back / Apply and run.
  */
 let inputsMode: 'main' | 'confirm' = 'main';
+
+/** Inputs dialog view toggles (persisted per webview origin). */
+const INPUTS_DETAILS_KEY = 'axis.inputs.details';
+const INPUTS_GROUPS_KEY = 'axis.inputs.groups';
+let inputsDetails = readStoredToggle(INPUTS_DETAILS_KEY);
+let inputsGroups = readStoredToggle(INPUTS_GROUPS_KEY);
+
+function readStoredToggle(key: string): boolean {
+  try {
+    return window.localStorage.getItem(key) === '1';
+  } catch {
+    // Storage unavailable (private mode): the toggle still works this session.
+    return false;
+  }
+}
+
+function storeToggle(key: string, on: boolean): void {
+  try {
+    window.localStorage.setItem(key, on ? '1' : '0');
+  } catch {
+    // Storage unavailable: preference does not survive a reload.
+  }
+}
 
 function postReady(api: VsCodeApi): void {
   if (disposed) return;
@@ -1187,6 +1211,16 @@ function duplicateBadge(): HTMLElement {
   return badge;
 }
 
+/** Extra declaration info for the details overlay (hidden unless toggled on). */
+function metaLine(def: InputDef): HTMLElement | undefined {
+  const text = inputMetaLine(def);
+  if (!text) return undefined;
+  const line = document.createElement('p');
+  line.className = 'chart-inputs__meta';
+  line.textContent = text;
+  return line;
+}
+
 function appendError(field: HTMLElement, index: number): void {
   const error = document.createElement('p');
   error.className = 'chart-inputs__error';
@@ -1208,6 +1242,8 @@ function buildRow(def: InputDef, index: number, duplicate = false): HTMLElement 
   const { field, primaryId } = buildField(def, index, tooltipFor(def));
   row.append(buildLabel(def, primaryId), field);
   if (duplicate) row.append(duplicateBadge());
+  const meta = metaLine(def);
+  if (meta) row.append(meta);
   return row;
 }
 
@@ -1233,6 +1269,8 @@ function buildInlineRow(
     const { field, primaryId } = buildField(def, index, i === tooltipIndex ? tooltipFor(def) : undefined);
     pair.append(buildLabel(def, primaryId), field);
     if (duplicate) pair.append(duplicateBadge());
+    const meta = metaLine(def);
+    if (meta) pair.append(meta);
     row.append(pair);
   });
   return row;
@@ -1257,7 +1295,9 @@ function buildInputsBody(defs: InputDef[]): HTMLElement[] {
     return rows;
   };
   const nodes: HTMLElement[] = [];
+  let sectionIndex = 0;
   for (const section of sections) {
+    sectionIndex += 1;
     const rows = rowsOf(section.defs);
     if (!hasGroups) {
       nodes.push(...rows);
@@ -1268,6 +1308,13 @@ function buildInputsBody(defs: InputDef[]): HTMLElement[] {
       ? 'chart-inputs__group'
       : 'chart-inputs__group chart-inputs__group--ungrouped';
     wrapper.dataset.confirm = section.defs.some((def) => def.confirm === true) ? 'true' : 'false';
+    const gutter = document.createElement('span');
+    gutter.className = 'chart-inputs__gutter';
+    gutter.setAttribute('aria-hidden', 'true');
+    gutter.textContent = String(sectionIndex);
+    const gutterLabel = section.group || 'General';
+    gutter.title = `${gutterLabel} · ${section.defs.length} input${section.defs.length === 1 ? '' : 's'}`;
+    wrapper.append(gutter);
     if (section.group) {
       wrapper.dataset.group = section.group;
       const heading = document.createElement('h3');
@@ -1501,9 +1548,32 @@ function renderInputs(): void {
     lastInputsFp = fp;
     fields.replaceChildren(...buildInputsBody(defs));
   }
+  // Overlay toggles apply on every render so a settings flip is instant.
+  const hasGroups = groupInputs(defs).some((section) => section.group !== '');
+  fields.dataset.details = inputsDetails ? 'on' : 'off';
+  fields.dataset.groups = inputsGroups && hasGroups ? 'on' : 'off';
+  syncInputsViewToggles(hasGroups);
   syncInputsMode();
   // Closed dialog: fields stay built, but validation work waits for open.
   if (dialog.open) refreshValidation();
+}
+
+function syncInputsViewToggles(hasGroups: boolean): void {
+  const details = document.getElementById('chart-inputs-details');
+  if (details) {
+    details.setAttribute('aria-pressed', inputsDetails ? 'true' : 'false');
+    details.classList.toggle('is-active', inputsDetails);
+  }
+  const groups = document.getElementById('chart-inputs-groups');
+  if (groups instanceof HTMLButtonElement) {
+    const on = inputsGroups && hasGroups;
+    groups.setAttribute('aria-pressed', on ? 'true' : 'false');
+    groups.classList.toggle('is-active', on);
+    groups.disabled = !hasGroups;
+    groups.title = hasGroups
+      ? 'Show the group gutter overlay'
+      : 'No input groups declared';
+  }
 }
 
 function collectInputValues(): Array<{ id: string; value: unknown }> {
@@ -2515,6 +2585,16 @@ function main(): void {
   document.getElementById('chart-inputs-confirm-cancel')?.addEventListener('click', (event) => {
     event.stopPropagation();
     setInputsMode('main');
+  });
+  document.getElementById('chart-inputs-details')?.addEventListener('click', () => {
+    inputsDetails = !inputsDetails;
+    storeToggle(INPUTS_DETAILS_KEY, inputsDetails);
+    renderInputs();
+  });
+  document.getElementById('chart-inputs-groups')?.addEventListener('click', () => {
+    inputsGroups = !inputsGroups;
+    storeToggle(INPUTS_GROUPS_KEY, inputsGroups);
+    renderInputs();
   });
   const inputsFields = document.getElementById('chart-inputs-fields');
   inputsFields?.addEventListener('focusout', onInputsBlur);

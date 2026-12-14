@@ -20,7 +20,7 @@ A chart for Pine Script™, in the editor.
 [![version](https://img.shields.io/badge/version-0.5.1-5a0fc8?style=flat-square)](https://github.com/hoox-sh/axis-ide-vsce/releases)
 [![VS Code](https://img.shields.io/badge/VS_Code-1.95%2B-0078d4?style=flat-square&logo=visualstudiocode&logoColor=white)](https://code.visualstudio.com/)
 [![Bun](https://img.shields.io/badge/Bun-1.4%2B-000000?style=flat-square&logo=bun&logoColor=white)](https://bun.sh)
-[![tests](https://img.shields.io/badge/tests-1%2C558-22c55e?style=flat-square)](src/)
+[![tests](https://img.shields.io/badge/tests-1%2C544-22c55e?style=flat-square)](src/)
 [![coverage](https://img.shields.io/badge/coverage-100%25-22c55e?style=flat-square)](scripts/check-coverage.mjs)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only-6b7280?style=flat-square)](LICENSE)
 
@@ -59,7 +59,7 @@ Open a `.pine` or `.pyne` file and press Ctrl+Enter (or **AXIS: Run Script**). T
 
 ## Plots & Inputs
 
-Run a study and the line shows up on the candles. `examples/sma.pine` plots an SMA and opens **Inputs** with Length and Source. Apply runs again with those values. The chart can also paint a histogram, an area, a fill, bars, candles, a horizontal line, and shapes when a run returns them.
+Run a study and the line shows up on the candles. `examples/sma.pine` plots an SMA and opens **Inputs** with Length and Source. Apply runs again with those values. The chart can also paint a histogram, an area, a fill, bars, candles, a horizontal line, and shapes when a run returns them. **Info** in the Inputs header adds a declaration line per input (type, default, range, step, options, group); **Groups** shows a numbered gutter overlay for `group=` sections. Both toggles are remembered.
 
 ![Close, an SMA, and the Length input](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/plots-and-inputs.png)
 
