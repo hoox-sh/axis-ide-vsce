@@ -809,3 +809,76 @@ describe('desk flowchart choices', () => {
     expect(nodeHtml(allowed, 'data-engine', 'edge')).not.toContain('href=');
   });
 });
+
+describe('desk flow disclosures', () => {
+  test('Data and Engines are collapsed details whose summaries carry the live pick', () => {
+    const html = renderDeskHtml(emptyDesk(), 'desk');
+    expect(html).toContain('<details class="flow__disclose" data-disclose="data">');
+    expect(html).toContain('<details class="flow__disclose" data-disclose="engine">');
+    expect(html).not.toMatch(/<details[^>]*\bopen\b/);
+    expect(html.match(/<summary class="flow__summary">/g)).toHaveLength(2);
+    expect(html.match(/class="flow__twist"/g)).toHaveLength(2);
+    expect(html).toContain('id="desk-data-title">Data<');
+    expect(html).toContain('id="desk-engine-title">Engines<');
+    expect(html).toContain('<span class="flow__summary-value">Bybit</span>');
+    expect(html).toContain('<span class="flow__summary-value">Server</span>');
+  });
+
+  test('each lane keeps its nodes inside its own disclosure around the shared rail', () => {
+    const html = renderDeskHtml(emptyDesk(), 'desk');
+    const dataAt = html.indexOf('data-disclose="data"');
+    const csvAt = html.indexOf('data-source="csv"');
+    const dataEnd = html.indexOf('</details>', dataAt);
+    const shareAt = html.indexOf('data-flow="shared"');
+    const engineAt = html.indexOf('data-disclose="engine"');
+    const edgeAt = html.indexOf('data-engine="edge"');
+    const engineEnd = html.indexOf('</details>', engineAt);
+    expect(dataAt).toBeGreaterThan(-1);
+    expect(csvAt).toBeGreaterThan(dataAt);
+    expect(csvAt).toBeLessThan(dataEnd);
+    expect(dataEnd).toBeLessThan(shareAt);
+    expect(shareAt).toBeLessThan(engineAt);
+    expect(engineAt).toBeGreaterThan(-1);
+    expect(edgeAt).toBeGreaterThan(engineAt);
+    expect(edgeAt).toBeLessThan(engineEnd);
+  });
+
+  test('summaries follow the picked bars file and the resolved engine', () => {
+    const csv = renderDeskHtml({ ...emptyDesk(), barsPath: 'fixtures/bars.csv' }, 'desk');
+    expect(csv).toContain('<span class="flow__summary-value">CSV</span>');
+    const sample = renderDeskHtml({ ...emptyDesk(), useMockBars: true }, 'desk');
+    expect(sample).toContain('<span class="flow__summary-value">Sample</span>');
+    const autoLocal = renderDeskHtml(
+      { ...emptyDesk(), modeAuto: true, resolvedEngine: 'local', localProvisioned: true },
+      'desk',
+    );
+    expect(autoLocal).toContain('<span class="flow__summary-value">Local (auto)</span>');
+    const pro = renderDeskHtml({ ...emptyDesk(), proKeyPresent: true }, 'desk');
+    expect(pro).toContain('<span class="flow__summary-value">Pro</span>');
+    const edge = renderDeskHtml({ ...emptyDesk(), edgeCurrent: true }, 'desk');
+    expect(edge).toContain('<span class="flow__summary-value">Edge</span>');
+  });
+
+  test('disclosure chrome: pointer, marker, rotation, hover/focus, motion, and hc rules', () => {
+    const html = renderDeskHtml(emptyDesk(), 'desk');
+    expect(html).toContain('cursor: pointer;');
+    expect(html).toContain('.flow__summary::-webkit-details-marker { display: none; }');
+    expect(html).toContain(
+      '.flow__disclose[open] > .flow__summary .flow__twist { transform: rotate(90deg); }',
+    );
+    expect(html).toContain('.flow__summary:active { background-color: var(--desk-btn-sec-bg); }');
+    expect(html).toContain('.flow__summary:hover { background-color: var(--desk-btn-sec-hover); }');
+    expect(html).toContain('.flow__summary:focus-visible');
+    expect(html).toContain('.flow__summary { min-block-size: 40px; }');
+    expect(html).toMatch(
+      /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.flow__twist \{ transition: none; \}/,
+    );
+    expect(html).toMatch(/@media \(forced-colors: active\)[\s\S]*?\.flow__twist \{ color: CanvasText; \}/);
+  });
+
+  test('odd-count button grids span the last button full width', () => {
+    const html = renderDeskHtml(emptyDesk(), 'desk');
+    expect(html).toContain('.grid > .btn:last-child:nth-child(odd)');
+    expect(html).toContain('grid-column: 1 / -1;');
+  });
+});

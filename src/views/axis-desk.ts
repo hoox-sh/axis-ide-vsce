@@ -22,7 +22,8 @@
  *
  * Hidden views are not re-rendered: a full `webview.html` assignment reloads
  * the view and drops focus/scroll. Session updates while hidden are applied on
- * the next visibility change instead.
+ * the next visibility change instead. The Data/Engines `<details>` toggles are
+ * scriptless, so a repaint resets them to the rendered default (collapsed).
  */
 
 import { randomBytes } from 'node:crypto';

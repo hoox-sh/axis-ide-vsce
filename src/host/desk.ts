@@ -20,6 +20,12 @@
  * AXIS charting desk: one side-panel snapshot and the status-bar label.
  * No VS Code imports. The view (`src/views/axis-desk.ts`) only paints this HTML.
  * Command links are a fixed allowlist — snapshot strings never become commands.
+ *
+ * Data and Engines are scriptless `<details>` disclosures: the browser owns
+ * the toggle, so the desk keeps `enableScripts: false`. Both start collapsed
+ * and their summaries carry the live selection, so the compact desk still
+ * answers "what am I running on". A repaint (any session change or visibility
+ * flip reassigns `webview.html`) resets the toggles to collapsed.
  */
 
 import { DESK_SELECT_COMMAND, deskNodeHref } from './desk-select';
@@ -611,8 +617,25 @@ function flowNode(
   return `<li class="flow__node" ${attr}="${safeId}" data-wiring="${node.wiring}"${current}${fed}>${shell}</li>`;
 }
 
+const TWIST_GLYPH =
+  '<svg class="flow__twist" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 4l4.5 4L6 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
 /**
- * Data lane, then one shared rail, then the engines. Chart and run share one
+ * One collapsible flow lane. `<details>` keeps the desk scriptless — the
+ * browser owns the toggle. The summary line carries the live selection so the
+ * collapsed lane still shows what is current; expanding reveals the full
+ * wiring map. The label span keeps the `desk-*-title` id the node list is
+ * labelled by.
+ */
+function flowDisclosure(kind: 'data' | 'engine', value: string, inner: string): string {
+  const label = kind === 'data' ? 'Data' : 'Engines';
+  const titleId = `desk-${kind}-title`;
+  return `<details class="flow__disclose" data-disclose="${kind}"><summary class="flow__summary">${TWIST_GLYPH}<span class="flow__summary-label" id="${titleId}">${escapeHtml(label)}</span><span class="flow__summary-value">${escapeHtml(value)}</span></summary>${inner}</details>`;
+}
+
+/**
+ * Data lane, then one shared rail, then the engines. Each lane is a collapsed
+ * disclosure whose summary names the live pick. Chart and run share one
  * `resolveHistoryBars` result; every engine node is fed by that same id.
  * Rail glyphs are decorative. State words are in the text.
  */
@@ -627,8 +650,19 @@ function deskFlowHtml(snap: DeskSnapshot): string {
   const engineItems = deskEngineNodes(facts)
     .map((node) => flowNode(node, 'data-engine', facts, barsId))
     .join('');
+  const engineValue = facts.modeAuto ? `${deskWiringLabel(facts)} (auto)` : deskWiringLabel(facts);
+  const data = flowDisclosure(
+    'data',
+    deskDataLabel(snap),
+    `<ol class="flow__nodes" role="list" aria-labelledby="desk-data-title">${dataItems}</ol>`,
+  );
+  const engine = flowDisclosure(
+    'engine',
+    engineValue,
+    `${auto}<ol class="flow__nodes" role="list" aria-labelledby="desk-engine-title">${engineItems}</ol>`,
+  );
   const share = `<div class="flow__share" data-flow="shared" data-fed-by="${barsId}"><span class="flow__share-rail" aria-hidden="true"></span><p class="flow__share-label">${escapeHtml(barsTitle)} feeds every engine</p></div>`;
-  return `<section class="flow" aria-labelledby="desk-flow-title"><h2 id="desk-flow-title">Flow</h2><h3 id="desk-data-title">Data</h3><ol class="flow__nodes" role="list" aria-labelledby="desk-data-title">${dataItems}</ol>${share}<h3 id="desk-engine-title">Engines</h3>${auto}<ol class="flow__nodes" role="list" aria-labelledby="desk-engine-title">${engineItems}</ol></section>`;
+  return `<section class="flow" aria-labelledby="desk-flow-title"><h2 id="desk-flow-title">Flow</h2>${data}${share}${engine}</section>`;
 }
 
 /**
@@ -694,7 +728,7 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     min-width: 0;
   }
   .flow__auto {
-    margin: 0;
+    margin: 2px 0 0;
     font-size: var(--desk-label);
     font-weight: 600;
     letter-spacing: var(--desk-label-tracking);
@@ -702,9 +736,53 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     line-height: 1.15;
     color: var(--desk-dim);
   }
+  .flow__disclose { min-width: 0; }
+  .flow__summary {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    column-gap: 8px;
+    align-items: center;
+    min-width: 0;
+    min-block-size: 24px;
+    padding-block: 1px;
+    border-radius: var(--desk-radius);
+    color: inherit;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+  }
+  .flow__summary::-webkit-details-marker { display: none; }
+  .flow__twist {
+    display: block;
+    inline-size: 12px;
+    block-size: 12px;
+    margin-inline: 2px;
+    color: var(--desk-dim);
+    transition: transform 120ms ease-out;
+  }
+  .flow__disclose[open] > .flow__summary .flow__twist { transform: rotate(90deg); }
+  .flow__summary-label {
+    font-size: var(--desk-label);
+    font-weight: 600;
+    letter-spacing: var(--desk-label-tracking);
+    text-transform: uppercase;
+    color: var(--desk-dim);
+  }
+  .flow__summary-value {
+    font-size: var(--desk-label);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+    text-align: end;
+  }
+  .flow__summary:active { background-color: var(--desk-btn-sec-bg); }
+  .flow__summary:focus-visible {
+    outline: 2px solid var(--desk-focus);
+    outline-offset: 2px;
+  }
   .flow__nodes {
     list-style: none;
-    margin: 0;
+    margin: 2px 0 0;
     padding: 0;
     min-width: 0;
   }
@@ -854,8 +932,9 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
   .flow__state,
   .flow__auto,
   .flow__share-label,
-  .flow h2,
-  .flow h3 {
+  .flow__summary-label,
+  .flow__summary-value,
+  .flow h2 {
     text-box: trim-both cap text;
   }
   .session {
@@ -969,20 +1048,15 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     color: var(--desk-dim);
     text-wrap: balance;
   }
-  .flow h2, .flow h3 { margin: 0; line-height: 1.15; text-wrap: balance; }
-  .flow h3 {
-    margin-block-start: 2px;
-    font-size: var(--desk-label);
-    font-weight: 600;
-    letter-spacing: var(--desk-label-tracking);
-    text-transform: uppercase;
-    color: var(--desk-dim);
-  }
-  .flow > h3:first-of-type { margin-block-start: 0; }
+  .flow h2 { margin: 0; line-height: 1.15; text-wrap: balance; }
   .grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
+  }
+  /* An odd count would orphan the last button at half width — span it instead. */
+  .grid > .btn:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
   .grid--primary {
     grid-template-columns: minmax(0, 1fr);
@@ -1031,15 +1105,18 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
   }
   @media (hover: hover) {
     .flow__hit:hover { background-color: var(--desk-btn-sec-hover); }
+    .flow__summary:hover { background-color: var(--desk-btn-sec-hover); }
     .btn:hover { background: var(--desk-btn-sec-hover); }
     .btn.primary:hover { background: var(--desk-btn-hover); }
   }
   @media (pointer: coarse) {
     .flow__hit { min-block-size: 44px; }
+    .flow__summary { min-block-size: 40px; }
     .btn { min-block-size: 40px; }
   }
   @media (prefers-reduced-motion: reduce) {
     .btn { transition: none; }
+    .flow__twist { transition: none; }
     .btn:active { transform: none; }
   }
   .hint {
@@ -1062,6 +1139,7 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     .flow__share-rail::before,
     .flow__share-rail::after { border-color: CanvasText; }
     .flow__glyph { color: CanvasText; }
+    .flow__twist { color: CanvasText; }
     .hoox { color: CanvasText; }
     .flow__node[data-wiring="current"] .flow__body {
       border-inline-start-color: Highlight;
@@ -1072,9 +1150,12 @@ export function renderDeskHtml(snap: DeskSnapshot, nonce: string): string {
     }
     .btn:hover,
     .flow__hit:hover,
-    .flow__hit:active { outline: 1px solid Highlight; }
+    .flow__summary:hover,
+    .flow__hit:active,
+    .flow__summary:active { outline: 1px solid Highlight; }
     .btn:focus-visible,
-    .flow__hit:focus-visible {
+    .flow__hit:focus-visible,
+    .flow__summary:focus-visible {
       outline: 2px solid Highlight;
       outline-offset: 2px;
     }
