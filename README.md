@@ -1,6 +1,36 @@
+<!--
+  Copyright (c) 2026 HOOX · jango-blockchained (hoox-sh)
+  SPDX-License-Identifier: AGPL-3.0-only
+-->
+
 # AXIS IDE
 
 A chart for Pine Script™, in the editor.
+
+**0.5.1** · VS Code extension [`hoox-sh.axis-ide`](https://marketplace.visualstudio.com/items?itemName=hoox-sh.axis-ide) · requires PYNE [`hoox-sh.pyne`](https://marketplace.visualstudio.com/items?itemName=hoox-sh.pyne)
+
+<div align="center">
+
+![HOOX — Distributed by design](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/brand/png/tagline-distributed-by-design-github-1280x640-br-split-dark.png)
+
+[![HOOX](https://img.shields.io/badge/HOOX-mesh-f38020?style=flat-square)](https://github.com/hoox-sh/hoox)
+[![PYNE](https://img.shields.io/badge/PYNE-engine-3776ab?style=flat-square)](https://github.com/hoox-sh/pyne)
+[![AXIS](https://img.shields.io/badge/AXIS-chart-5a0fc8?style=flat-square)](https://github.com/hoox-sh/axis)
+[![CI](https://img.shields.io/github/actions/workflow/status/hoox-sh/axis-ide-vsce/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/hoox-sh/axis-ide-vsce/actions/workflows/ci.yml)
+[![version](https://img.shields.io/badge/version-0.5.1-5a0fc8?style=flat-square)](https://github.com/hoox-sh/axis-ide-vsce/releases)
+[![VS Code](https://img.shields.io/badge/VS_Code-1.95%2B-0078d4?style=flat-square&logo=visualstudiocode&logoColor=white)](https://code.visualstudio.com/)
+[![Bun](https://img.shields.io/badge/Bun-1.4%2B-000000?style=flat-square&logo=bun&logoColor=white)](https://bun.sh)
+[![tests](https://img.shields.io/badge/tests-1%2C539-22c55e?style=flat-square)](src/)
+[![coverage](https://img.shields.io/badge/coverage-100%25-22c55e?style=flat-square)](scripts/check-coverage.mjs)
+[![License](https://img.shields.io/badge/license-AGPL--3.0--only-6b7280?style=flat-square)](LICENSE)
+
+[hoox.sh](https://hoox.sh) · [hoox.sh/axis](https://hoox.sh/axis) · [docs](https://hoox.sh/axis/docs) · [CHANGELOG](CHANGELOG.md)
+
+</div>
+
+AXIS IDE is the **VS Code extension**: the chart, the run, and the bar debugger beside the script. [PYNE](https://github.com/hoox-sh/pyne) is the engine; [HOOX](https://github.com/hoox-sh/hoox) is the execution mesh; [AXIS](https://github.com/hoox-sh/axis) is the chart. All publish under [hoox.sh](https://hoox.sh).
+
+---
 
 You write Pine Script™. You open a chart beside the file. You hit Ctrl+Enter (Cmd+Enter on a Mac). The plot lands on the candles right next to your script. That's the whole idea.
 
@@ -8,7 +38,7 @@ You write Pine Script™. You open a chart beside the file. You hit Ctrl+Enter (
 
 AXIS IDE is the chart and the run (`hoox-sh.axis-ide`). PYNE (`hoox-sh.pyne`) is the language extension: color, hover, warnings, and completion. You need PYNE to write Pine; AXIS is what runs it and paints the picture.
 
-AXIS IDE also ships two color themes, **HOOX AXIS** and **HOOX AXIS Light**, with Pine Script / PYNE token colors and chart up/down colors that match the candles.
+AXIS IDE also ships two color themes, **HOOX AXIS** and **HOOX AXIS Light**, with Pine Script™ / PYNE token colors and chart up/down colors that match the candles.
 
 Independent, unofficial extension. Not affiliated with, endorsed by, or sponsored by TradingView®, Inc.
 Pine Script™ and TradingView® are trademarks of TradingView®, Inc.
@@ -61,7 +91,7 @@ Hover, diagnostics, and completion live in PYNE, not in AXIS.
 
 ## HOOX AXIS themes
 
-**HOOX AXIS** is the dark theme (near-black surfaces, periwinkle accent, pale periwinkle strings and soft lavender numbers). **HOOX AXIS Light** is the light pair. Both color Pine Script / PYNE scopes, including plot and builtin calls, and chart greens and reds use the same up/down pair as the candles.
+**HOOX AXIS** is the dark theme (near-black surfaces, periwinkle accent, pale periwinkle strings and soft lavender numbers). **HOOX AXIS Light** is the light pair. Both color Pine Script™ / PYNE scopes, including plot and builtin calls, and chart greens and reds use the same up/down pair as the candles. The same two theme files ship with PYNE Language Support (`hoox-sh.pyne`), so the editor colors match in both extensions.
 
 Pick either with **Preferences: Color Theme**. The `examples/` folder sets HOOX AXIS when you open that folder.
 
@@ -121,6 +151,35 @@ No Python 3.10–3.13? Setup downloads a pinned standalone CPython 3.12 (~50 MB,
 
 AXIS starts `pyne-backend` on an ephemeral loopback port and sends runs to it through `/run`. A `PYNE local` status item shows starting / ready / error. **AXIS: Start Local Engine** and **AXIS: Stop Local Engine** control it by hand.
 
-License: AGPL-3.0-only. See [LICENSE](./LICENSE) and [NOTICE](./NOTICE).
-
 Bugs and questions: <https://github.com/hoox-sh/axis-ide-vsce/issues>
+
+---
+
+## Ecosystem
+
+```
+                    https://hoox.sh
+           ┌──────────────┼──────────────┐
+           ▼              ▼              ▼
+         HOOX            PYNE           AXIS
+    (edge execution)  (Pine engine)  (charting UI)
+```
+
+| Product      | Role                                                                       | Docs                                           |
+| ------------ | -------------------------------------------------------------------------- | ---------------------------------------------- |
+| **HOOX**     | Signal in → risk → CEX / DEX hop → notify                                  | [docs.hoox.sh](https://docs.hoox.sh)           |
+| **PYNE**     | Pine Script™ grammar, AST, dual-engine runtime, LSP, Pro API               | [hoox.sh/pyne/docs](https://hoox.sh/pyne/docs) |
+| **AXIS**     | Installable charting PWA (Solid + Vite; offline via Pyodide)               | [hoox.sh/axis/docs](https://hoox.sh/axis/docs) |
+| **AXIS IDE** | VS Code extension: chart, run, and bar debug beside the editor (this repo) | [hoox.sh/axis](https://hoox.sh/axis)           |
+
+Satellites: [PyneTS](https://github.com/hoox-sh/pynets), [pyne-worker](https://github.com/hoox-sh/pyne-worker), [pyne-agent-worker](https://github.com/hoox-sh/pyne-agent-worker), [pyne-lsp / pyne-vscode](https://github.com/hoox-sh/pyne-lsp-vsce), [axis-plugin-boilerplate](https://github.com/hoox-sh/axis-plugin-boilerplate).
+
+---
+
+## License
+
+**SPDX:** `AGPL-3.0-only` · Copyright (C) 2026 jango_blockchained · [LICENSE](./LICENSE) · [NOTICE](./NOTICE).
+
+Educational and research use. Trading involves substantial risk of loss. This is not financial advice.
+
+_Pine Script™_ and _TradingView®_ are trademarks of [TradingView®, Inc.](https://www.tradingview.com/); _Cloudflare®_ is a trademark of Cloudflare, Inc. AXIS IDE is an independent, unofficial extension. It is not affiliated with, authorized by, sponsored by, or endorsed by TradingView®, Inc. or Cloudflare, Inc.
