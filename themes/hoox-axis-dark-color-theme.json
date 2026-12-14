@@ -15,6 +15,9 @@
     "textLink.foreground": "#8b9cff",
     "textLink.activeForeground": "#b7c2ff",
     "textCodeBlock.background": "#0C0E14",
+    "textPreformat.foreground": "#bcc3f7",
+    "textPreformat.background": "#bcc3f71f",
+    "textBlockQuote.border": "#8b9cff99",
     "button.background": "#3d4fd4",
     "button.foreground": "#fbfbfe",
     "button.hoverBackground": "#5566e0",
@@ -100,11 +103,18 @@
     "editorWidget.border": "#1c2230",
     "editorHoverWidget.background": "#0C0E14",
     "editorHoverWidget.border": "#8b9cff55",
+    "editorHoverWidget.foreground": "#bfbdb6",
+    "editorHoverWidget.highlightForeground": "#8b9cff",
+    "editorHoverWidget.statusBarBackground": "#1c2230",
     "editorSuggestWidget.background": "#0A0B10",
     "editorSuggestWidget.border": "#1c2230",
     "editorSuggestWidget.foreground": "#bfbdb6",
     "editorSuggestWidget.selectedBackground": "#8b9cff33",
+    "editorSuggestWidget.selectedForeground": "#bfbdb6",
+    "editorSuggestWidget.selectedIconForeground": "#8b9cff",
     "editorSuggestWidget.highlightForeground": "#8b9cff",
+    "editorSuggestWidget.focusHighlightForeground": "#b7c2ff",
+    "editorSuggestWidgetStatus.foreground": "#9aa3b2",
     "editorGutter.background": "#030304",
     "editorGutter.addedBackground": "#aad94c",
     "editorGutter.modifiedBackground": "#8b9cff",
@@ -112,6 +122,13 @@
     "editorError.foreground": "#f07178",
     "editorWarning.foreground": "#ffb454",
     "editorInfo.foreground": "#39bae6",
+    "editorInlayHint.foreground": "#9aa3b2",
+    "editorInlayHint.background": "#1c223066",
+    "editorInlayHint.parameterForeground": "#8b9cff",
+    "editorGhostText.foreground": "#6d7588",
+    "editorActionList.background": "#0A0B10",
+    "textSeparator.foreground": "#8b9cff66",
+    "quickInputList.focusBackground": "#1c2230",
     "peekView.border": "#8b9cff",
     "peekViewEditor.background": "#030304",
     "peekViewResult.background": "#0A0B10",
@@ -286,6 +303,22 @@
       ],
       "settings": {
         "foreground": "#cacef5"
+      }
+    },
+    {
+      "scope": [
+        "storage.type.qualifier.series.pinescript"
+      ],
+      "settings": {
+        "foreground": "#9d9ea3"
+      }
+    },
+    {
+      "scope": [
+        "storage.type.qualifier.simple.pinescript"
+      ],
+      "settings": {
+        "foreground": "#939fff"
       }
     },
     {

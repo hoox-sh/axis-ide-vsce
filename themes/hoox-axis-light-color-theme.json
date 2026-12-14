@@ -15,6 +15,10 @@
     "textLink.foreground": "#3d4fd4",
     "textLink.activeForeground": "#2a379e",
     "textCodeBlock.background": "#eef1f8",
+    "keybindingLabel.background": "#eef1f8",
+    "textPreformat.foreground": "#2e9e58",
+    "textPreformat.background": "#2e9e581f",
+    "textBlockQuote.border": "#3d4fd499",
     "button.background": "#3d4fd4",
     "button.foreground": "#fbfbfe",
     "button.hoverBackground": "#2f3eb8",
@@ -99,11 +103,18 @@
     "editorWidget.border": "#d5dbe8",
     "editorHoverWidget.background": "#fbfbfe",
     "editorHoverWidget.border": "#3d4fd455",
+    "editorHoverWidget.foreground": "#1a1d27",
+    "editorHoverWidget.highlightForeground": "#3d4fd4",
+    "editorHoverWidget.statusBarBackground": "#eef1f8",
     "editorSuggestWidget.background": "#fbfbfe",
     "editorSuggestWidget.border": "#d5dbe8",
     "editorSuggestWidget.foreground": "#1a1d27",
     "editorSuggestWidget.selectedBackground": "#3d4fd422",
+    "editorSuggestWidget.selectedForeground": "#1a1d27",
+    "editorSuggestWidget.selectedIconForeground": "#3d4fd4",
     "editorSuggestWidget.highlightForeground": "#3d4fd4",
+    "editorSuggestWidget.focusHighlightForeground": "#2a379e",
+    "editorSuggestWidgetStatus.foreground": "#5c6578",
     "editorGutter.background": "#fbfbfe",
     "editorGutter.addedBackground": "#0c7a52",
     "editorGutter.modifiedBackground": "#3d4fd4",
@@ -111,6 +122,13 @@
     "editorError.foreground": "#c4384a",
     "editorWarning.foreground": "#9a6b10",
     "editorInfo.foreground": "#0e7490",
+    "editorInlayHint.foreground": "#5c6578",
+    "editorInlayHint.background": "#d5dbe866",
+    "editorInlayHint.parameterForeground": "#3d4fd4",
+    "editorGhostText.foreground": "#8b93a7",
+    "editorActionList.background": "#fbfbfe",
+    "textSeparator.foreground": "#3d4fd466",
+    "quickInputList.focusBackground": "#e4e8f2",
     "peekView.border": "#3d4fd4",
     "peekViewEditor.background": "#f4f6fb",
     "peekViewResult.background": "#fbfbfe",
@@ -212,6 +230,14 @@
     {
       "scope": ["keyword.other.declaration.pinescript", "storage.type.pinescript", "storage.type.class.pinescript", "storage.type.enum.pinescript", "storage.type.qualifier.pinescript", "storage.modifier.pinescript", "support.type.builtin.pinescript", "entity.name.type.pinescript", "entity.name.type.enum.pinescript", "storage.type"],
       "settings": { "foreground": "#9f704c" }
+    },
+    {
+      "scope": ["storage.type.qualifier.series.pinescript"],
+      "settings": { "foreground": "#189091" }
+    },
+    {
+      "scope": ["storage.type.qualifier.simple.pinescript"],
+      "settings": { "foreground": "#4a59c4" }
     },
     {
       "scope": ["keyword.operator.arithmetic.pinescript", "keyword.operator.assignment.pinescript", "keyword.operator.assignment.compound.pinescript", "keyword.operator.assignment.reassign.pinescript", "keyword.operator.comparison.pinescript", "keyword.operator.logical.pinescript", "keyword.operator.bitwise.pinescript", "keyword.operator.ternary.pinescript", "keyword.operator.history-referencing.pinescript"],
