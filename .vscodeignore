@@ -74,6 +74,7 @@ dist/webview/chart/**
 .github/**
 pack/**
 docs/**
+brand/**
 biome.json
 .editorconfig
 .gitattributes
