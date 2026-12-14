@@ -397,6 +397,10 @@ suite('AXIS IDE Extension Structure', () => {
       fs.existsSync(path.resolve(__dirname, '../../media/agent/axis-ecosystem.md')),
       'agent knowledge pack missing (Docs-owned path)',
     );
+    assert.ok(
+      fs.existsSync(path.resolve(__dirname, '../../media/agent/pine-v6-oop.md')),
+      'pine-v6-oop knowledge pack missing (Docs-owned path)',
+    );
   });
 
   test('contributes expected commands (lightweight inventory)', () => {

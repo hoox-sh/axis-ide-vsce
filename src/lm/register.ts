@@ -52,17 +52,19 @@ import {
   planDataPickPersist,
 } from '../host/data-pick';
 import {
-  AGENT_KNOWLEDGE_REL_PATH,
   LM_COMMAND,
+  AgentKnowledgeEntry,
   assertLmToolsRegistered,
   excerptAgentKnowledge,
   formatSecretsPresence,
   lmToolJsonResult,
+  mergeAgentKnowledgeExcerpts,
   normalizePickDataSource,
   pickDataIsInteractive,
   planConfigUpdates,
   prepareLmTool,
   scrubSettingsSnapshot,
+  selectAgentKnowledgePacks,
   summarizeLastRun,
   type AxisSettingsSnapshot,
   type LmConfigPatch,
@@ -550,19 +552,29 @@ export function registerAxisLanguageModelTools(
   tools.push({
     name: 'axis_agent_knowledge',
     tool: makeTool('axis_agent_knowledge', async (options) => {
-      const input = (options.input ?? {}) as { query?: string; maxChars?: number };
-      const abs = context.asAbsolutePath(AGENT_KNOWLEDGE_REL_PATH);
-      let markdown = '';
-      try {
-        markdown = await readFile(abs, 'utf8');
-      } catch {
-        markdown = '';
+      const input = (options.input ?? {}) as { query?: string; maxChars?: number; pack?: string };
+      const selection = selectAgentKnowledgePacks(input.pack);
+      if (!selection.ok) return textResult(selection);
+      const entries: AgentKnowledgeEntry[] = [];
+      for (const pack of selection.packs) {
+        const abs = context.asAbsolutePath(pack.relPath);
+        let markdown = '';
+        try {
+          markdown = await readFile(abs, 'utf8');
+        } catch {
+          // Pack unreadable on disk — surfaced as `missing` in the merged result.
+          markdown = '';
+        }
+        entries.push({
+          id: pack.id,
+          excerpt: excerptAgentKnowledge(markdown, {
+            query: input.query,
+            maxChars: input.maxChars,
+            path: pack.relPath,
+          }),
+        });
       }
-      const excerpt = excerptAgentKnowledge(markdown, {
-        query: input.query,
-        maxChars: input.maxChars,
-      });
-      return textResult(excerpt);
+      return textResult(mergeAgentKnowledgeExcerpts(input.pack, entries));
     }),
   });
 

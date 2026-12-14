@@ -71,8 +71,30 @@ export function confirmChoiceAllowsRun(
   return choice === 'Run';
 }
 
-/** Packaged knowledge file owned by Docs (oo-spec-1). */
+/** Packaged knowledge file owned by Docs (oo-spec-1). Ecosystem pack stays first. */
 export const AGENT_KNOWLEDGE_REL_PATH = 'media/agent/axis-ecosystem.md';
+
+/** Selectable knowledge packs served by `axis_agent_knowledge`. */
+export type AgentKnowledgePackId = 'ecosystem' | 'pine-v6-oop';
+
+export type AgentKnowledgePack = {
+  id: AgentKnowledgePackId;
+  title: string;
+  relPath: string;
+};
+
+export const AGENT_KNOWLEDGE_PACKS: readonly AgentKnowledgePack[] = [
+  {
+    id: 'ecosystem',
+    title: 'AXIS / HOOX ecosystem + IDE surface',
+    relPath: AGENT_KNOWLEDGE_REL_PATH,
+  },
+  {
+    id: 'pine-v6-oop',
+    title: 'Pine Script v6 indicator & strategy writing (OOP)',
+    relPath: 'media/agent/pine-v6-oop.md',
+  },
+];
 
 /** Default excerpt size for `axis_agent_knowledge`. */
 export const AGENT_KNOWLEDGE_MAX_CHARS = 6_000;
@@ -461,7 +483,7 @@ export const LM_TOOL_CONTRIBUTES: readonly LmToolContribute[] = [
     name: 'axis_agent_knowledge',
     displayName: 'AXIS Agent Knowledge',
     modelDescription:
-      'Read scrubbed excerpts from the packaged AXIS ecosystem knowledge pack (media/agent/axis-ecosystem.md). Docs-owned content for Copilot agents.',
+      'Read scrubbed excerpts from the packaged AXIS knowledge packs in media/agent/. Use pack "pine-v6-oop" for Pine Script v6 OOP indicator/strategy writing, "ecosystem" for the AXIS IDE + HOOX surface. Docs-owned content for Copilot agents.',
     toolReferenceName: 'axis_agent_knowledge',
     canBeReferencedInPrompt: true,
     tags: ['axis', 'docs'],
@@ -474,7 +496,12 @@ export const LM_TOOL_CONTRIBUTES: readonly LmToolContribute[] = [
         },
         maxChars: {
           type: 'number',
-          description: `Max characters to return (default ${AGENT_KNOWLEDGE_MAX_CHARS}).`,
+          description: `Max characters per pack to return (default ${AGENT_KNOWLEDGE_MAX_CHARS}).`,
+        },
+        pack: {
+          type: 'string',
+          enum: ['all', 'ecosystem', 'pine-v6-oop'],
+          description: 'Which knowledge pack to read (default "all").',
         },
       },
       additionalProperties: false,
@@ -968,18 +995,19 @@ export function prepareLmTool(
 }
 
 /**
- * Excerpt the Docs-owned knowledge pack. Scrubs accidental secret-shaped tokens.
+ * Excerpt one Docs-owned knowledge pack. Scrubs accidental secret-shaped tokens.
  * When `query` is set, prefer sections whose heading/body match (case-insensitive).
  */
 export function excerptAgentKnowledge(
   markdown: string,
-  opts?: { query?: string; maxChars?: number },
+  opts?: { query?: string; maxChars?: number; path?: string },
 ): { ok: true; path: string; text: string; truncated: boolean } | { ok: false; error: string } {
   const raw = typeof markdown === 'string' ? markdown : '';
+  const path = opts?.path ?? AGENT_KNOWLEDGE_REL_PATH;
   if (!raw.trim()) {
     return {
       ok: false,
-      error: `Knowledge pack empty or missing at ${AGENT_KNOWLEDGE_REL_PATH} (Docs sibling owns content).`,
+      error: `Knowledge pack empty or missing at ${path} (Docs sibling owns content).`,
     };
   }
   const max = Math.max(
@@ -1001,7 +1029,84 @@ export function excerptAgentKnowledge(
   const scrubbed = scrubSecrets(chosen);
   const truncated = scrubbed.length > max;
   const text = truncated ? `${scrubbed.slice(0, max)}\n…` : scrubbed;
-  return { ok: true, path: AGENT_KNOWLEDGE_REL_PATH, text, truncated };
+  return { ok: true, path, text, truncated };
+}
+
+/** Resolve the `pack` tool input to knowledge packs. Unknown ids error with the known list. */
+export function selectAgentKnowledgePacks(
+  pack?: string,
+): { ok: true; packs: AgentKnowledgePack[] } | { ok: false; error: string } {
+  const raw = typeof pack === 'string' ? pack.trim().toLowerCase() : '';
+  if (!raw || raw === 'all') return { ok: true, packs: [...AGENT_KNOWLEDGE_PACKS] };
+  const packs = AGENT_KNOWLEDGE_PACKS.filter((p) => p.id === raw);
+  if (packs.length === 0) {
+    const known = AGENT_KNOWLEDGE_PACKS.map((p) => p.id).join(' | ');
+    return { ok: false, error: `unknown pack "${pack}" — use: all | ${known}` };
+  }
+  return { ok: true, packs };
+}
+
+export type AgentKnowledgeExcerpt = ReturnType<typeof excerptAgentKnowledge>;
+
+/** One pack's read result, paired with its pack identity for merging. */
+export type AgentKnowledgeEntry = {
+  id: string;
+  excerpt: AgentKnowledgeExcerpt;
+};
+
+export type AgentKnowledgeMerged =
+  | {
+      ok: true;
+      pack: string;
+      packs: Array<{ id: string; path: string; truncated: boolean }>;
+      missing: string[];
+      path: string;
+      text: string;
+      truncated: boolean;
+    }
+  | { ok: false; error: string };
+
+/**
+ * Merge per-pack excerpts into one scrubbed tool result. A missing pack is
+ * listed in `missing` rather than failing the whole call; the call fails only
+ * when no selected pack produced text.
+ */
+export function mergeAgentKnowledgeExcerpts(
+  packInput?: string,
+  entries?: AgentKnowledgeEntry[],
+): AgentKnowledgeMerged {
+  const list = Array.isArray(entries) ? entries : [];
+  const label =
+    typeof packInput === 'string' && packInput.trim() ? packInput.trim().toLowerCase() : 'all';
+  const okEntries: Array<{ id: string; excerpt: Extract<AgentKnowledgeExcerpt, { ok: true }> }> = [];
+  const missing: string[] = [];
+  for (const entry of list) {
+    if (entry.excerpt.ok) okEntries.push({ id: entry.id, excerpt: entry.excerpt });
+    else missing.push(entry.id);
+  }
+  if (okEntries.length === 0) {
+    const attempted = list.map((entry) => entry.id).join(', ');
+    return {
+      ok: false,
+      error: `Knowledge packs empty or missing: ${attempted || 'none selected'} (Docs sibling owns content).`,
+    };
+  }
+  const text = okEntries
+    .map((entry) => `### knowledge pack: ${entry.id} (${entry.excerpt.path})\n${entry.excerpt.text}`)
+    .join('\n\n');
+  return {
+    ok: true,
+    pack: label,
+    packs: okEntries.map((entry) => ({
+      id: entry.id,
+      path: entry.excerpt.path,
+      truncated: entry.excerpt.truncated,
+    })),
+    missing,
+    path: okEntries.length === 1 ? okEntries[0]!.excerpt.path : 'media/agent/*',
+    text,
+    truncated: okEntries.some((entry) => entry.excerpt.truncated),
+  };
 }
 
 /** JSON result helper — always scrubbed text. */

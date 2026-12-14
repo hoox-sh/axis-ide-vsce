@@ -1110,7 +1110,7 @@
       {
         "name": "axis_agent_knowledge",
         "displayName": "AXIS Agent Knowledge",
-        "modelDescription": "Read scrubbed excerpts from the packaged AXIS ecosystem knowledge pack (media/agent/axis-ecosystem.md). Docs-owned content for Copilot agents.",
+        "modelDescription": "Read scrubbed excerpts from the packaged AXIS knowledge packs in media/agent/. Use pack \"pine-v6-oop\" for Pine Script v6 OOP indicator/strategy writing, \"ecosystem\" for the AXIS IDE + HOOX surface. Docs-owned content for Copilot agents.",
         "toolReferenceName": "axis_agent_knowledge",
         "canBeReferencedInPrompt": true,
         "tags": [
@@ -1126,7 +1126,16 @@
             },
             "maxChars": {
               "type": "number",
-              "description": "Max characters to return (default 6000)."
+              "description": "Max characters per pack to return (default 6000)."
+            },
+            "pack": {
+              "type": "string",
+              "enum": [
+                "all",
+                "ecosystem",
+                "pine-v6-oop"
+              ],
+              "description": "Which knowledge pack to read (default \"all\")."
             }
           },
           "additionalProperties": false

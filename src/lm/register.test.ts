@@ -17,6 +17,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { fileURLToPath } from 'node:url';
 import { classifyLmCsvBarsPath } from '../host/csv-bars';
 import {
   LM_COMMAND,
@@ -158,7 +159,8 @@ function resultText(result: LanguageModelToolResult): string {
 function context() {
   return {
     subscriptions: [] as Array<{ dispose(): void }>,
-    asAbsolutePath: (rel: string) => rel,
+    // Knowledge packs resolve against the repo root so invoke tests read the real Docs files.
+    asAbsolutePath: (rel: string) => fileURLToPath(new URL(`../../${rel}`, import.meta.url)),
   };
 }
 
@@ -418,5 +420,39 @@ describe('src/lm invoke path (OK_LM_INVOKE_PATH_2026_11_22)', () => {
         expect.objectContaining({ section: 'axis.chart', key: 'barsPath', value: '' }),
       ]),
     );
+  });
+
+  test('axis_agent_knowledge serves both packs, one pack, and rejects unknown packs', async () => {
+    registerAll();
+    const tool = registered.get('axis_agent_knowledge');
+    if (!tool) throw new Error('missing axis_agent_knowledge');
+
+    const both = await tool.invoke({ input: {} }, cancel);
+    const bothText = resultText(both);
+    expect(bothText).toContain('"ok": true');
+    expect(bothText).toContain('"pack": "all"');
+    expect(bothText).toContain('### knowledge pack: ecosystem');
+    expect(bothText).toContain('### knowledge pack: pine-v6-oop');
+    expect(bothText).toContain('AXIS / HOOX');
+    expect(bothText).toContain('Pine Script');
+
+    const pine = await tool.invoke({ input: { pack: 'pine-v6-oop', query: 'qualifier' } }, cancel);
+    const pineText = resultText(pine);
+    expect(pineText).toContain('"ok": true');
+    expect(pineText).toContain('"path": "media/agent/pine-v6-oop.md"');
+    expect(pineText).toContain('### knowledge pack: pine-v6-oop');
+    expect(pineText).not.toContain('### knowledge pack: ecosystem');
+    expect(pineText).toContain('series int');
+
+    const eco = await tool.invoke({ input: { pack: 'ecosystem', query: 'HOOX' } }, cancel);
+    const ecoText = resultText(eco);
+    expect(ecoText).toContain('"ok": true');
+    expect(ecoText).toContain('"path": "media/agent/axis-ecosystem.md"');
+    expect(ecoText).not.toContain('### knowledge pack: pine-v6-oop');
+
+    const unknown = await tool.invoke({ input: { pack: 'nope' } }, cancel);
+    const unknownText = resultText(unknown);
+    expect(unknownText).toContain('"ok": false');
+    expect(unknownText).toContain('all | ecosystem | pine-v6-oop');
   });
 });

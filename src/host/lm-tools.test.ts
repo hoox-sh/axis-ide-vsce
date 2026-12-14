@@ -9,6 +9,7 @@ import { describe, expect, test } from 'bun:test';
 import { defaultChartDocument } from '../editors/chart-document';
 import { applyDataPickToDoc } from './data-pick';
 import {
+  AGENT_KNOWLEDGE_PACKS,
   AGENT_KNOWLEDGE_REL_PATH,
   LM_LOCAL_COMMAND_DEFAULT,
   LM_LOCAL_PACKAGE_DEFAULT,
@@ -25,6 +26,7 @@ import {
   isLmToolName,
   isRemoteHttpUrl,
   lmToolJsonResult,
+  mergeAgentKnowledgeExcerpts,
   normalizePickDataSource,
   pickDataIsInteractive,
   confirmChoiceAllowsRun,
@@ -33,7 +35,9 @@ import {
   planPickDataSettings,
   prepareLmTool,
   scrubSettingsSnapshot,
+  selectAgentKnowledgePacks,
   summarizeLastRun,
+  type AgentKnowledgeEntry,
   type AxisSettingsSnapshot,
 } from './lm-tools';
 
@@ -507,5 +511,92 @@ describe('lm-tools agent knowledge', () => {
     if (!trunc.ok) return;
     expect(trunc.truncated).toBe(true);
     expect(trunc.text.endsWith('…')).toBe(true);
+  });
+
+  test('pack list pins paths; excerpt reports the per-pack path', () => {
+    const ids = AGENT_KNOWLEDGE_PACKS.map((p) => p.id);
+    expect(ids).toEqual(['ecosystem', 'pine-v6-oop']);
+    expect(AGENT_KNOWLEDGE_PACKS[0]!.relPath).toBe(AGENT_KNOWLEDGE_REL_PATH);
+    expect(AGENT_KNOWLEDGE_PACKS[1]!.relPath).toBe('media/agent/pine-v6-oop.md');
+
+    const custom = excerptAgentKnowledge('# H\n\nbody', { path: 'media/agent/pine-v6-oop.md' });
+    expect(custom.ok).toBe(true);
+    if (!custom.ok) return;
+    expect(custom.path).toBe('media/agent/pine-v6-oop.md');
+  });
+
+  test('selectAgentKnowledgePacks: all, single, case-insensitive, unknown errors', () => {
+    const all = selectAgentKnowledgePacks();
+    expect(all.ok).toBe(true);
+    if (!all.ok) return;
+    expect(all.packs.map((p) => p.id)).toEqual(['ecosystem', 'pine-v6-oop']);
+    expect(selectAgentKnowledgePacks('all').ok).toBe(true);
+    expect(selectAgentKnowledgePacks('   ').ok).toBe(true);
+
+    const one = selectAgentKnowledgePacks('PINE-V6-OOP');
+    expect(one.ok).toBe(true);
+    if (!one.ok) return;
+    expect(one.packs.map((p) => p.id)).toEqual(['pine-v6-oop']);
+
+    const miss = selectAgentKnowledgePacks('nope');
+    expect(miss.ok).toBe(false);
+    if (miss.ok) return;
+    expect(miss.error).toContain('all | ecosystem | pine-v6-oop');
+  });
+
+  test('mergeAgentKnowledgeExcerpts: both, one missing, and all-empty', () => {
+    const good = (id: string, path: string, text: string, truncated = false): AgentKnowledgeEntry => ({
+      id,
+      excerpt: { ok: true, path, text, truncated },
+    });
+    const bad = (id: string): AgentKnowledgeEntry => ({
+      id,
+      excerpt: { ok: false, error: 'missing' },
+    });
+
+    const both = mergeAgentKnowledgeExcerpts('all', [
+      good('ecosystem', AGENT_KNOWLEDGE_REL_PATH, 'eco text'),
+      good('pine-v6-oop', 'media/agent/pine-v6-oop.md', 'pine text', true),
+    ]);
+    expect(both.ok).toBe(true);
+    if (!both.ok) return;
+    expect(both.pack).toBe('all');
+    expect(both.path).toBe('media/agent/*');
+    expect(both.packs).toEqual([
+      { id: 'ecosystem', path: AGENT_KNOWLEDGE_REL_PATH, truncated: false },
+      { id: 'pine-v6-oop', path: 'media/agent/pine-v6-oop.md', truncated: true },
+    ]);
+    expect(both.missing).toEqual([]);
+    expect(both.truncated).toBe(true);
+    expect(both.text).toContain('### knowledge pack: ecosystem');
+    expect(both.text).toContain('### knowledge pack: pine-v6-oop');
+    expect(both.text).toContain('pine text');
+
+    const partial = mergeAgentKnowledgeExcerpts(undefined, [
+      good('pine-v6-oop', 'media/agent/pine-v6-oop.md', 'pine text'),
+      bad('ecosystem'),
+    ]);
+    expect(partial.ok).toBe(true);
+    if (!partial.ok) return;
+    expect(partial.pack).toBe('all');
+    expect(partial.path).toBe('media/agent/pine-v6-oop.md');
+    expect(partial.missing).toEqual(['ecosystem']);
+    expect(partial.truncated).toBe(false);
+
+    const single = mergeAgentKnowledgeExcerpts('ecosystem', [good('ecosystem', AGENT_KNOWLEDGE_REL_PATH, 'eco')]);
+    expect(single.ok).toBe(true);
+    if (!single.ok) return;
+    expect(single.pack).toBe('ecosystem');
+    expect(single.path).toBe(AGENT_KNOWLEDGE_REL_PATH);
+
+    const none = mergeAgentKnowledgeExcerpts('all', [bad('ecosystem'), bad('pine-v6-oop')]);
+    expect(none.ok).toBe(false);
+    if (none.ok) return;
+    expect(none.error).toContain('ecosystem, pine-v6-oop');
+
+    const empty = mergeAgentKnowledgeExcerpts();
+    expect(empty.ok).toBe(false);
+    if (empty.ok) return;
+    expect(empty.error).toContain('none selected');
   });
 });

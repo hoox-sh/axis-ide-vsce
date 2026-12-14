@@ -111,7 +111,7 @@ AXIS is **LM-first**. This extension contributes **13** `#axis_*` tools (`contri
 | `#axis_engine_control` | Local engine status / start / stop / setup / menu |
 | `#axis_secrets_prompt` | Presence or SecretStorage prompts (never key values) |
 | `#axis_desk` | Choose How to Run / walkthrough / statusbar |
-| `#axis_agent_knowledge` | This pack (`media/agent/axis-ecosystem.md`) |
+| `#axis_agent_knowledge` | Knowledge packs in `media/agent/` — this ecosystem pack + the **pine-v6-oop** Pine Script v6 writing skill (`pack` param) |
 
 ---
 
@@ -197,4 +197,4 @@ Body shape (see `src/run/engine-http.ts`):
 
 ## Packaging
 
-This pack **is packaged**. `.vscodeignore` allowlists `!media/agent/` and `!media/agent/**` (after the global `**/*.md` exclude). The 0.5.1 VSIX already ships `media/agent/axis-ecosystem.md` and `media/agent/README.md`. Copilot reads excerpts via `#axis_agent_knowledge`.
+These packs **are packaged**. `.vscodeignore` allowlists `!media/agent/` and `!media/agent/**` (after the global `**/*.md` exclude). Copilot reads excerpts via `#axis_agent_knowledge` — `pack: "ecosystem"` for this file, `pack: "pine-v6-oop"` for the Pine Script v6 OOP indicator/strategy writing skill, default `all` serves both.
