@@ -182,20 +182,20 @@
     "string": "#2e9e58",
     "number": "#c1a069",
     "keyword": "#4a59c4",
-    "operator": "#4f5bac",
+    "operator": "#4a59c4",
     "function": "#4a59c4",
-    "method": "#287949",
+    "method": "#4a59c4",
     "variable": "#1a1b24",
     "parameter": "#1a1b24",
-    "property": "#287949",
-    "type": "#9f704c",
-    "class": "#9f704c",
-    "enum": "#9f704c",
-    "namespace": "#525ca0",
-    "macro": "#5c5f6e",
-    "series": "#189091",
+    "property": "#1a1b24",
+    "type": "#c1a069",
+    "class": "#c1a069",
+    "enum": "#c1a069",
+    "namespace": "#4a59c4",
+    "macro": "#4a59c4",
+    "series": "#c1a069",
     "simple": "#4a59c4",
-    "*.series": "#189091",
+    "*.series": "#c1a069",
     "*.simple": "#4a59c4"
   },
   "tokenColors": [
@@ -225,15 +225,15 @@
     },
     {
       "scope": ["keyword.control.directive.pinescript", "keyword.other.annotation.pinescript", "meta.annotation.version.pinescript", "entity.name.tag.directive.pinescript", "string.unquoted.annotation.pinescript"],
-      "settings": { "foreground": "#5c5f6e", "fontStyle": "italic" }
+      "settings": { "foreground": "#4a59c4", "fontStyle": "italic" }
     },
     {
       "scope": ["keyword.other.declaration.pinescript", "storage.type.pinescript", "storage.type.class.pinescript", "storage.type.enum.pinescript", "storage.type.qualifier.pinescript", "storage.modifier.pinescript", "support.type.builtin.pinescript", "entity.name.type.pinescript", "entity.name.type.enum.pinescript", "storage.type"],
-      "settings": { "foreground": "#9f704c" }
+      "settings": { "foreground": "#c1a069" }
     },
     {
       "scope": ["storage.type.qualifier.series.pinescript"],
-      "settings": { "foreground": "#189091" }
+      "settings": { "foreground": "#c1a069" }
     },
     {
       "scope": ["storage.type.qualifier.simple.pinescript"],
@@ -241,7 +241,7 @@
     },
     {
       "scope": ["keyword.operator.arithmetic.pinescript", "keyword.operator.assignment.pinescript", "keyword.operator.assignment.compound.pinescript", "keyword.operator.assignment.reassign.pinescript", "keyword.operator.comparison.pinescript", "keyword.operator.logical.pinescript", "keyword.operator.bitwise.pinescript", "keyword.operator.ternary.pinescript", "keyword.operator.history-referencing.pinescript"],
-      "settings": { "foreground": "#4f5bac" }
+      "settings": { "foreground": "#4a59c4" }
     },
     {
       "scope": ["support.function.plot.pinescript", "support.function.drawing.pinescript", "support.function.builtin.pinescript", "entity.name.function.call.pinescript", "entity.name.function.pinescript", "support.function"],
@@ -249,11 +249,11 @@
     },
     {
       "scope": ["support.constant.strategy.pinescript", "support.module.pinescript", "entity.name.namespace.import.pinescript"],
-      "settings": { "foreground": "#525ca0" }
+      "settings": { "foreground": "#4a59c4" }
     },
     {
       "scope": ["variable.language.series.pinescript", "variable.language.barstate.pinescript"],
-      "settings": { "foreground": "#189091" }
+      "settings": { "foreground": "#1a1b24" }
     },
     {
       "scope": ["variable.other.pinescript", "variable.other.alias.pinescript", "variable"],
@@ -261,7 +261,7 @@
     },
     {
       "scope": ["punctuation.accessor.dot.pinescript", "punctuation.separator.comma.pinescript", "punctuation.definition.parameters.begin.pinescript", "punctuation.section.parens.begin.pinescript", "punctuation.section.parens.end.pinescript", "punctuation.section.brackets.begin.pinescript", "punctuation.section.brackets.end.pinescript"],
-      "settings": { "foreground": "#5c5f6e" }
+      "settings": { "foreground": "#484b58" }
     }
   ]
 }

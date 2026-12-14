@@ -37,6 +37,19 @@ function foreground(theme: ThemeFile, scope: string): string | undefined {
   return undefined;
 }
 
+/** Every distinct syntax foreground across TextMate rules + semantic tokens. */
+function syntaxPalette(theme: ThemeFile): Set<string> {
+  const out = new Set<string>();
+  for (const rule of theme.tokenColors ?? []) {
+    const fg = rule.settings?.foreground;
+    if (fg) out.add(fg.toLowerCase());
+  }
+  for (const value of Object.values(theme.semanticTokenColors ?? {})) {
+    if (typeof value === 'string') out.add(value.toLowerCase());
+  }
+  return out;
+}
+
 describe('HOOX AXIS color themes', () => {
   test('package contributes a dark and a light theme', () => {
     const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
@@ -73,13 +86,16 @@ describe('HOOX AXIS color themes', () => {
     expect(foreground(theme, 'string.quoted.double.pinescript')).toBe('#bcc3f7');
     expect(foreground(theme, 'constant.numeric.integer.pinescript')).toBe('#cacef5');
     expect(foreground(theme, 'support.function.builtin.pinescript')).toBe('#939fff');
-    expect(foreground(theme, 'variable.language.series.pinescript')).toBe('#9d9ea3');
+    expect(foreground(theme, 'variable.language.series.pinescript')).toBe('#eeeeee');
     expect(foreground(theme, 'comment.line.double-slash.pinescript')).toBe('#7c7d7f');
     expect(theme.semanticTokenColors?.keyword).toBe('#939fff');
     expect(theme.semanticTokenColors?.string).toBe('#bcc3f7');
     expect(theme.semanticTokenColors?.number).toBe('#cacef5');
-    expect(theme.semanticTokenColors?.series).toBe('#9d9ea3');
+    expect(theme.semanticTokenColors?.series).toBe('#cacef5');
     expect(theme.semanticTokenColors?.['*.simple']).toBe('#939fff');
+    // The syntax palette stays small: text, comment, accent, string,
+    // number/type/series, and `na`. New token colors must join one of these.
+    expect(syntaxPalette(theme).size).toBe(6);
   });
 
   test('light theme keeps the same pine scopes on a light surface', () => {
@@ -94,8 +110,10 @@ describe('HOOX AXIS color themes', () => {
     expect(foreground(theme, 'string.quoted.double.pinescript')).toBe('#2e9e58');
     expect(foreground(theme, 'constant.numeric.integer.pinescript')).toBe('#c1a069');
     expect(foreground(theme, 'support.function.builtin.pinescript')).toBe('#4a59c4');
-    expect(foreground(theme, 'variable.language.series.pinescript')).toBe('#189091');
-    expect(theme.semanticTokenColors?.series).toBe('#189091');
+    expect(foreground(theme, 'variable.language.series.pinescript')).toBe('#1a1b24');
+    expect(theme.semanticTokenColors?.series).toBe('#c1a069');
     expect(theme.semanticTokenColors?.keyword).not.toBe('#c4b5fd');
+    // Same six-color budget as the dark theme.
+    expect(syntaxPalette(theme).size).toBe(6);
   });
 });

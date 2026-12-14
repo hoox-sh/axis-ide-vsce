@@ -191,20 +191,20 @@
     "string": "#bcc3f7",
     "number": "#cacef5",
     "keyword": "#939fff",
-    "operator": "#969fe5",
+    "operator": "#939fff",
     "function": "#939fff",
-    "method": "#cacff4",
+    "method": "#939fff",
     "variable": "#eeeeee",
     "parameter": "#eeeeee",
-    "property": "#cacff4",
+    "property": "#eeeeee",
     "type": "#cacef5",
     "class": "#cacef5",
     "enum": "#cacef5",
-    "namespace": "#979fd8",
-    "macro": "#9d9ea3",
-    "series": "#9d9ea3",
+    "namespace": "#939fff",
+    "macro": "#939fff",
+    "series": "#cacef5",
     "simple": "#939fff",
-    "*.series": "#9d9ea3",
+    "*.series": "#cacef5",
     "*.simple": "#939fff"
   },
   "tokenColors": [
@@ -284,7 +284,7 @@
         "string.unquoted.annotation.pinescript"
       ],
       "settings": {
-        "foreground": "#9d9ea3",
+        "foreground": "#939fff",
         "fontStyle": "italic"
       }
     },
@@ -310,7 +310,7 @@
         "storage.type.qualifier.series.pinescript"
       ],
       "settings": {
-        "foreground": "#9d9ea3"
+        "foreground": "#cacef5"
       }
     },
     {
@@ -334,7 +334,7 @@
         "keyword.operator.history-referencing.pinescript"
       ],
       "settings": {
-        "foreground": "#969fe5"
+        "foreground": "#939fff"
       }
     },
     {
@@ -357,7 +357,7 @@
         "entity.name.namespace.import.pinescript"
       ],
       "settings": {
-        "foreground": "#979fd8"
+        "foreground": "#939fff"
       }
     },
     {
@@ -366,7 +366,7 @@
         "variable.language.barstate.pinescript"
       ],
       "settings": {
-        "foreground": "#9d9ea3"
+        "foreground": "#eeeeee"
       }
     },
     {
@@ -390,7 +390,7 @@
         "punctuation.section.brackets.end.pinescript"
       ],
       "settings": {
-        "foreground": "#9d9ea3"
+        "foreground": "#7c7d7f"
       }
     }
   ]
