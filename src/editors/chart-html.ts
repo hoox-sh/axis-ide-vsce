@@ -139,8 +139,6 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
       <button type="button" id="tool-layers" class="chart-toolbar__btn" data-chrome="layers" aria-pressed="false" title="Layers" aria-label="Layers">${axisIconLabel('layers', 'Layers', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
       <button type="button" id="tool-data" class="chart-toolbar__btn" data-chrome="data" aria-pressed="false" title="Data window" aria-label="Data window">${axisIconLabel('data', 'Data', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
       <button type="button" id="tool-legend" class="chart-toolbar__btn" data-chrome="legend" aria-pressed="true" title="Legend" aria-label="Legend">${axisIconLabel('legend', 'Legend', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
-      <button type="button" id="tool-fullscreen" class="chart-toolbar__btn" data-chrome="fullscreen" aria-pressed="false" title="Fullscreen" aria-label="Fullscreen">${axisIconLabel('fullscreen', 'Full', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
-      <button type="button" id="tool-open-source" class="chart-toolbar__btn" data-chrome="open-source" title="Open source" aria-label="Open source">${axisIconLabel('source', 'Source', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
       <button type="button" id="tool-live-safe" class="chart-toolbar__btn" data-chrome="live-safe" aria-pressed="false" hidden title="Hide plots when static lookahead grep fired (not a live-safe proof)" aria-label="Live-safe">${axisIconLabel('live-safe', 'Live-safe', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
       <div id="chart-hud" class="chart-plugins">
         <span id="chart-plot-count" class="chart-plugins__chip" hidden></span>

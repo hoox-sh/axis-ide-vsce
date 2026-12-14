@@ -58,8 +58,6 @@ export const AXIS_ICON_IDS = [
   'text',
   'layers',
   'legend',
-  'fullscreen',
-  'source',
   'live-safe',
   'inputs',
   'strategy',
@@ -133,10 +131,6 @@ const PATHS: Record<AxisIconId, string> = {
     '<path d="M8 2.8 13.2 6 8 9.2 2.8 6z"/><path d="M2.8 8.2 8 11.4l5.2-3.2M2.8 10.4 8 13.6l5.2-3.2"/>',
   legend:
     '<path d="M3.5 4.5h3M3.5 8h3M3.5 11.5h3"/><path d="M8.5 4.5h4M8.5 8h4M8.5 11.5h4"/>',
-  fullscreen:
-    '<path d="M3.5 6V3.5H6M10 3.5h2.5V6M12.5 10v2.5H10M6 12.5H3.5V10"/>',
-  source:
-    '<path d="M5.5 4.5 2.5 8l3 3.5M10.5 4.5l3 3.5-3 3.5"/>',
   'live-safe':
     '<path d="M8 2.8 13 5v3.2c0 3.2-2.1 5.2-5 6-2.9-.8-5-2.8-5-6V5z"/>',
   inputs:

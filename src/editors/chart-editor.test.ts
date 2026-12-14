@@ -8,7 +8,6 @@ import { join } from 'node:path';
 import { notifyChart, resetChartBusForTests } from '../run/chart-bus';
 import { clearScriptSourceCacheForTests } from '../host/script-source';
 import { encode, VIEW_TO_HOST } from '../protocol';
-import { handleChartWebviewMessage } from './chart-messages';
 import { resetChartViewportForTests, resolveRunContext } from '../run/run-context';
 
 class Uri {
@@ -345,48 +344,6 @@ describe('chart editor host fixes', () => {
     }
   });
 
-  test('chart.fullscreen is its own kind and toggles Zen Mode', async () => {
-    const msg = encode(VIEW_TO_HOST.ChartFullscreen, {});
-    const handled = handleChartWebviewMessage(msg, () => {
-      throw new Error('fullscreen must not rebuild the chart session');
-    });
-    expect(handled.kind).toBe('fullscreen');
-    expect(editor.CHART_FULLSCREEN_COMMAND).toBe('workbench.action.toggleZenMode');
-
-    const dir = mkdtempSync(join(tmpdir(), 'axis-zen-'));
-    const ext = mkdtempSync(join(tmpdir(), 'axis-zen-ext-'));
-    try {
-      mkdirSync(join(ext, 'dist', 'webview', 'chart'), { recursive: true });
-      writeFileSync(join(ext, 'dist', 'webview', 'chart', 'main.js'), '');
-      const path = join(dir, 'chart.axis.json');
-      files.set(path, text('{"schema":"axis.chart.v1","symbol":"BTC/USDT","historyBars":8}'));
-      windowStub.activeColorTheme = { kind: 2 };
-      windowStub.showErrorMessage = () => {};
-      let provider: RegisteredChartEditor | undefined;
-      windowStub.registerCustomEditorProvider = (_id, next) => {
-        provider = next as RegisteredChartEditor;
-        return { dispose() {} };
-      };
-      const reg = editor.registerChartEditorProvider({ extensionUri: Uri.file(ext) } as never);
-      const doc = await editor.AxisChartDocument.create(Uri.file(path), undefined);
-      const sink = messageSink();
-      if (!provider) throw new Error('provider was not registered');
-      await provider.resolveCustomEditor(doc, sink.panel, token);
-      executedCommands.length = 0;
-      sink.send(msg);
-      sink.send(msg);
-      expect(executedCommands).toEqual([
-        'workbench.action.toggleZenMode',
-        'workbench.action.toggleZenMode',
-      ]);
-      sink.dispose();
-      reg.dispose();
-      doc.dispose();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-      rmSync(ext, { recursive: true, force: true });
-    }
-  });
 });
 
 type RegisteredChartEditor = {

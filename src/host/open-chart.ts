@@ -49,9 +49,6 @@ export const PINE_FILE_SUFFIXES = [
 export const OPEN_CHART_NO_PINE_MESSAGE =
   'AXIS: needs an active Pine Script™ file (.pyne / .pine). Open a script, then run it again.';
 
-/** Webview `drawing.setTool` value — host opens the sibling Pine source. */
-export const OPEN_CHART_SOURCE_TOOL = 'open-source';
-
 const AXIS_JSON_SUFFIX = '.axis.json';
 
 /** Where Run Script creates the `*.axis.json` chart workspace. */

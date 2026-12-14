@@ -6,6 +6,8 @@ extracted from the AXIS monorepo with its commit history preserved.
 
 ## [Unreleased]
 
+- **Chart toolbar: Fullscreen and Source buttons removed.** The top bar no longer shows the Fullscreen toggle (it asked the host for Zen Mode) or the Source button (it opened the sibling Pine file beside the chart). The `chart.fullscreen` message type, its host handler, the `drawing.setTool` `open-source` branch, and the now-unused icons are gone. The toolbar keeps Layers, Data, Legend, and the hidden Live-safe toggle.
+
 - **Inputs dialog: inline help + view overlays.** The `?` tooltip button now sits on the input row instead of wrapping under it (the value flexes; the color swatch stays fixed), matching TradingView's inline help. New **Info** and **Groups** toggles (persisted per webview) add a per-input meta line (type, default, range/step, options, group, inline, display, confirm) and a numbered group gutter overlay with outlines; the Groups toggle is disabled when the script declares no groups.
 
 - **Compare Engines removed.** The command, its desk button, the Copilot `axis_compare_engines` tool, and the divergence-marker pipeline (protocol field, webview normalization and markers, empty-hint input) are gone. LM tools drop to eleven; `src/run/compare-engines.ts` and its tests are deleted.

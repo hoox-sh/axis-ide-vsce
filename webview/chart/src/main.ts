@@ -76,7 +76,6 @@ const placer = createDrawingPlacer();
 let pendingTextPoint: ChartPoint | null = null;
 let textInputEl: HTMLInputElement | null = null;
 const hiddenPlots = new Set<string>();
-const OPEN_SOURCE_TOOL = 'open-source';
 /** Hide overlays when static lookahead grep fired. Not a live-safe proof. */
 let liveSafe = false;
 /** Skip rebuilding inputs while the host payload is unchanged (keeps typed edits). */
@@ -154,7 +153,6 @@ function postRequestReload(api: VsCodeApi): void {
 /**
  * Ask the host to run the existing `axis.stopRun` command.
  * `drawing.setTool` is the view→host channel this webview already posts.
- * The host today acts only when `tool` is `open-source`.
  */
 function postStopRun(api: VsCodeApi): void {
   if (disposed) return;
@@ -192,20 +190,6 @@ function syncStopButton(busy: boolean): void {
   const chip = document.getElementById('chart-run-status');
   if (chip) toolbar.insertBefore(btn, chip);
   else toolbar.append(btn);
-}
-
-function postSetTool(api: VsCodeApi, tool: string): void {
-  if (disposed) return;
-  try {
-    api.postMessage({
-      v: PROTOCOL_VERSION,
-      type: 'drawing.setTool',
-      payload: { tool },
-      ts: Date.now(),
-    });
-  } catch {
-    // host may be gone
-  }
 }
 
 function postViewport(api: VsCodeApi): void {
@@ -525,28 +509,6 @@ function toggleLegend(): void {
   const btn = document.getElementById('tool-legend');
   btn?.setAttribute('aria-pressed', legend.hidden ? 'false' : 'true');
   btn?.classList.toggle('is-active', !legend.hidden);
-}
-
-/**
- * Toolbar Fullscreen. DOM fullscreen cannot enlarge the workbench, so the
- * click asks the host to toggle Zen Mode and flips the pressed state itself.
- * Label stays "Full" / "Fullscreen" — aria-pressed carries the on/off state.
- */
-function toggleFullscreen(api: VsCodeApi, btn: HTMLElement): void {
-  const pressed = btn.getAttribute('aria-pressed') !== 'true';
-  btn.setAttribute('aria-pressed', pressed ? 'true' : 'false');
-  btn.classList.toggle('is-active', pressed);
-  if (disposed) return;
-  try {
-    api.postMessage({
-      v: PROTOCOL_VERSION,
-      type: 'chart.fullscreen',
-      payload: {},
-      ts: Date.now(),
-    });
-  } catch {
-    // host may be gone
-  }
 }
 
 function applyHiddenPlots(): void {
@@ -2223,14 +2185,6 @@ function onToolbarClick(event: Event): void {
       toggleLegend();
       return;
     }
-    if (action === 'fullscreen') {
-      toggleFullscreen(apiRef, chromeBtn);
-      return;
-    }
-    if (action === 'open-source') {
-      postSetTool(apiRef, OPEN_SOURCE_TOOL);
-      return;
-    }
     if (action === 'live-safe') {
       liveSafe = !liveSafe;
       paintView();
@@ -2323,8 +2277,7 @@ function onToolbarClick(event: Event): void {
     trigger?.focus({ preventScroll: true, focusVisible: keyboard } as FocusOptions);
   }
   // Drawing tools are local-only UI state (placer + data-axis-tool).
-  // The host only acts on drawing.setTool for OPEN_CHART_SOURCE_TOOL ('open-source');
-  // tool posts are intentionally NOT sent to avoid a silent no-op.
+  // Tool posts are intentionally NOT sent to avoid a silent no-op.
   redrawOverlay();
 }
 

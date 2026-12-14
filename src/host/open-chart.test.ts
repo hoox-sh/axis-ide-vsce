@@ -19,7 +19,6 @@
 import { describe, expect, test } from 'bun:test';
 import { CHART_SCHEMA, parseChartDocument } from '../editors/chart-document';
 import {
-  OPEN_CHART_SOURCE_TOOL,
   OPEN_CHART_VIEW_COLUMN_ACTIVE,
   chartSourceFromScripts,
   defaultChartDocumentForPine,
@@ -214,7 +213,6 @@ describe('openChart sibling helper', () => {
     expect(siblingPineCandidates('/w/rsi.pyne')).toEqual([]);
     expect(siblingPineCandidates('.axis.json')).toEqual([]);
     expect(siblingPineCandidates('')).toEqual([]);
-    expect(OPEN_CHART_SOURCE_TOOL).toBe('open-source');
   });
 
   test('chartSourceFromScripts resolves ./name.pyne and rejects traversal', () => {

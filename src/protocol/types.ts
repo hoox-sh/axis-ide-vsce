@@ -68,8 +68,6 @@ export const VIEW_TO_HOST = {
   ChartApplyInputs: 'chart.applyInputs',
   ChartBarBreakpoint: 'chart.barBreakpoint',
   ChartSelectTrade: 'chart.selectTrade',
-  /** Toolbar Fullscreen. Host toggles Zen Mode; not a drawing tool. */
-  ChartFullscreen: 'chart.fullscreen',
   ResultsFocus: 'results.focus',
   ResultsReady: 'results.ready',
   StudioReady: 'studio.ready',
@@ -120,7 +118,6 @@ export const SECTION_6_MESSAGE_TYPES: readonly MessageType[] = [
   HOST_TO_VIEW.ChartDebugCursor,
   VIEW_TO_HOST.ChartBarBreakpoint,
   VIEW_TO_HOST.ChartSelectTrade,
-  VIEW_TO_HOST.ChartFullscreen,
 ];
 
 export const HOST_TO_VIEW_TYPES: ReadonlySet<string> = new Set(Object.values(HOST_TO_VIEW));
@@ -329,9 +326,6 @@ export interface ChartSelectTradePayload {
   barIndex: number;
 }
 
-/** Toolbar Fullscreen → host: toggle Zen Mode. Empty object on the wire. */
-export type ChartFullscreenPayload = Record<string, never>;
-
 /** Payload map keyed by message-type constants (no duplicated wire strings). */
 export type PayloadByType = {
   [HOST_TO_VIEW.ChartInit]: ChartInitPayload;
@@ -358,7 +352,6 @@ export type PayloadByType = {
   [HOST_TO_VIEW.ChartDebugCursor]: ChartDebugCursorPayload;
   [VIEW_TO_HOST.ChartBarBreakpoint]: ChartBarBreakpointPayload;
   [VIEW_TO_HOST.ChartSelectTrade]: ChartSelectTradePayload;
-  [VIEW_TO_HOST.ChartFullscreen]: ChartFullscreenPayload;
 };
 
 export interface ProtocolError {

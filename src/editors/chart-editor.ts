@@ -34,8 +34,6 @@ import {
   type WebviewPanel,
   EventEmitter,
   Uri as UriClass,
-  ViewColumn,
-  commands,
   window,
   workspace,
 } from 'vscode';
@@ -74,19 +72,16 @@ import {
 import { buildChartWebviewHtml } from './chart-html';
 import { handleChartWebviewMessage } from './chart-messages';
 import {
-  OPEN_CHART_SOURCE_TOOL,
   PINE_LANGUAGE_ID,
   dirOfPath,
   isPineFilePath,
-  resolveChartSourcePath,
-  siblingPineCandidates,
 } from '../host/open-chart';
 import { errorMessage } from '../shared/guards';
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
-/** Open custom-editor documents — data pick / open-source without a studio. */
+/** Open custom-editor documents — data pick without a studio. */
 const openChartDocuments = new Map<string, AxisChartDocument>();
 
 /**
@@ -358,40 +353,6 @@ function readAllowPyodide(): boolean {
   } catch {
     return ALLOW_PYODIDE_DEFAULT;
   }
-}
-
-async function openChartSource(document: AxisChartDocument): Promise<void> {
-  const fsPath = document.uri.scheme === 'file' ? document.uri.fsPath : '';
-  if (!fsPath) {
-    void window.showErrorMessage('AXIS: Open source needs a file-backed chart.');
-    return;
-  }
-  const baseDir = document.documentData.sourceFile ? dirOfPath(document.documentData.sourceFile) : undefined;
-  const preferred = resolveChartSourcePath(fsPath, document.documentData.scripts, baseDir);
-  const fallback = document.documentData.sourceFile
-    ? [document.documentData.sourceFile]
-    : siblingPineCandidates(fsPath);
-  const candidates = [
-    ...(preferred ? [preferred] : []),
-    ...fallback,
-  ];
-  const seen = new Set<string>();
-  for (const candidate of candidates) {
-    if (seen.has(candidate)) continue;
-    seen.add(candidate);
-    try {
-      const uri = UriClass.file(candidate);
-      await workspace.fs.stat(uri);
-      await window.showTextDocument(uri, {
-        viewColumn: ViewColumn.Beside,
-        preview: false,
-      });
-      return;
-    } catch {
-      // try next suffix
-    }
-  }
-  void window.showErrorMessage('AXIS: No sibling Pine source found for this chart.');
 }
 
 function getChartHtml(webview: Webview, extensionUri: Uri): string {
@@ -898,9 +859,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
         return;
       }
       if (result.kind === 'setTool') {
-        if (result.tool === OPEN_CHART_SOURCE_TOOL) {
-          void openChartSource(document);
-        } else if (result.tool === CHART_STOP_RUN_TOOL) {
+        if (result.tool === CHART_STOP_RUN_TOOL) {
           try {
             this.onStopRun?.();
           } catch {
@@ -969,17 +928,6 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
           this.onSelectTrade?.(result.barIndex);
         } catch {
           // debug session must not tear down the editor
-        }
-        return;
-      }
-      if (result.kind === 'fullscreen') {
-        // DOM requestFullscreen cannot enlarge the workbench. Zen Mode can.
-        try {
-          void Promise.resolve(commands.executeCommand(CHART_FULLSCREEN_COMMAND)).catch(() => {
-            // zen toggle must not tear down the editor
-          });
-        } catch {
-          // zen toggle must not tear down the editor
         }
         return;
       }
@@ -1125,12 +1073,6 @@ export function postChartReload(
 
 /** Webview `drawing.setTool` value — host runs the existing `axis.stopRun` command. */
 export const CHART_STOP_RUN_TOOL = 'axis.stopRun';
-
-/**
- * Chart toolbar Fullscreen. `requestFullscreen` inside the webview cannot
- * enlarge the workbench; Zen Mode hides the side bar, panel, and activity bar.
- */
-export const CHART_FULLSCREEN_COMMAND = 'workbench.action.toggleZenMode';
 
 /** Register `axis.chart` CustomEditorProvider (editable, not Readonly). */
 export type ChartEditorProviderOptions = {

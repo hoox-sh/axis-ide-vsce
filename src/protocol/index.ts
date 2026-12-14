@@ -46,7 +46,6 @@ export {
   type ChartApplyInputsPayload,
   type ChartBarBreakpointPayload,
   type ChartSelectTradePayload,
-  type ChartFullscreenPayload,
   type ChartDebugCursorPayload,
   type ChartRequestReloadPayload,
   type ChartThemePayload,

@@ -95,7 +95,6 @@ const SAMPLES: { [K in MessageType]: PayloadByType[K] } = {
   [HOST_TO_VIEW.ChartDebugCursor]: { barIndex: 3 },
   [VIEW_TO_HOST.ChartBarBreakpoint]: { barIndex: 3 },
   [VIEW_TO_HOST.ChartSelectTrade]: { barIndex: 3 },
-  [VIEW_TO_HOST.ChartFullscreen]: {},
 };
 
 afterEach(() => {
@@ -115,7 +114,7 @@ describe('axis.webview.v1 protocol', () => {
   test('ALL_MESSAGE_TYPES matches frozen design §6 golden list', () => {
     expect([...ALL_MESSAGE_TYPES].sort()).toEqual([...SECTION_6_MESSAGE_TYPES].sort());
     expect(new Set(ALL_MESSAGE_TYPES).size).toBe(ALL_MESSAGE_TYPES.length);
-    expect(ALL_MESSAGE_TYPES.length).toBe(25);
+    expect(ALL_MESSAGE_TYPES.length).toBe(24);
   });
 
   test('round-trip encode→decode for every message type', () => {
@@ -792,9 +791,6 @@ describe('decode reject paths', () => {
       { type: VIEW_TO_HOST.ChartBarBreakpoint, payload: { barIndex: 'x' }, tip: 'barIndex' },
       { type: VIEW_TO_HOST.ChartSelectTrade, payload: null, tip: 'object' },
       { type: VIEW_TO_HOST.ChartSelectTrade, payload: { barIndex: 'x' }, tip: 'barIndex' },
-      { type: VIEW_TO_HOST.ChartFullscreen, payload: null, tip: 'object' },
-      { type: VIEW_TO_HOST.ChartFullscreen, payload: [], tip: 'object' },
-      { type: VIEW_TO_HOST.ChartFullscreen, payload: { x: 1 }, tip: 'empty' },
       { type: VIEW_TO_HOST.ResultsFocus, payload: null, tip: 'object' },
       { type: VIEW_TO_HOST.ResultsFocus, payload: { runId: 1 }, tip: 'runId' },
       { type: VIEW_TO_HOST.ResultsReady, payload: null, tip: 'object' },
@@ -893,7 +889,6 @@ describe('encode reject paths', () => {
 
   test('throws when empty payloads carry keys', () => {
     expect(() => encode(VIEW_TO_HOST.ChartRequestReload, { x: 1 } as never)).toThrow(/empty/);
-    expect(() => encode(VIEW_TO_HOST.ChartFullscreen, { x: 1 } as never)).toThrow(/empty/);
     expect(() => encode(VIEW_TO_HOST.ResultsReady, { x: 1 } as never)).toThrow(/empty/);
   });
 
