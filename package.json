@@ -62,7 +62,6 @@
     "onCustomEditor:axis.chart",
     "onCommand:axis.runScript",
     "onCommand:axis.runScriptSilent",
-    "onCommand:axis.compareEngines",
     "onCommand:axis.secrets.setProKey",
     "onCommand:axis.secrets.setWorkerKey",
     "onCommand:axis.secrets.clear",
@@ -232,12 +231,6 @@
         "command": "axis.runScriptSilent",
         "title": "Run Script (Silent)",
         "category": "AXIS"
-      },
-      {
-        "command": "axis.compareEngines",
-        "title": "Compare Engines",
-        "category": "AXIS",
-        "icon": "$(diff)"
       },
       {
         "command": "axis.secrets.setProKey",
@@ -718,25 +711,6 @@
               "description": "When true, surface errors to the user (Run Script). When false, silent."
             }
           },
-          "additionalProperties": false
-        }
-      },
-      {
-        "name": "axis_compare_engines",
-        "displayName": "AXIS Compare Engines",
-        "modelDescription": "Run the same active Pine/PYNE script on two engines with the same bars (default hosted vs pyodide; else hosted vs local). Returns a scrubbed divergence summary (counts + first N points; never secrets or full plot arrays) and paints disagreement markers on the chart.",
-        "toolReferenceName": "axis_compare_engines",
-        "canBeReferencedInPrompt": true,
-        "userDescription": "Compare the active script across two AXIS engines and mark divergences on the chart.",
-        "tags": [
-          "axis",
-          "pyne",
-          "run",
-          "compare"
-        ],
-        "inputSchema": {
-          "type": "object",
-          "properties": {},
           "additionalProperties": false
         }
       },

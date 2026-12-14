@@ -135,7 +135,6 @@ describe('host chrome manifest (P0 Stop / when / output / P1 capabilities)', () 
     const names = (contrib.languageModelTools ?? []).map((t) => t.name);
     expect(names).toEqual([
       'axis_run_script',
-      'axis_compare_engines',
       'axis_stop_run',
       'axis_show_run_output',
       'axis_pick_data',

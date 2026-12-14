@@ -9,7 +9,6 @@ const base: EmptyHintInput = {
   plotCount: 0,
   engineDrawingCount: 0,
   hasStrategy: false,
-  hasDivergence: false,
   runBusy: false,
   hostError: false,
 };
@@ -27,7 +26,6 @@ describe('emptyHintState', () => {
     expect(emptyHintState({ ...base, plotCount: 1 }).visible).toBe(false);
     expect(emptyHintState({ ...base, engineDrawingCount: 1 }).visible).toBe(false);
     expect(emptyHintState({ ...base, hasStrategy: true }).visible).toBe(false);
-    expect(emptyHintState({ ...base, hasDivergence: true }).visible).toBe(false);
   });
 
   test('hides while a run is in flight or an error is showing', () => {

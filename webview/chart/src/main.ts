@@ -1627,7 +1627,6 @@ function syncEmptyHint(): void {
     plotCount: state.plots.length,
     engineDrawingCount: state.engineDrawings.length,
     hasStrategy: Boolean(state.strategy),
-    hasDivergence: Boolean(state.divergence),
     runBusy,
     hostError: Boolean(state.hostError),
   });

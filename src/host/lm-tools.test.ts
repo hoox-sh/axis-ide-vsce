@@ -91,9 +91,8 @@ describe('lm-tools inventory', () => {
     expect(contrib.languageModelTools).toEqual([...LM_TOOL_CONTRIBUTES]);
     const names = (contrib.languageModelTools as Array<{ name?: string }>).map((t) => t.name);
     expect(names).toEqual([...LM_TOOL_NAMES]);
-    expect(names).toContain('axis_compare_engines');
     expect(names).toContain('axis_inspect_trade');
-    expect(names).toHaveLength(12);
+    expect(names).toHaveLength(11);
   });
 
   test('settable keys cover engine/data/chart chrome settings', () => {
@@ -348,7 +347,6 @@ describe('lm-tools pick data helpers', () => {
 describe('lm-tools prepareInvocation policy', () => {
   test('run / clear / remote settings confirm; reads do not', () => {
     expect(prepareLmTool('axis_run_script', {}).confirmation?.title).toContain('Run');
-    expect(prepareLmTool('axis_compare_engines', {}).confirmation?.title).toContain('Compare');
     expect(prepareLmTool('axis_stop_run', {}).confirmation).toBeUndefined();
     expect(prepareLmTool('axis_show_run_output', {}).invocationMessage).toContain('output');
     expect(prepareLmTool('axis_get_status', {}).confirmation).toBeUndefined();

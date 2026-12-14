@@ -799,7 +799,7 @@ function toSeconds(t: number): number {
 /**
  * Strategy entry/exit markers for the candle series.
  * Falls back to `barIndex` → `bars[i].time` (via `times` when present) when a
- * trade carries no time, mirroring {@link divergenceMarkersFromState}.
+ * trade carries no time.
  */
 export function strategyMarkersFromTrades(
   strategy: StrategyView | undefined,
@@ -826,38 +826,6 @@ export function strategyMarkersFromTrades(
       color: isEntry ? (isShort ? AXIS_DOWN : AXIS_UP) : AXIS_WARN,
       shape: isEntry ? (isShort ? 'arrowDown' : 'arrowUp') : 'circle',
       text: t.id,
-    });
-  }
-  return out;
-}
-
-/** Multi-engine divergence markers (price pane). Uses point.time or bar index. */
-export function divergenceMarkersFromState(
-  bars: ChartBar[],
-  divergence: { points: Array<{ barIndex: number; time?: number; kind: string; key: string }> } | undefined,
-  times?: number[],
-): SeriesMarker<UTCTimestamp>[] {
-  if (!divergence?.points?.length) return [];
-  const out: SeriesMarker<UTCTimestamp>[] = [];
-  for (const p of divergence.points) {
-    let time: number | undefined =
-      typeof p.time === 'number' && Number.isFinite(p.time) ? p.time : undefined;
-    if (time === undefined) {
-      const idx = Math.trunc(p.barIndex);
-      if (times && typeof times[idx] === 'number' && Number.isFinite(times[idx]!)) {
-        time = times[idx]!;
-      } else if (bars[idx] && Number.isFinite(bars[idx]!.time)) {
-        time = bars[idx]!.time;
-      }
-    }
-    if (time === undefined || !Number.isFinite(time)) continue;
-    if (time > 1e11) time = Math.round(time / 1000);
-    out.push({
-      time: time as UTCTimestamp,
-      position: p.kind === 'event' ? 'aboveBar' : 'belowBar',
-      color: AXIS_WARN,
-      shape: 'square',
-      text: p.kind === 'event' ? 'Evt' : '≠',
     });
   }
   return out;
@@ -1639,7 +1607,6 @@ export function createChartPainter(host: HTMLElement): ChartPainter {
         const markers = [
           ...strategyMarkersFromTrades(state.strategy, state.bars, state.times),
           ...shapeMarkersFromPlots(state.bars, state.plots, state.times),
-          ...divergenceMarkersFromState(state.bars, state.divergence, state.times),
         ];
         if (!markersApi) {
           try {

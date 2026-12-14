@@ -156,15 +156,11 @@ import {
   chartFullFromRunResult,
   checkEngineEndpoint,
   createPyodideCalculator,
-  diffEngineResults,
   listLastChartFulls,
   ensureStandalonePython,
   installPynescriptRuntime,
   loadPyodideRuntime,
   notifyChart,
-  pickComparePair,
-  pickPaintResult,
-  pyodideCompareRunRequest,
   postEngineRun,
   provisionLocalEngine,
   resolveLocalEnginePackage,
@@ -172,9 +168,7 @@ import {
   resolveRunContext,
   resolveRuntimeTarget,
   scrubSecrets,
-  summarizeCompareReport,
   venvConsoleScript,
-  withDivergence,
   withLookahead,
   type EngineRunResult,
   type ProvisionCommandResult,
@@ -235,7 +229,6 @@ import {
 export const COMMANDS = {
   runScript: 'axis.runScript',
   runScriptSilent: 'axis.runScriptSilent',
-  compareEngines: 'axis.compareEngines',
   setProKey: 'axis.secrets.setProKey',
   setWorkerKey: 'axis.secrets.setWorkerKey',
   clearSecrets: 'axis.secrets.clear',
@@ -2150,332 +2143,6 @@ async function copyStrategyCsvCommand(): Promise<void> {
   }
 }
 
-async function compareEnginesCommand(showErrors = true): Promise<Record<string, unknown>> {
-  return compareEnginesCore({ showErrors });
-}
-
-/**
- * Same script + same bars on two engines; paint primary (or secondary) + divergence markers.
- * Returns a scrubbed summary suitable for Copilot tools.
- */
-async function compareEnginesCore(opts: {
-  showErrors: boolean;
-  token?: CancellationToken;
-}): Promise<Record<string, unknown>> {
-  const { showErrors } = opts;
-  if (deactivated) {
-    return { ok: false, error: 'AXIS IDE deactivated' };
-  }
-  if (!pyneLanguageInstalled()) {
-    const err =
-      'AXIS: PYNE Language Support (hoox-sh.pyne) is not installed. Hover/diagnostics will be dead until you install it.';
-    if (showErrors) warnIfPyneBelowRecommended();
-    return { ok: false, error: err };
-  }
-  let myGen = 0;
-  let markedRunning = false;
-  try {
-    const activeDoc = window.activeTextEditor?.document;
-    // A focused chart is a custom editor: resolve its coupled script instead
-    // of failing with "no Pine editor".
-    const chartUri = activeDoc ? undefined : activeChartUri();
-    const chartDoc = chartUri ? openChartDocumentData(chartUri) : undefined;
-    const chartSource =
-      chartUri && chartDoc ? resolveChartScriptSource(chartDoc, chartUri.fsPath) : undefined;
-    const pineDoc =
-      activeDoc &&
-      (activeDoc.languageId === PINE_LANGUAGE_ID ||
-        (activeDoc.uri.scheme === 'file' && isPineFilePath(activeDoc.uri.fsPath)))
-        ? activeDoc
-        : undefined;
-    if (!pineDoc && !(chartSource && isPineFilePath(chartSource.path))) {
-      const err = chartUri ? RUN_NO_CHART_SCRIPT_MESSAGE : RUN_NO_PINE_MESSAGE;
-      if (showErrors) void window.showErrorMessage(err);
-      return { ok: false, error: err };
-    }
-    const script = pineDoc ? pineDoc.getText() : (chartSource?.text ?? '');
-    if (script.trim().length === 0) {
-      if (showErrors) void window.showErrorMessage(RUN_EMPTY_PINE_MESSAGE);
-      return { ok: false, error: RUN_EMPTY_PINE_MESSAGE };
-    }
-    if (!secrets || !orchestrator || !runOutput) {
-      const err = 'AXIS: Compare Engines is not ready (activate incomplete).';
-      if (showErrors) void window.showErrorMessage(err);
-      return { ok: false, error: err };
-    }
-    const secretStore = secrets;
-    const runOrch = orchestrator;
-    const output = runOutput;
-
-    const settings = readEngineSettings();
-    const localCmd =
-      String(settings.localCommand ?? '').trim() || LOCAL_ENGINE_DEFAULT_COMMAND;
-    const pair = pickComparePair({
-      allowPyodide: settings.allowPyodide === true,
-      localReady:
-        localEngineProvisioned() || localCmd !== LOCAL_ENGINE_DEFAULT_COMMAND,
-    });
-    if (!pair.ok) {
-      const err = scrubSecrets(pair.error);
-      output.appendLine(err);
-      if (showErrors) void window.showErrorMessage(err);
-      return { ok: false, error: err };
-    }
-
-    const pinePath =
-      pineDoc?.uri.scheme === 'file' ? pineDoc.uri.fsPath : (chartSource?.path ?? '');
-    if (pineDoc && pinePath) {
-      try {
-        await ensureSiblingChart(pinePath, pineDoc);
-      } catch {
-        // compare still proceeds
-      }
-    }
-    let chartJson: string | null = null;
-    if (chartDoc) {
-      try {
-        chartJson = JSON.stringify(chartDoc);
-      } catch {
-        chartJson = null;
-      }
-    } else if (pinePath) {
-      chartJson = await readSiblingChartJson(pinePath);
-    }
-    if (deactivated) return { ok: false, reason: 'aborted', error: 'aborted' };
-
-    const endpointCheck = checkEngineEndpoint(settings.endpoint, {
-      allowRemote: settings.allowRemote,
-    });
-    if (!endpointCheck.ok) {
-      const err = scrubSecrets(endpointCheck.error);
-      output.appendLine(err);
-      if (showErrors) void window.showErrorMessage(err);
-      return { ok: false, error: err };
-    }
-    const endpoint = endpointCheck.endpoint;
-
-    // Compare always runs one side on the hosted engine; ask once per host.
-    const consent = await ensureHostedConsent(endpoint, true);
-    if (consent !== 'run') {
-      return { ok: false, reason: 'aborted', error: 'aborted' };
-    }
-
-    const signal = beginCommandAbort();
-    myGen = runGuard.bump();
-    markedRunning = true;
-    setRunRunning(true);
-    publishRunChrome('running', myGen);
-    const token = opts.token;
-    if (token) {
-      if (token.isCancellationRequested) {
-        try {
-          commandAbort?.abort();
-        } catch {}
-        publishRunChrome('stopped', myGen);
-        return { ok: false, reason: 'aborted', error: 'aborted' };
-      }
-      token.onCancellationRequested(() => {
-        try {
-          commandAbort?.abort();
-        } catch {}
-      });
-    }
-
-    const resolved = await resolveRunContext(chartJson, {
-      historyBarsSetting: settings.historyBarsSetting,
-      engineId: pair.primary,
-      activeEngineId: undefined,
-      endpoint,
-      useMockBars: settings.useMockBars,
-      datafeedSource: settings.datafeedSource,
-      defaultExchange: settings.datafeedExchange,
-      signal,
-      chartDir: pinePath ? joinPath(pinePath, '..') : undefined,
-      workspaceRoot: workspace.workspaceFolders?.[0]?.uri.fsPath,
-      scriptSource: script,
-    });
-    if (deactivated) return { ok: false, reason: 'aborted', error: 'aborted' };
-    if (!resolved.ok) {
-      if (resolved.reason === 'aborted') {
-        publishRunChrome('stopped', myGen);
-        return { ok: false, reason: 'aborted', error: 'aborted' };
-      }
-      const err = scrubSecrets(resolved.error);
-      output.appendLine(err);
-      if (showErrors) void window.showErrorMessage(err);
-      publishRunChrome('error', myGen);
-      return { ok: false, error: err };
-    }
-    const ctx = resolved.ctx;
-    const runMode: RunMode = ctx.mode || 'auto';
-    const inputs = ctx.inputs;
-    const allowed = await allowConfirmedRun(script, inputs);
-    if (!allowed) {
-      publishRunChrome('stopped', myGen);
-      return { ok: false, reason: 'aborted', error: 'aborted' };
-    }
-
-    output.appendLine(
-      scrubSecrets(
-        `compare start engines=${pair.primary}+${pair.secondary} series=${ctx.seriesKey} bars=${ctx.bars.length}`,
-      ),
-    );
-
-    let sidecarEndpoint: string | undefined;
-    if (pair.secondary === 'local' || pair.primary === 'local') {
-      const started = await startLocalEngine();
-      if (!started.ok) {
-        const err = scrubSecrets(started.error);
-        output.appendLine(err);
-        if (showErrors) {
-          void window.showErrorMessage(err, 'Install Local Engine').then((choice) => {
-            if (choice) void commands.executeCommand(COMMANDS.engineSetup);
-          });
-        }
-        publishRunChrome('error', myGen);
-        return { ok: false, error: err };
-      }
-      sidecarEndpoint = started.endpoint;
-    }
-    if (signal.aborted) {
-      publishRunChrome('stopped', myGen);
-      return { ok: false, reason: 'aborted', error: 'aborted' };
-    }
-
-    const runOne = async (engineId: typeof pair.primary): Promise<EngineRunResult> => {
-      if (engineId === 'pyodide') {
-        if (!settings.allowPyodide || !pyodideCalc) {
-          return {
-            status: 'error',
-            plots: [],
-            series: {},
-            events: [],
-            error: 'AXIS Pyodide calculator is off or not ready.',
-            diagnostics: [],
-            meta: { transport: 'rest' },
-          };
-        }
-        return pyodideCalc.run(
-          true,
-          pyodideCompareRunRequest({
-            script,
-            bars: ctx.bars,
-            mode: runMode,
-            signal,
-            inputs,
-            timeframe: ctx.timeframe,
-            fromBar: ctx.fromBar,
-            toBar: ctx.toBar,
-          }),
-        );
-      }
-      if (engineId === 'local') {
-        if (!sidecarEndpoint) {
-          return {
-            status: 'error',
-            plots: [],
-            series: {},
-            events: [],
-            error: 'AXIS local engine is not ready.',
-            diagnostics: [],
-            meta: { transport: 'rest' },
-          };
-        }
-        return postEngineRun({
-          endpoint: sidecarEndpoint,
-          script,
-          bars: ctx.bars,
-          mode: runMode,
-          symbol: ctx.doc.symbol,
-          inputs,
-          timeframe: ctx.timeframe,
-          fromBar: ctx.fromBar,
-          toBar: ctx.toBar,
-          allowRemote: false,
-          signal,
-          timeoutMs: 120_000,
-        });
-      }
-      const rawPro = await secretStore.getProKey();
-      const rawWorker = await secretStore.getWorkerKey();
-      const workerKey = typeof rawWorker === 'string' ? rawWorker.trim() : '';
-      const proKey = typeof rawPro === 'string' ? rawPro.trim() : '';
-      const envKey = process.env.AXIS_WORKER_KEY || process.env.AXIS_PRO_KEY;
-      const apiKey = workerKey || proKey || (typeof envKey === 'string' ? envKey : undefined);
-      return postEngineRun({
-        endpoint,
-        script,
-        bars: ctx.bars,
-        mode: runMode,
-        symbol: ctx.doc.symbol,
-        apiKey: typeof apiKey === 'string' && apiKey.trim() ? apiKey.trim() : undefined,
-        allowRemote: settings.allowRemote,
-        signal,
-        inputs,
-        timeframe: ctx.timeframe,
-        fromBar: ctx.fromBar,
-        toBar: ctx.toBar,
-      });
-    };
-
-    const [resultA, resultB] = await Promise.all([
-      runOne(pair.primary),
-      runOne(pair.secondary),
-    ]);
-    if (deactivated || signal.aborted) {
-      publishRunChrome('stopped', myGen);
-      return { ok: false, reason: 'aborted', error: 'aborted' };
-    }
-
-    const report = diffEngineResults(pair.primary, resultA, pair.secondary, resultB, {
-      bars: ctx.bars,
-      times: resultA.times ?? resultB.times,
-    });
-    const painted = pickPaintResult(resultA, resultB);
-    const nextSeq = runOrch.advanceSeq(ctx.seq);
-    const full = withDivergence(
-      withLookahead(
-        chartFullFromRunResult(painted.result, ctx.bars, nextSeq),
-        scanPineLookahead(script),
-      ),
-      report,
-    );
-    notifyChart({ type: 'chart.full', payload: full, seriesKey: ctx.seriesKey });
-
-    const summary = summarizeCompareReport(report);
-    summary.paintFrom = painted.from;
-    summary.seq = nextSeq;
-    summary.seriesKey = scrubSecrets(ctx.seriesKey);
-    summary.barsSource = ctx.barsSource;
-
-    output.appendLine(
-      scrubSecrets(
-        `compare ok engines=${pair.primary}+${pair.secondary} divergences=${report.divergenceCount} seq=${nextSeq}`,
-      ),
-    );
-    if (showErrors) {
-      const msg =
-        report.divergenceCount === 0
-          ? `AXIS compare: ${pair.primary} vs ${pair.secondary} — no divergences (${ctx.bars.length} bars).`
-          : `AXIS compare: ${pair.primary} vs ${pair.secondary} — ${report.divergenceCount} divergence(s) marked on chart.`;
-      void window.showInformationMessage(msg);
-    }
-    publishRunChrome('ok', myGen);
-    return summary;
-  } catch (e) {
-    const message = errorMessage(e);
-    const err = scrubSecrets(`AXIS: Compare Engines failed: ${message}`);
-    runOutput?.appendLine(err);
-    if (showErrors) void window.showErrorMessage(err);
-    if (markedRunning) publishRunChrome('error', myGen);
-    return { ok: false, error: err };
-  } finally {
-    if (markedRunning && (deactivated || runGuard.isCurrent(myGen))) {
-      setRunRunning(false);
-    }
-  }
-}
-
 async function openWalkthroughFixture(extensionPath: string): Promise<void> {
   const pine = Uri.file(joinPath(extensionPath, 'fixtures', 'orb.pine'));
   if (!existsSync(pine.fsPath)) {
@@ -2912,7 +2579,7 @@ function makeStatusbarHost(): StatusbarHost {
 /**
  * Extension activation entry point. Wires up secret storage, the chart editor
  * provider, the `axis.desk` activity-bar desk, Post language support, status bar,
- * and the Copilot language-model tools (`runScript`, `compareEngines`, etc.).
+ * and the Copilot language-model tools (`runScript`, etc.).
  * Registers all `axis.*` commands and starts the hot-reload watcher for coupled
  * Pine saves.
  */
@@ -3068,7 +2735,6 @@ export function activate(context: ExtensionContext): void {
   context.subscriptions.push(
     commands.registerCommand(COMMANDS.runScript, () => runScriptCommand(true)),
     commands.registerCommand(COMMANDS.runScriptSilent, () => runScriptCommand(false)),
-    commands.registerCommand(COMMANDS.compareEngines, () => compareEnginesCommand(true)),
     commands.registerCommand(COMMANDS.setProKey, () => promptAndSetProKey()),
     commands.registerCommand(COMMANDS.setWorkerKey, () => promptAndSetWorkerKey()),
     commands.registerCommand(COMMANDS.clearSecrets, () => promptAndClearSecrets()),
@@ -3240,7 +2906,6 @@ export function activate(context: ExtensionContext): void {
     },
     runScript: async ({ focus, token }) =>
       runScriptCore({ mode: 'auto', focus, showErrors: focus, token }),
-    compareEngines: async ({ token }) => compareEnginesCore({ showErrors: false, token }),
   });
 
   warnIfPyneBelowRecommended();

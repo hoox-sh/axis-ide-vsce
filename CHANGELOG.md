@@ -6,6 +6,8 @@ extracted from the AXIS monorepo with its commit history preserved.
 
 ## [Unreleased]
 
+- **Compare Engines removed.** The command, its desk button, the Copilot `axis_compare_engines` tool, and the divergence-marker pipeline (protocol field, webview normalization and markers, empty-hint input) are gone. LM tools drop to eleven; `src/run/compare-engines.ts` and its tests are deleted.
+
 - **Open Chart is gone; Run Script owns the chart.** The `axis.openChart` command, its editor-title/context/explorer/desk/statusbar entries, and the Copilot `axis_open_chart` tool are removed — a chart needs a run, so **AXIS: Run Script** creates or reuses the chart tab and paints it. Pick Data and the LM tools create the chart JSON without opening a tab, and the walkthrough fixture opens only `orb.pine`.
 
 - **Per-line profiler (TradingView / AXIS parity).** `axis.profiler.enabled` (now default **false**) asks the engine for per-line timings (`profiler: true` on hosted/local `/run`) and paints a `%` chip per line, a hot-line accent for the top three, and a hover with ms / execs / share. The editor-title pulse button / **AXIS: Toggle Profiler** flips it and re-runs the active script; edits clear the profile; Pyodide runs are not profiled. The same switch keeps the stage timings behind **AXIS: Show Last Run Profile**. The model lives in `src/host/line-profile.ts` (ported from AXIS `results/profiler.ts`).

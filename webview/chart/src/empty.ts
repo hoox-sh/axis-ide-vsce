@@ -6,8 +6,8 @@
  *
  * A fresh chart paints sample candles but has no plots. Until the first run
  * paints something, show a short "run a script" hint over the stage. The hint
- * must never cover content (plots, engine drawings, a strategy, divergence
- * markers) or a run/error state. Pure so it is testable without a DOM.
+ * must never cover content (plots, engine drawings, a strategy) or a
+ * run/error state. Pure so it is testable without a DOM.
  */
 
 export interface EmptyHintInput {
@@ -17,7 +17,6 @@ export interface EmptyHintInput {
   /** Engine line/label/box/table drawings count as content. */
   engineDrawingCount: number;
   hasStrategy: boolean;
-  hasDivergence: boolean;
   runBusy: boolean;
   hostError: boolean;
 }
@@ -30,8 +29,7 @@ export function emptyHintState(input: EmptyHintInput): EmptyHintState {
   const hasContent =
     input.plotCount > 0 ||
     input.engineDrawingCount > 0 ||
-    input.hasStrategy ||
-    input.hasDivergence;
+    input.hasStrategy;
   return {
     visible: input.barsReady && !hasContent && !input.runBusy && !input.hostError,
   };

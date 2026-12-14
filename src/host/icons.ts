@@ -246,8 +246,6 @@ export function deskActionIcon(command: string): AxisIconId | undefined {
       return 'debug-start';
     case 'axis.showRunOutput':
       return 'output';
-    case 'axis.compareEngines':
-      return 'layers';
     case 'axis.engine.menu':
       return 'engine';
     case 'axis.engine.setup':

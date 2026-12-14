@@ -88,7 +88,6 @@ describe('axis icons', () => {
     expect(deskActionIcon('axis.debug.toggleBarBreakpoint')).toBe('breakpoint');
     expect(deskActionIcon('axis.inspectTrade')).toBe('debug-start');
     expect(deskActionIcon('axis.showRunOutput')).toBe('output');
-    expect(deskActionIcon('axis.compareEngines')).toBe('layers');
     expect(deskActionIcon('axis.engine.menu')).toBe('engine');
     expect(deskActionIcon('axis.engine.setup')).toBe('install');
     expect(deskActionIcon('axis.openWalkthroughFixture')).toBe('walkthrough');

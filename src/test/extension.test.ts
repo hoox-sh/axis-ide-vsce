@@ -29,7 +29,6 @@ import {
   legacyChartPathForPine,
   planChartOpen,
 } from '../host/open-chart';
-import { COMPARE_NO_PAIR_ERROR } from '../run/compare-engines';
 import { resolvePickDataTarget } from '../host/data-pick';
 import { POST_LANGUAGE_SELECTOR } from '../post/post-language';
 import { isVersionOlderThan } from '../semver';
@@ -76,7 +75,6 @@ const pkg = JSON.parse(fs.readFileSync(PACKAGE_PATH, 'utf8')) as {
 const EXPECTED_COMMANDS = [
   'axis.runScript',
   'axis.runScriptSilent',
-  'axis.compareEngines',
   'axis.secrets.setProKey',
   'axis.secrets.clear',
   'axis.stopRun',
@@ -375,9 +373,8 @@ suite('AXIS IDE Extension Structure', () => {
       [...EXPECTED_LM_TOOLS],
       'languageModelTools inventory drifted',
     );
-    assert.ok(lmNames.includes('axis_compare_engines'));
     assert.ok(lmNames.includes('axis_inspect_trade'));
-    assert.strictEqual(lmNames.length, 13);
+    assert.strictEqual(lmNames.length, 11);
     assert.deepStrictEqual(
       lmTools,
       [...LM_TOOL_CONTRIBUTES],
@@ -933,28 +930,6 @@ suite('AXIS IDE Extension Activation', () => {
       );
     } finally {
       await config.update('mode', previousMode, vscode.ConfigurationTarget.Global);
-      await config.update('allowPyodide', previousAllowPyodide, vscode.ConfigurationTarget.Global);
-    }
-  });
-
-  test('axis.compareEngines on a focused chart resolves the chart script', async () => {
-    const pine = path.resolve(__dirname, '../../fixtures/orb.pine');
-    await focusChartOnly(pine);
-
-    const config = vscode.workspace.getConfiguration('axis.engine');
-    const previousAllowPyodide = config.get<boolean>('allowPyodide');
-    await config.update('allowPyodide', false, vscode.ConfigurationTarget.Global);
-    // No local engine is provisioned in the test workspace, so pickComparePair
-    // has no second engine to compare.
-    try {
-      const result = (await vscode.commands.executeCommand('axis.compareEngines')) as {
-        ok?: boolean;
-        error?: string;
-      };
-      assert.notStrictEqual(result.error, RUN_NO_PINE_MESSAGE);
-      assert.strictEqual(result.ok, false);
-      assert.strictEqual(result.error, COMPARE_NO_PAIR_ERROR);
-    } finally {
       await config.update('allowPyodide', previousAllowPyodide, vscode.ConfigurationTarget.Global);
     }
   });

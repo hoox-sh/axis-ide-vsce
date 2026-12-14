@@ -92,8 +92,6 @@ export type LmToolsHost = {
   engineStatus(): Promise<unknown>;
   /** Optional structured run path; falls back to commands. */
   runScript?(opts: { focus: boolean; token: CancellationToken }): Promise<unknown>;
-  /** Optional compare path; falls back to axis.compareEngines. */
-  compareEngines?(opts: { token: CancellationToken }): Promise<unknown>;
 };
 
 function textResult(payload: unknown): LanguageModelToolResult {
@@ -315,31 +313,6 @@ export function registerAxisLanguageModelTools(
           ok: true,
           result: result === undefined ? 'ok' : scrubSecrets(result),
         });
-      } catch (e) {
-        const message = errorMessage(e);
-        return textResult({ ok: false, error: scrubSecrets(message) });
-      }
-    }),
-  });
-
-  tools.push({
-    name: 'axis_compare_engines',
-    tool: makeTool('axis_compare_engines', async (_options, token) => {
-      try {
-        if (host.compareEngines) {
-          const result = await host.compareEngines({ token });
-          return textResult(
-            result && typeof result === 'object'
-              ? result
-              : { ok: true, result: scrubSecrets(result) },
-          );
-        }
-        const result = await commands.executeCommand(LM_COMMAND.compareEngines);
-        return textResult(
-          result && typeof result === 'object'
-            ? result
-            : { ok: true, result: result === undefined ? 'ok' : scrubSecrets(result) },
-        );
       } catch (e) {
         const message = errorMessage(e);
         return textResult({ ok: false, error: scrubSecrets(message) });

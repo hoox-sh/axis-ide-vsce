@@ -456,10 +456,8 @@ Prefer a plain function when there's no state: methods exist to act on instances
 ## 9. AXIS workflow for script agents
 
 1. Draft or edit the script (typed declarations; `axis.addTypeDeclarations` can retrofit types).
-2. Run the script (`#axis_run_script`, same as Ctrl/Cmd+Enter) — the chart tab opens or is reused automatically; there is no separate open-chart step.
-3. Check data: Sample candles by default; `#axis_pick_data` for Sample/CSV/Coinbase/Bybit.
-4. Run with `#axis_run_script` (same as Ctrl/Cmd+Enter). Read failures from **AXIS Run** output — Pine errors surface there, not line-by-line.
-5. For strategies, inspect fills with `#axis_inspect_trade`; the strategy report shows stats, equity, and the trade table (a later indicator run clears it).
-6. Suspicious engine differences? `#axis_compare_engines` runs the same script on two engines and counts divergences.
-7. Inputs with `confirm = true` gate every run (user must pick **Run**) — LM-driven runs of such scripts pause on purpose.
-8. IDE/ECOSYSTEM questions → ecosystem pack: `#axis_agent_knowledge` with `pack: "ecosystem"`.
+2. Check data: Sample candles by default; `#axis_pick_data` for Sample/CSV/Coinbase/Bybit.
+3. Run with `#axis_run_script` (same as Ctrl/Cmd+Enter) — the chart tab opens or is reused automatically. Read failures from **AXIS Run** output — Pine errors surface there, not line-by-line.
+4. For strategies, inspect fills with `#axis_inspect_trade`; the strategy report shows stats, equity, and the trade table (a later indicator run clears it).
+5. Inputs with `confirm = true` gate every run (user must pick **Run**) — LM-driven runs of such scripts pause on purpose.
+6. IDE/ECOSYSTEM questions → ecosystem pack: `#axis_agent_knowledge` with `pack: "ecosystem"`.

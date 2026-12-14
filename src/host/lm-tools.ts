@@ -101,7 +101,6 @@ export const AGENT_KNOWLEDGE_MAX_CHARS = 6_000;
 
 export const LM_TOOL_NAMES = [
   'axis_run_script',
-  'axis_compare_engines',
   'axis_stop_run',
   'axis_show_run_output',
   'axis_pick_data',
@@ -258,17 +257,6 @@ export const LM_TOOL_CONTRIBUTES: readonly LmToolContribute[] = [
       },
       additionalProperties: false,
     },
-  },
-  {
-    name: 'axis_compare_engines',
-    displayName: 'AXIS Compare Engines',
-    modelDescription:
-      'Run the same active Pine/PYNE script on two engines with the same bars (default hosted vs pyodide; else hosted vs local). Returns a scrubbed divergence summary (counts + first N points; never secrets or full plot arrays) and paints disagreement markers on the chart.',
-    toolReferenceName: 'axis_compare_engines',
-    canBeReferencedInPrompt: true,
-    tags: ['axis', 'pyne', 'run', 'compare'],
-    userDescription: 'Compare the active script across two AXIS engines and mark divergences on the chart.',
-    inputSchema: EMPTY_SCHEMA,
   },
   {
     name: 'axis_stop_run',
@@ -821,15 +809,6 @@ export function prepareLmTool(
             'Run the active Pine buffer through AXIS IDE and update the chart. May call the configured engine endpoint.',
         },
       };
-    case 'axis_compare_engines':
-      return {
-        invocationMessage: 'Compare Pine across two AXIS engines',
-        confirmation: {
-          title: 'AXIS: Compare Engines',
-          message:
-            'Run the active Pine buffer on two engines with the same bars, paint divergence markers on the chart, and return a scrubbed summary. May call the hosted endpoint and/or start local/Pyodide.',
-        },
-      };
     case 'axis_stop_run':
       return { invocationMessage: 'Stop AXIS run' };
     case 'axis_show_run_output':
@@ -1109,7 +1088,6 @@ export function lmToolJsonResult(payload: unknown): string {
 export const LM_COMMAND = {
   runScript: 'axis.runScript',
   runScriptSilent: 'axis.runScriptSilent',
-  compareEngines: 'axis.compareEngines',
   stopRun: 'axis.stopRun',
   showRunOutput: 'axis.showRunOutput',
   pickData: 'axis.pickData',

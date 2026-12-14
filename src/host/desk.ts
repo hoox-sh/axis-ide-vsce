@@ -135,7 +135,6 @@ export const DESK_ACTIONS: readonly DeskActionGroup[] = [
     id: 'engine',
     title: 'Engine',
     actions: [
-      { label: 'Compare Engines', command: 'axis.compareEngines' },
       { label: 'Engine Menu', command: 'axis.engine.menu' },
       { label: 'Install Local', command: 'axis.engine.setup' },
     ],

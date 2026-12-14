@@ -31,7 +31,6 @@ import {
   onChartHostResize,
   overlayPriceScaleId,
   resolvePlotPaneTarget,
-  divergenceMarkersFromState,
   shapeMarkersFromPlots,
   strategyMarkersFromTrades,
   syncChartSubpanes,
@@ -54,7 +53,6 @@ import {
   normalizeInputs,
   normalizePlotLines,
   plotTimeAt,
-  normalizeDivergence,
   normalizeStrategy,
   parsePlotPaneHint,
   pickChartPlugins,
@@ -716,7 +714,7 @@ describe('chart.delta merge + seq gap → requestReload', () => {
   });
 
   test('strategy markers fall back to barIndex and normalize ms times', () => {
-    // barIndex-only trade resolves through bars/times (like divergence markers).
+    // barIndex-only trade resolves through bars/times.
     const bars = [b(100), b(200), b(300), b(400)];
     const byIndex = strategyMarkersFromTrades(
       {
@@ -787,20 +785,6 @@ describe('chart.delta merge + seq gap → requestReload', () => {
     expect(bare).toHaveLength(1);
     expect(bare[0]?.text).toBe('');
     expect(bare[0]?.color).toBe('#8b9cff');
-    const div = normalizeDivergence({
-      engines: ['server', 'pyodide'],
-      count: 2,
-      truncated: false,
-      points: [
-        { barIndex: 0, time: 1, kind: 'series', key: 'sma' },
-        { barIndex: 1, kind: 'event', key: 'entry|1||long' },
-      ],
-    });
-    expect(div?.engines).toEqual(['server', 'pyodide']);
-    const dMarkers = divergenceMarkersFromState([b(1), b(2)], div);
-    expect(dMarkers).toHaveLength(2);
-    expect(dMarkers[0]?.shape).toBe('square');
-    expect(dMarkers[1]?.text).toBe('Evt');
   });
 
   test('stub painter records plot kinds and strategy trade count', () => {

@@ -76,7 +76,6 @@ Palette / contributed commands only (`package.json` `contributes.commands`). Do 
 | Run Script / Stop Run | `axis.runScript` / `axis.stopRun` (Ctrl/Cmd+Enter toggles) |
 | Show Run Output | `axis.showRunOutput` |
 | Toggle Profiler / Show Last Run Profile | `axis.profiler.toggle` / `axis.profiler.show` |
-| Compare Engines | `axis.compareEngines` |
 | Pick Data | `axis.pickData` |
 | Inspect Selected Trade | `axis.inspectTrade` |
 | Create Post (Preview) | `axis.post.create` (untitled `post` doc from a starter scaffold + side preview) |
@@ -101,7 +100,6 @@ AXIS is **LM-first**. This extension contributes **13** `#axis_*` tools (`contri
 | Tool | Purpose |
 | --- | --- |
 | `#axis_run_script` | Run the active Pine/PYNE buffer (scrubbed summary) |
-| `#axis_compare_engines` | Same script on two engines; divergence counts |
 | `#axis_stop_run` | Abort the in-flight run |
 | `#axis_show_run_output` | Reveal the AXIS Run output channel |
 | `#axis_pick_data` | Sample / CSV / Coinbase / Bybit |

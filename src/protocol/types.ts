@@ -197,11 +197,6 @@ export interface ChartFullPayload {
   /** Static lookahead grep (P8). Never claimed as dynamic taint. */
   lookahead?: unknown;
   /**
-   * Multi-engine compare markers (MVP). Optional; omitted on normal runs.
-   * Shape: `{ engines, count, truncated, points[] }` — see `src/run/compare-engines.ts`.
-   */
-  divergence?: unknown;
-  /**
    * Engine `log.*` output for the run, normalized to `{ level, message, bar?, time? }`.
    * Present (possibly `[]`) when the engine reported logs; omitted otherwise.
    * Empty array clears stale webview state on runs with no log output.

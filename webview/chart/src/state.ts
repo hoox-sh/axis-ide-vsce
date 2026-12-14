@@ -614,8 +614,6 @@ export interface ChartViewState {
     hits: Array<{ kind: string; line: number; col: number; text: string }>;
     note?: string;
   };
-  /** Multi-engine compare markers from chart.full.divergence (MVP). */
-  divergence?: DivergenceView;
   /**
    * Last host-reported error (e.g. `HISTORY_FETCH` when venue bars fail).
    * Cleared by `chart.init` / `chart.full` — i.e. any successful (re)paint.
@@ -632,20 +630,6 @@ export interface ChartViewState {
   timeframe?: string;
   /** Host-provided `input.timeframe` dropdown values (`chart.init.timeframeOptions`). */
   timeframeOptions?: string[];
-}
-
-export interface DivergencePointView {
-  barIndex: number;
-  time?: number;
-  kind: string;
-  key: string;
-}
-
-export interface DivergenceView {
-  engines: [string, string];
-  count: number;
-  truncated: boolean;
-  points: DivergencePointView[];
 }
 
 /** Outcome of one host message — gap sets `requestReload`. */
@@ -670,7 +654,6 @@ export function initialChartState(): ChartViewState {
     alertsCount: 0,
     debugBarIndex: null,
     lookahead: undefined,
-    divergence: undefined,
   };
 }
 
@@ -1269,39 +1252,6 @@ export function normalizeUserDrawings(raw: unknown): UserDrawing[] {
   }
 }
 
-/** Normalize chart.full.divergence for price-pane markers. */
-export function normalizeDivergence(raw: unknown): DivergenceView | undefined {
-  if (!isPlainObject(raw)) return undefined;
-  const enginesRaw = Array.isArray(raw.engines) ? raw.engines : [];
-  const a = typeof enginesRaw[0] === 'string' ? enginesRaw[0] : '';
-  const b = typeof enginesRaw[1] === 'string' ? enginesRaw[1] : '';
-  if (!a || !b) return undefined;
-  const count = num(raw.count) ?? 0;
-  const points: DivergencePointView[] = [];
-  const pointsRaw = Array.isArray(raw.points) ? raw.points : [];
-  for (const entry of pointsRaw) {
-    if (!isPlainObject(entry)) continue;
-    const barIndex = num(entry.barIndex);
-    if (barIndex === null) continue;
-    const key = typeof entry.key === 'string' ? entry.key : '';
-    const kind = typeof entry.kind === 'string' ? entry.kind : 'series';
-    const point: DivergencePointView = {
-      barIndex: Math.trunc(barIndex),
-      kind,
-      key,
-    };
-    const time = num(entry.time);
-    if (time !== null) point.time = time > 1e11 ? Math.round(time / 1000) : time;
-    points.push(point);
-  }
-  return {
-    engines: [a, b],
-    count: Math.max(0, Math.trunc(count)),
-    truncated: raw.truncated === true,
-    points,
-  };
-}
-
 export function normalizeLookahead(
   raw: unknown,
 ): ChartViewState['lookahead'] | undefined {
@@ -1496,7 +1446,6 @@ export function applyChartHostMessage(
         plots: [],
         engineDrawings: [],
         strategy: undefined,
-            divergence: undefined,
         times: undefined,
         window: undefined,
         alertsCount: 0,
@@ -1581,12 +1530,6 @@ export function applyChartHostMessage(
       }
       if ('lookahead' in payload) {
         next.lookahead = normalizeLookahead(payload.lookahead);
-      }
-      // Run paints replace divergence; bars-only history omits plots/series/divergence.
-      if ('divergence' in payload) {
-        next.divergence = normalizeDivergence(payload.divergence);
-      } else if ('plots' in payload || 'series' in payload || 'strategy' in payload) {
-        next.divergence = undefined;
       }
       // Run paints replace the study. Bars-only history omits the keys and keeps them.
       if ('overlay' in payload || runPaint) {
