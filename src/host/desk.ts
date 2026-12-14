@@ -102,7 +102,6 @@ export const DESK_ACTIONS: readonly DeskActionGroup[] = [
       { label: 'Choose How to Run', command: 'axis.start', primary: true },
       { label: 'Run Script', command: 'axis.runScript', primary: true },
       { label: 'Stop', command: 'axis.stopRun' },
-      { label: 'Open Chart', command: 'axis.openChart', primary: true },
       { label: 'Pick Data', command: 'axis.pickData' },
     ],
   },
@@ -439,8 +438,8 @@ function metaLine(snap: DeskSnapshot): string {
   const data = deskDataLabel(snap);
   if (!snap.chartOpen && !snap.symbol.trim()) {
     return snap.scriptName.trim()
-      ? `Open Chart for this script. Bars: ${data}.`
-      : `Open a Pine script, then Open Chart. Bars: ${data}.`;
+      ? `Run the script for this chart. Bars: ${data}.`
+      : `Open a Pine script, then Run Script. Bars: ${data}.`;
   }
   const parts = [snap.interval.trim(), data].filter((part) => part.length > 0);
   return parts.join(' · ');

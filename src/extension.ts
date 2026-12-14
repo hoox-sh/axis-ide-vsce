@@ -93,11 +93,10 @@ import { DEFAULT_VENUE_EXCHANGE, legacyDatafeedSource, normalizeVenueExchange } 
 import { planDeskSelect, deskSelectArg } from './host/desk-select';
 import {
   OPEN_CHART_NO_PINE_MESSAGE,
+  OPEN_CHART_VIEW_COLUMN_ACTIVE,
   PINE_LANGUAGE_ID,
   isPineFilePath,
-  openChartColumn,
   openChartEditorOptions,
-  resolveOpenChartReveal,
   planChartOpen,
   resolveChartPathForPine,
   chartSaveLocationFromConfig,
@@ -186,6 +185,7 @@ import {
 } from './run';
 import { scanPineLookahead } from './host/lookahead';
 import { Profiler } from './run/profiler';
+import { registerLineProfiler, type LineProfiler } from './profiler/line-profiler';
 import { chooseRunScript, classifyMissingRunScript, type RunScriptCandidate } from './run/script-source';
 import { buildConfirmGatePlan } from './run/confirm-gate';
 import { declarePineInputs } from './run/pine-inputs';
@@ -233,7 +233,6 @@ import {
 } from './editors/pine-declare-types';
 
 export const COMMANDS = {
-  openChart: 'axis.openChart',
   runScript: 'axis.runScript',
   runScriptSilent: 'axis.runScriptSilent',
   compareEngines: 'axis.compareEngines',
@@ -257,7 +256,6 @@ export const COMMANDS = {
   profilerToggle: 'axis.profiler.toggle',
   deskSelect: 'axis.desk.select',
   postOpenPreview: 'axis.post.openPreview',
-  postOpenPreviewToSide: 'axis.post.openPreviewToSide',
   strategyShow: 'axis.strategy.show',
   strategyCopyCsv: 'axis.strategy.copyCsv',
   logsShow: 'axis.logs.show',
@@ -304,6 +302,8 @@ const deskGuard = makeGenerationGuard();
 let deskScriptName = '';
 /** Shared inline run profiler (one instance for run, paint, step, statusbar). */
 let profiler: Profiler | undefined;
+/** Per-line profiler decorations for the script editor. */
+let lineProfiler: LineProfiler | undefined;
 
 /** Append a line to the run output channel, scrubbing secrets first. No-op when the channel is not ready. */
 function appendRunLine(line: string): void {
@@ -468,12 +468,12 @@ async function writeDataPickSettings(settings: readonly DataPickSettingWrite[]):
   }
 }
 
-/** Read `axis.profiler.enabled` (default true; never throws). */
+/** Read `axis.profiler.enabled` (default false; never throws). */
 function readProfilerEnabled(): boolean {
   try {
-    return workspace.getConfiguration('axis.profiler').get<boolean>('enabled', true) === true;
+    return workspace.getConfiguration('axis.profiler').get<boolean>('enabled', false) === true;
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -1282,7 +1282,11 @@ function showRunOutputCommand(): string {
 async function profilerShowCommand(): Promise<void> {
   const profile = profiler?.getLast();
   if (!profile) {
-    void window.showInformationMessage('AXIS: No run profile yet.');
+    void window.showInformationMessage(
+      readProfilerEnabled()
+        ? 'AXIS: No run profile yet.'
+        : 'AXIS: profiler is off. Turn it on with the pulse button in the editor title or AXIS: Toggle Profiler.',
+    );
     return;
   }
   void window.showInformationMessage(
@@ -1291,10 +1295,22 @@ async function profilerShowCommand(): Promise<void> {
 }
 
 async function profilerToggleCommand(): Promise<void> {
-  await profiler?.toggle();
-  void window.showInformationMessage(
-    `AXIS profiler ${profiler?.enabled ? 'on' : 'off'}`,
-  );
+  const next = !readProfilerEnabled();
+  try {
+    await workspace
+      .getConfiguration('axis.profiler')
+      .update('enabled', next, ConfigurationTarget.Global);
+  } catch (e) {
+    void window.showErrorMessage(`AXIS profiler: ${errorMessage(e)}`);
+    return;
+  }
+  if (!next) {
+    lineProfiler?.clear(false);
+    void window.showInformationMessage('AXIS profiler off.');
+    return;
+  }
+  void window.showInformationMessage('AXIS profiler on — running the active script.');
+  await runScriptCommand(false);
 }
 
 /** Chart location for the current `axis.chart.location` setting. */
@@ -1719,15 +1735,16 @@ async function runScriptCore(opts: {
     const secretStore = secrets;
     const runOrch = orchestrator;
     const output = runOutput;
+    // Capture the script editor/version before the run so a profile can be
+    // matched to the exact buffer that was sent (chart tabs take focus).
+    const scriptDoc = opts.document ?? window.activeTextEditor?.document;
+    const scriptVersion = scriptDoc?.version;
 
     if (!chartBound && pinePath) {
-      const siblingDoc = opts.document ?? window.activeTextEditor?.document;
-      if (siblingDoc) {
+      if (scriptDoc) {
         try {
-          // Keep typing in the script: the chart opens beside it and paints
-          // without taking focus. A same-group chart still takes focus so the
-          // paint is visible; silent / LM runs keep editor focus too.
-          await ensureSiblingChart(pinePath, siblingDoc, true);
+          // Run Script creates/reveals the chart tab so the paint is visible.
+          await ensureSiblingChart(pinePath, scriptDoc);
         } catch {
           // run still proceeds
         }
@@ -1894,6 +1911,7 @@ async function runScriptCore(opts: {
               fromBar: req.fromBar,
               toBar: req.toBar,
               libraries: req.libraries,
+              profiler: req.profiler,
               allowRemote: false,
               signal: req.signal,
               timeoutMs: 120_000,
@@ -1929,6 +1947,7 @@ async function runScriptCore(opts: {
         fromBar: ctx.fromBar,
         toBar: ctx.toBar,
         libraries: librariesForRun.libraries,
+        profiler: readProfilerEnabled(),
       },
       deps,
     );
@@ -1937,6 +1956,9 @@ async function runScriptCore(opts: {
     }
 
     if (outcome.ok) {
+      if (readProfilerEnabled() && scriptDoc) {
+        lineProfiler?.apply(scriptDoc.uri, outcome.result.meta.profile, scriptVersion);
+      }
       try {
         rememberBarDebugLaunch(
           launchFromRun(ctx.bars, outcome.result.series, pinePath || undefined),
@@ -2204,7 +2226,7 @@ async function compareEnginesCore(opts: {
       pineDoc?.uri.scheme === 'file' ? pineDoc.uri.fsPath : (chartSource?.path ?? '');
     if (pineDoc && pinePath) {
       try {
-        await ensureSiblingChart(pinePath, pineDoc, true);
+        await ensureSiblingChart(pinePath, pineDoc);
       } catch {
         // compare still proceeds
       }
@@ -2456,13 +2478,12 @@ async function compareEnginesCore(opts: {
 
 async function openWalkthroughFixture(extensionPath: string): Promise<void> {
   const pine = Uri.file(joinPath(extensionPath, 'fixtures', 'orb.pine'));
-  const chart = Uri.file(joinPath(extensionPath, 'fixtures', 'orb.axis.json'));
-  if (!existsSync(pine.fsPath) || !existsSync(chart.fsPath)) {
-    void window.showErrorMessage('AXIS walkthrough fixtures are missing from this install.');
+  if (!existsSync(pine.fsPath)) {
+    void window.showErrorMessage('AXIS walkthrough fixture is missing from this install.');
     return;
   }
+  // Open only the script; Run Script creates and reveals the chart tab.
   await window.showTextDocument(pine, { preview: false, viewColumn: ViewColumn.One });
-  await commands.executeCommand('vscode.openWith', chart, CHART_VIEW_TYPE, ViewColumn.Beside);
 }
 
 function pyneLanguageInstalled(): boolean {
@@ -2601,23 +2622,14 @@ function findOpenChartColumn(target: Uri): ViewColumn | undefined {
   return undefined;
 }
 
-/** `axis.chart.openBeside` — default true: new charts split beside the script. */
-function openChartBesideEnabled(): boolean {
-  try {
-    return workspace.getConfiguration('axis.chart').get<boolean>('openBeside', true) !== false;
-  } catch {
-    return true;
-  }
-}
-
 /**
- * Open/reveal a chart. An already-open chart keeps its column (so an existing
- * source/chart split survives); a new chart opens beside the script unless
- * `axis.chart.openBeside` is false.
+ * Open/reveal a chart as a tab. The extension never creates a split: a new
+ * chart opens in the active editor group, and an already-open chart keeps the
+ * column it was opened in (the user may have dragged it there).
  */
-async function revealChart(uri: Uri, preserveFocus: boolean): Promise<void> {
-  const column = findOpenChartColumn(uri) ?? openChartColumn(openChartBesideEnabled());
-  const opts = { ...openChartEditorOptions(preserveFocus), viewColumn: column };
+async function revealChart(uri: Uri): Promise<void> {
+  const column = findOpenChartColumn(uri) ?? OPEN_CHART_VIEW_COLUMN_ACTIVE;
+  const opts = { ...openChartEditorOptions(), viewColumn: column };
   try {
     await commands.executeCommand('vscode.openWith', uri, CHART_VIEW_TYPE, opts);
     return;
@@ -2631,39 +2643,20 @@ async function revealChart(uri: Uri, preserveFocus: boolean): Promise<void> {
   });
 }
 
-async function ensureSiblingChart(
-  pinePath: string,
-  doc: TextDocument,
-  preserveFocus: boolean,
-): Promise<void> {
+/**
+ * Create or reuse the chart JSON for a Pine script. Never opens or reveals a
+ * chart tab — Run Script reveals the tab, Pick Data and the LM tools only need
+ * the file.
+ */
+async function ensureChartFile(pinePath: string, doc: TextDocument): Promise<Uri | undefined> {
   const pineFileName =
     doc.uri.path.split('/').pop() ||
     doc.fileName.split(/[/\\]/).pop() ||
     'script.pyne';
   const location = chartSaveLocationSetting();
   const chartPath = chartPathForPineSetting(pinePath);
-  if (!chartPath) return;
-  const openFs = findOpenChartUri()?.fsPath;
-  const reveal = resolveOpenChartReveal({
-    siblingPath: chartPath,
-    openChartFsPath: openFs,
-  });
-  const siblingUri = Uri.file(reveal.path);
-  // Keep the script focused only when the chart will be visible beside it.
-  // Same-group charts (or `openBeside: false`) must take focus to show paint.
-  const chartColumn = findOpenChartColumn(siblingUri);
-  const activeColumn = window.tabGroups.activeTabGroup.viewColumn;
-  const chartBeside =
-    chartColumn === undefined ? openChartBesideEnabled() : chartColumn !== activeColumn;
-  const keepEditorFocus = preserveFocus && chartBeside;
-  if (reveal.reuseExisting) {
-    if (deactivated) return;
-    // Already open beside the script: the run paints through the chart bus.
-    // Do not reveal/focus it — that would move keyboard focus on every run.
-    if (keepEditorFocus) return;
-    await revealChart(siblingUri, false);
-    return;
-  }
+  if (!chartPath) return undefined;
+  const siblingUri = Uri.file(chartPath);
   let exists = false;
   try {
     await workspace.fs.stat(siblingUri);
@@ -2671,7 +2664,8 @@ async function ensureSiblingChart(
   } catch {
     exists = false;
   }
-  if (deactivated) return;
+  if (deactivated) return undefined;
+  if (exists) return siblingUri;
   let historyBarsSetting: number | undefined;
   try {
     const hb = workspace.getConfiguration('axis.chart').get<number>('historyBars');
@@ -2684,7 +2678,7 @@ async function ensureSiblingChart(
   const plan = planChartOpen({
     pinePath,
     pineFileName,
-    chartExists: exists,
+    chartExists: false,
     chartPath,
     historyBarsSetting,
     exchange,
@@ -2693,44 +2687,19 @@ async function ensureSiblingChart(
     barsPath: pick.barsPath,
     location,
   });
-  if (!plan.ok) return;
+  if (!plan.ok) return undefined;
   if (plan.writeBytes) {
     await workspace.fs.createDirectory(Uri.file(dirnamePath(siblingUri.fsPath)));
     await workspace.fs.writeFile(siblingUri, plan.writeBytes);
   }
-  if (deactivated) return;
-  await revealChart(siblingUri, keepEditorFocus);
+  return siblingUri;
 }
 
-async function openChartCommand(): Promise<string | undefined> {
-  if (deactivated) return undefined;
-  try {
-    // A focused chart is already "open"; reveal it instead of asking for a Pine editor.
-    const focusedChart = activeChartUri();
-    if (focusedChart) {
-      await revealChart(focusedChart, false);
-      return focusedChart.toString();
-    }
-    const editor = window.activeTextEditor;
-    const doc = editor?.document;
-    const fsPath = doc?.uri?.fsPath ?? '';
-    const langOk = doc?.languageId === PINE_LANGUAGE_ID;
-    const pathOk = isPineFilePath(fsPath);
-    if (doc?.uri.scheme !== 'file' || (!langOk && !pathOk)) {
-      void window.showErrorMessage(OPEN_CHART_NO_PINE_MESSAGE);
-      return OPEN_CHART_NO_PINE_MESSAGE;
-    }
-
-    await ensureSiblingChart(fsPath, doc, false);
-    const chartPath = chartPathForPineSetting(fsPath);
-    void refreshDesk();
-    return chartPath ? Uri.file(chartPath).toString() : undefined;
-  } catch (e) {
-    const message = errorMessage(e);
-    const err = `AXIS: Open Chart failed: ${message}`;
-    void window.showErrorMessage(err);
-    return err;
-  }
+/** Ensure the chart file exists and reveal it as a tab (Run Script). */
+async function ensureSiblingChart(pinePath: string, doc: TextDocument): Promise<void> {
+  const siblingUri = await ensureChartFile(pinePath, doc);
+  if (!siblingUri || deactivated) return;
+  await revealChart(siblingUri);
 }
 
 async function pickDataCommand(): Promise<string | undefined> {
@@ -2753,13 +2722,12 @@ async function pickDataCommand(): Promise<string | undefined> {
     let chartPath: string | undefined;
     let chartDoc: AxisChartDocV1 | undefined;
     if (classified.kind === 'pine' && doc) {
-      await ensureSiblingChart(classified.pinePath, doc, true);
-      const chartPathNew = chartPathForPineSetting(classified.pinePath);
-      if (!chartPathNew) {
+      const chartUri = await ensureChartFile(classified.pinePath, doc);
+      if (!chartUri) {
         void window.showErrorMessage(OPEN_CHART_NO_PINE_MESSAGE);
         return OPEN_CHART_NO_PINE_MESSAGE;
       }
-      chartPath = chartPathNew;
+      chartPath = chartUri.fsPath;
     } else if (classified.kind === 'chart') {
       chartPath = classified.chartPath;
     }
@@ -2966,6 +2934,7 @@ export function activate(context: ExtensionContext): void {
   );
   orchestrator = new RunOrchestrator();
   profiler = new Profiler(readProfilerEnabled);
+  lineProfiler = registerLineProfiler(context);
   const cacheDir = context.globalStorageUri
     ? Uri.joinPath(context.globalStorageUri, 'pyodide', LOCAL_PYODIDE_VERSION).fsPath
     : '';
@@ -3097,7 +3066,6 @@ export function activate(context: ExtensionContext): void {
   context.subscriptions.push({ dispose: () => barDebug?.dispose() });
 
   context.subscriptions.push(
-    commands.registerCommand(COMMANDS.openChart, () => openChartCommand()),
     commands.registerCommand(COMMANDS.runScript, () => runScriptCommand(true)),
     commands.registerCommand(COMMANDS.runScriptSilent, () => runScriptCommand(false)),
     commands.registerCommand(COMMANDS.compareEngines, () => compareEnginesCommand(true)),
@@ -3149,9 +3117,6 @@ export function activate(context: ExtensionContext): void {
     commands.registerCommand(COMMANDS.deskSelect, (choice?: unknown) => deskSelectCommand(choice)),
     commands.registerCommand(COMMANDS.postOpenPreview, (uri?: Uri) =>
       previewPanel?.revealActive(ViewColumn.Active, uri),
-    ),
-    commands.registerCommand(COMMANDS.postOpenPreviewToSide, (uri?: Uri) =>
-      previewPanel?.revealActive(ViewColumn.Beside, uri),
     ),
     commands.registerCommand(COMMANDS.strategyShow, () => revealViewCommand('axis.strategy')),
     commands.registerCommand(COMMANDS.logsShow, () => revealViewCommand('axis.logs')),
@@ -3294,6 +3259,7 @@ export function activate(context: ExtensionContext): void {
 export function deactivate(): void {
   deactivated = true;
   runGuard.bump();
+  lineProfiler = undefined;
   if (saveHotReloadTimer) clearTimeout(saveHotReloadTimer);
   saveHotReloadTimer = undefined;
   pendingSaveHotReloads.clear();

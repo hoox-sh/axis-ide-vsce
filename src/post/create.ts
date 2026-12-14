@@ -18,7 +18,7 @@
 
 /**
  * `AXIS: Create Post (Preview)` — open an untitled `post` document seeded
- * with the starter scaffold, then reveal the Post preview beside it.
+ * with the starter scaffold, then reveal the Post preview as a tab.
  *
  * The preview is bound to the document returned by `openTextDocument`, not to
  * "whatever editor is active when the preview opens". That distinction keeps
@@ -50,11 +50,11 @@ export async function createPostPreview(preview?: PreviewPanel): Promise<void> {
   }
   try {
     if (preview) {
-      preview.reveal(doc, ViewColumn.Beside);
+      preview.reveal(doc, ViewColumn.Active);
       return;
     }
     // Defensive fallback for callers that run before the panel exists.
-    await commands.executeCommand('axis.post.openPreviewToSide');
+    await commands.executeCommand('axis.post.openPreview');
   } catch (error) {
     logError(`open post preview failed: ${errorMessage(error)}`);
     void window.showErrorMessage('AXIS: could not open the post preview.');

@@ -93,7 +93,7 @@ describe('lm-tools inventory', () => {
     expect(names).toEqual([...LM_TOOL_NAMES]);
     expect(names).toContain('axis_compare_engines');
     expect(names).toContain('axis_inspect_trade');
-    expect(names).toHaveLength(13);
+    expect(names).toHaveLength(12);
   });
 
   test('settable keys cover engine/data/chart chrome settings', () => {
@@ -351,7 +351,6 @@ describe('lm-tools prepareInvocation policy', () => {
     expect(prepareLmTool('axis_compare_engines', {}).confirmation?.title).toContain('Compare');
     expect(prepareLmTool('axis_stop_run', {}).confirmation).toBeUndefined();
     expect(prepareLmTool('axis_show_run_output', {}).invocationMessage).toContain('output');
-    expect(prepareLmTool('axis_open_chart', {}).invocationMessage).toContain('chart');
     expect(prepareLmTool('axis_get_status', {}).confirmation).toBeUndefined();
     expect(prepareLmTool('axis_inspect_trade', {}).confirmation).toBeUndefined();
     expect(prepareLmTool('axis_inspect_trade', { seek: true }).confirmation?.title).toContain(

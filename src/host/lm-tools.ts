@@ -104,7 +104,6 @@ export const LM_TOOL_NAMES = [
   'axis_compare_engines',
   'axis_stop_run',
   'axis_show_run_output',
-  'axis_open_chart',
   'axis_pick_data',
   'axis_set_config',
   'axis_get_status',
@@ -287,16 +286,6 @@ export const LM_TOOL_CONTRIBUTES: readonly LmToolContribute[] = [
     toolReferenceName: 'axis_show_run_output',
     canBeReferencedInPrompt: true,
     tags: ['axis', 'run'],
-    inputSchema: EMPTY_SCHEMA,
-  },
-  {
-    name: 'axis_open_chart',
-    displayName: 'AXIS Open Chart',
-    modelDescription:
-      'Open or focus the *.axis.json chart for the active Pine buffer (reuse-one-tab; never default Beside; location follows the axis.chart.location setting).',
-    toolReferenceName: 'axis_open_chart',
-    canBeReferencedInPrompt: true,
-    tags: ['axis', 'chart'],
     inputSchema: EMPTY_SCHEMA,
   },
   {
@@ -845,8 +834,6 @@ export function prepareLmTool(
       return { invocationMessage: 'Stop AXIS run' };
     case 'axis_show_run_output':
       return { invocationMessage: 'Show AXIS Run output' };
-    case 'axis_open_chart':
-      return { invocationMessage: 'Open AXIS chart' };
     case 'axis_pick_data': {
       const src = normalizePickDataSource(
         typeof body.source === 'string' ? body.source : undefined,
@@ -1125,7 +1112,6 @@ export const LM_COMMAND = {
   compareEngines: 'axis.compareEngines',
   stopRun: 'axis.stopRun',
   showRunOutput: 'axis.showRunOutput',
-  openChart: 'axis.openChart',
   pickData: 'axis.pickData',
   inspectTrade: 'axis.inspectTrade',
   setProKey: 'axis.secrets.setProKey',

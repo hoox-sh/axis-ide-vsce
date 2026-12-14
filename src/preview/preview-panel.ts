@@ -122,13 +122,13 @@ export class PreviewPanel {
 
   /**
    * Reveal the preview for `document`, creating it when needed.
-   * Pass `ViewColumn.Active` for "Open Preview" (same column) or
-   * `ViewColumn.Beside` for "Open Preview to the Side" (Markdown style).
-   * A non-empty `selectionText` previews the selection instead of the file.
+   * The preview always opens as a tab in the active editor group — the
+   * extension never creates a split. A non-empty `selectionText` previews the
+   * selection instead of the file.
    */
   reveal(
     document: TextDocument,
-    column: ViewColumn = ViewColumn.Beside,
+    column: ViewColumn = ViewColumn.Active,
     selectionText?: string,
   ): void {
     if (this.disposed) return;
@@ -176,7 +176,7 @@ export class PreviewPanel {
    * by revealing a webview cannot retarget the preview. An explicit `uri` from
    * an editor-title command wins over the active editor.
    */
-  revealActive(column: ViewColumn = ViewColumn.Beside, uri?: Uri): void {
+  revealActive(column: ViewColumn = ViewColumn.Active, uri?: Uri): void {
     if (this.disposed) return;
     const requested = uri
       ? workspace.textDocuments.find((doc) => doc.uri.toString() === uri.toString())

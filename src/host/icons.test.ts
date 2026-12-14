@@ -80,7 +80,7 @@ describe('axis icons', () => {
     expect(deskActionIcon('axis.start')).toBe('start');
     expect(deskActionIcon('axis.runScript')).toBe('run');
     expect(deskActionIcon('axis.stopRun')).toBe('stop');
-    expect(deskActionIcon('axis.openChart')).toBe('chart');
+    expect(deskActionIcon('axis.runScript')).toBe('run');
     expect(deskActionIcon('axis.pickData')).toBe('data');
     expect(deskActionIcon('axis.post.create')).toBe('text');
     expect(deskActionIcon('axis.debug.start')).toBe('debug-start');

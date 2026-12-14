@@ -20,7 +20,7 @@ A chart for Pine Script™, in the editor.
 [![version](https://img.shields.io/badge/version-0.5.1-5a0fc8?style=flat-square)](https://github.com/hoox-sh/axis-ide-vsce/releases)
 [![VS Code](https://img.shields.io/badge/VS_Code-1.95%2B-0078d4?style=flat-square&logo=visualstudiocode&logoColor=white)](https://code.visualstudio.com/)
 [![Bun](https://img.shields.io/badge/Bun-1.4%2B-000000?style=flat-square&logo=bun&logoColor=white)](https://bun.sh)
-[![tests](https://img.shields.io/badge/tests-1%2C539-22c55e?style=flat-square)](src/)
+[![tests](https://img.shields.io/badge/tests-1%2C558-22c55e?style=flat-square)](src/)
 [![coverage](https://img.shields.io/badge/coverage-100%25-22c55e?style=flat-square)](scripts/check-coverage.mjs)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only-6b7280?style=flat-square)](LICENSE)
 
@@ -28,11 +28,11 @@ A chart for Pine Script™, in the editor.
 
 </div>
 
-AXIS IDE is the **VS Code extension**: the chart, the run, and the bar debugger beside the script. [PYNE](https://github.com/hoox-sh/pyne) is the engine; [HOOX](https://github.com/hoox-sh/hoox) is the execution mesh; [AXIS](https://github.com/hoox-sh/axis) is the chart. All publish under [hoox.sh](https://hoox.sh).
+AXIS IDE is the **VS Code extension**: the chart, the run, and the bar debugger in the editor. [PYNE](https://github.com/hoox-sh/pyne) is the engine; [HOOX](https://github.com/hoox-sh/hoox) is the execution mesh; [AXIS](https://github.com/hoox-sh/axis) is the chart. All publish under [hoox.sh](https://hoox.sh).
 
 ---
 
-You write Pine Script™. You open a chart beside the file. You hit Ctrl+Enter (Cmd+Enter on a Mac). The plot lands on the candles right next to your script. That's the whole idea.
+You write Pine Script™. You open the chart as a tab. You hit Ctrl+Enter (Cmd+Enter on a Mac). The plot lands on the candles.
 
 ![The script and the chart after a run](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/hero.gif)
 
@@ -43,15 +43,15 @@ AXIS IDE also ships two color themes, **HOOX AXIS** and **HOOX AXIS Light**, wit
 Independent, unofficial extension. Not affiliated with, endorsed by, or sponsored by TradingView®, Inc.
 Pine Script™ and TradingView® are trademarks of TradingView®, Inc.
 
-## Chart beside the script
+## Chart as a tab
 
-Open a `.pine` or `.pyne` file and choose **AXIS: Open Chart**. The chart opens beside the script by default, so both stay visible. A chart file (`*.axis.json`; temp by default) remembers the symbol, the timeframe, and any trendlines you draw. Turn off `axis.chart.openBeside` if you prefer the chart as a tab in the script's group.
+Open a `.pine` or `.pyne` file and press Ctrl+Enter (or **AXIS: Run Script**). The chart opens as a tab in the active editor group — the extension never splits your window. If you want the script and the chart visible together, drag the chart tab to the side yourself. A chart file (`*.axis.json`; temp by default) remembers the symbol, the timeframe, and any trendlines you draw.
 
-![Chart beside the script](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/chart-beside-script.png)
+![The chart tab](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/chart-beside-script.png)
 
 ## Run & Stop
 
-**AXIS: Run Script** and **AXIS: Stop Run** share one key: Ctrl+Enter (Cmd+Enter on a Mac). Stop shows up while a run is going. The same key runs/stops when the chart is focused, and a normal run keeps typing focus in the script when the chart is beside it. Saving a Pine script that is coupled to an open chart re-runs it and hot-reloads the chart automatically; the script goes to the selected engine. Turn this off with `axis.run.onSave`.
+**AXIS: Run Script** and **AXIS: Stop Run** share one key: Ctrl+Enter (Cmd+Enter on a Mac). Stop shows up while a run is going. The same key runs/stops when the chart is focused, and a run reveals the chart tab in the same group. Saving a Pine script that is coupled to an open chart re-runs it and hot-reloads the chart automatically; the script goes to the selected engine. Turn this off with `axis.run.onSave`.
 
 **AXIS: Choose How to Run** picks the engine. **Hosted** is the default: AXIS sends the script to `pynescript.online`. The first hosted run asks before the source leaves the machine; the approval is for the current host. Switching to a different host asks again; **This computer** installs the PYNE engine here and does not send the script. **In the editor** runs Pine in Pyodide and logs `uploaded=0`. Numba, sessions, and cron are not available there. If Pyodide cannot start, the run fails with a message pointing at the hosted engine or the local install — AXIS never fabricates strategy results locally.
 
@@ -89,6 +89,10 @@ Hover, diagnostics, and completion live in PYNE, not in AXIS.
 
 ![Bar debug with the script open](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/bar-debug.png)
 
+## Profiler (per line)
+
+Turn the profiler on with the pulse button in the editor title (or **AXIS: Toggle Profiler**). AXIS re-runs the active script and asks the engine for per-line timings, then paints a `%` chip at the start of every profiled line, a hot-line accent for the top three, and a hover with ms / execs / share. Editing the script clears the profile; turning the profiler off removes it. Hosted and local engines support it — the in-editor Pyodide calculator does not. The same switch keeps the stage timings behind **AXIS: Show Last Run Profile**.
+
 ## HOOX AXIS themes
 
 **HOOX AXIS** is the dark theme (near-black surfaces, periwinkle accent, pale periwinkle strings and soft lavender numbers). **HOOX AXIS Light** is the light pair. Both color Pine Script™ / PYNE scopes, including plot and builtin calls, and chart greens and reds use the same up/down pair as the candles. The same two theme files ship with PYNE Language Support (`hoox-sh.pyne`), so the editor colors match in both extensions.
@@ -103,13 +107,13 @@ Sample candles are the default, so a fresh install paints and runs without calli
 
 ## AXIS side panel
 
-The **AXIS** icon on the activity bar opens the chart desk. It shows the symbol, the timeframe, where the bars come from (**CSV**, **Sample**, **Coinbase**, or **Bybit**), and the engine. Run, Stop, Open Chart, Pick Data, bar debug, the engine menu, and **Create Post (Preview)** (Post group) are buttons on that panel. The same Run and Open Chart actions sit in the panel's title bar.
+The **AXIS** icon on the activity bar opens the chart desk. It shows the symbol, the timeframe, where the bars come from (**CSV**, **Sample**, **Coinbase**, or **Bybit**), and the engine. Run, Stop, Pick Data, bar debug, the engine menu, and **Create Post (Preview)** (Post group) are buttons on that panel. The same Run action sits in the panel's title bar.
 
 ## Post files
 
 `.post` and `.tvpost` files are a first-class language. You get tag completions, hover docs, and diagnostics for the BBCode subset (`[b]`, `[i]`, `[s]`, `[url=]`, `[pine]`, `[list]`, `[list=1]`, `[*]`, `[quote]`, `[image]`) — driven by the same parser that renders the preview, so the editor never warns about something the preview accepts. Unknown tags render as literal text in the preview, and `[pine]` blocks are raw.
 
-**AXIS: Create Post (Preview)** (also the desk sidebar's **Post** group) opens an untitled `post` document seeded with a short starter scaffold and shows the preview to the side — no save required. **AXIS: Open Post Preview** shows the rendered file; **AXIS: Open Post Preview to the Side** opens it next to the editor, Markdown-preview style. Each source document keeps its own preview, and the preview follows edits live; `Ctrl+Shift+V` / `Cmd+Shift+V` opens it in place, `Ctrl+K V` / `Cmd+K V` opens it to the side. The preview is offline and read-only; `[image]` renders a placeholder and nothing is ever fetched.
+**AXIS: Create Post (Preview)** (also the desk sidebar's **Post** group) opens an untitled `post` document seeded with a short starter scaffold and shows the preview as a tab — no save required. **AXIS: Open Post Preview** shows the rendered file in the active group; the preview never opens a split. Each source document keeps its own preview, and the preview follows edits live; `Ctrl+Shift+V` / `Cmd+Shift+V` opens it in place. The preview is offline and read-only; `[image]` renders a placeholder and nothing is ever fetched.
 
 Ctrl+S saves a `.post` file like any other file. When you want a versioned snapshot, **AXIS: Save Post Version** writes the next `v<N>` next to the post; **AXIS: Set Post Status** (`draft`, `review`, `published`, `archived`) writes a `.status.json` sidecar (never part of the file name); **AXIS: Choose Post Save Layout** picks where versions go — workspace root, `media/`, `post/`, or `posts/<slug>/v<N>/` (stored in `axis.post.layout`). Cancelling the layout dialog writes nothing. To embed an image, use `[image]https://…[/image]`; there is no upload button.
 

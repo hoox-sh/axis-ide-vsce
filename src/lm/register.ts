@@ -23,6 +23,7 @@
 
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import {
   ConfigurationTarget,
   LanguageModelTextPart,
@@ -74,7 +75,7 @@ import {
 import { serializeChartDocument, type AxisChartDocV1 } from '../editors/chart-document';
 import { applyChartDocumentQuiet, resolveChartDocForPick } from '../editors/chart-editor';
 import { classifyLmCsvBarsPath } from '../host/csv-bars';
-import { resolveChartPathForPine, chartSaveLocationFromConfig } from '../host/open-chart';
+import { resolveChartPathForPine, chartSaveLocationFromConfig, planChartOpen } from '../host/open-chart';
 import { listLastChartFulls } from '../run/chart-bus';
 import { scrubSecrets } from '../run/scrub';
 import { buildInspectTradePayload } from '../debug/selected-trade';
@@ -163,10 +164,24 @@ async function resolvePickChart(): Promise<
       existsSync(path),
     );
     if (!resolved) {
-      return { ok: false, error: 'AXIS: Open Chart / *.axis.json is required first.' };
+      return { ok: false, error: 'AXIS: no chart file could be created for this script.' };
     }
-    // Ensure the chart exists via the same command path users use.
-    await commands.executeCommand(LM_COMMAND.openChart);
+    // Create the chart JSON without opening a tab: Run Script reveals it.
+    if (!existsSync(resolved)) {
+      const plan = planChartOpen({
+        pinePath: classified.pinePath,
+        pineFileName: classified.pinePath.split(/[/\\]/).pop() || 'script.pyne',
+        chartExists: false,
+        chartPath: resolved,
+        location,
+      });
+      if (!plan.ok) return { ok: false, error: plan.error };
+      if (plan.writeBytes) {
+        const chartUri = Uri.file(resolved);
+        await workspace.fs.createDirectory(Uri.file(dirname(resolved)));
+        await workspace.fs.writeFile(chartUri, plan.writeBytes);
+      }
+    }
     chartPath = resolved;
   }
   if (!chartPath) return { ok: true };
@@ -345,17 +360,6 @@ export function registerAxisLanguageModelTools(
     tool: makeTool('axis_show_run_output', async () => {
       const result = await commands.executeCommand(LM_COMMAND.showRunOutput);
       return textResult({ ok: true, result: scrubSecrets(result ?? 'AXIS Run') });
-    }),
-  });
-
-  tools.push({
-    name: 'axis_open_chart',
-    tool: makeTool('axis_open_chart', async () => {
-      const result = await commands.executeCommand(LM_COMMAND.openChart);
-      return textResult({
-        ok: true,
-        result: result === undefined ? 'ok' : scrubSecrets(result),
-      });
     }),
   });
 

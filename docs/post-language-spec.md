@@ -127,12 +127,11 @@ False-positive policy:
 
 | Command | Palette | Where surfaced | Purpose |
 |---|---|---|---|
-| `axis.post.openPreview` | yes | editor/title (`resourceLangId == post`), `Ctrl+Shift+V` / `Cmd+Shift+V` | Preview in current column |
-| `axis.post.openPreviewToSide` | yes | editor/title + editor/context, `Ctrl+K V` / `Cmd+K V` | Preview beside |
+| `axis.post.openPreview` | yes | editor/title (`resourceLangId == post`), `Ctrl+Shift+V` / `Cmd+Shift+V` | Preview as a tab in the active group |
 | `axis.post.saveVersion` | yes (gated `editorLangId == post`) | view/title | Next `v<N>` snapshot, status `draft` (§8). Untitled `post` docs prompt for a slug first (§8) |
 | `axis.post.setStatus` | yes (gated) | view/title | Rewrite status sidecar for highest version |
 | `axis.post.chooseLayout` | yes (AXIS) | palette; also programmatic (invoked from the save flow when layout is unset) | Pick `axis.post.layout` |
-| `axis.post.create` | yes (AXIS) | desk sidebar "Create Post (Preview)" (`src/host/desk.ts`) + palette | Untitled `post` doc from `POST_STARTER_TEMPLATE` + side preview |
+| `axis.post.create` | yes (AXIS) | desk sidebar "Create Post (Preview)" (`src/host/desk.ts`) + palette | Untitled `post` doc from `POST_STARTER_TEMPLATE` + preview tab |
 
 **Starter** (`src/post/starter.ts`): title line, `[pine]` raw hint block (so tag syntax can be shown without parsing), one live `[b]` and one live `[quote]`. `starter.test.ts` parses the template and requires zero error-severity diagnostics — keep it clean.
 

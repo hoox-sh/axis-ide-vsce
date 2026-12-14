@@ -319,7 +319,6 @@ describe('desk html', () => {
     expect(html).toContain('href="command:axis.stopRun"');
     expect(html).toContain('class="btn__label">Stop</span>');
     expect(html).not.toContain('class="btn__label">Run Script</span>');
-    expect(html).toContain('class="btn__label">Open Chart</span>');
     expect(html).toContain('class="grid grid--primary"');
     expect(html).toContain('outline: 2px solid var(--desk-focus)');
     expect(html).toContain('repeat(2, minmax(0, 1fr))');
@@ -369,7 +368,7 @@ describe('desk html', () => {
       engineLabel: '<Local>',
     }, 'desk');
     expect(html).toContain('No chart');
-    expect(html).toContain('Open a Pine script, then Open Chart. Bars: Bybit.');
+    expect(html).toContain('Open a Pine script, then Run Script. Bars: Bybit.');
     expect(html).toContain('Engine · &lt;Local&gt;');
     expect(html).toContain('class="session session--empty"');
     expect(html).toContain('class="meta meta--empty"');
@@ -378,7 +377,7 @@ describe('desk html', () => {
 
   test('a script that is already open gets its own empty-state sentence', () => {
     const html = renderDeskHtml({ ...emptyDesk(), scriptName: 'sma.pine' }, 'desk');
-    expect(html).toContain('Open Chart for this script. Bars: Bybit.');
+    expect(html).toContain('Run the script for this chart. Bars: Bybit.');
     expect(html).not.toContain('Open a Pine script');
     expect(html).toContain('Script · sma.pine');
     expect(html).toContain('class="meta meta--empty"');

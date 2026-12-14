@@ -57,7 +57,8 @@ No Watchlist / Alerts / Plugins / Workers / Layers / Scripts studios.
 
 ### Chart behavior agents care about
 
-- **Open Chart once / reuse:** `axis.openChart` opens or focuses the sibling `*.axis.json` chart in `ViewColumn.Active` (does **not** default to a Beside split). Walkthrough fixture may still teach a split.
+- **Chart on run:** `axis.runScript` creates or reuses the sibling `*.axis.json` chart as a tab in `ViewColumn.Active` — there is no separate Open Chart command, and the extension never creates a Beside split.
+- **Profiler:** `axis.profiler.enabled` (default **false**) asks the engine for per-line timings (`profiler: true` on hosted/local `/run`). The editor-title pulse button / `axis.profiler.toggle` flips it and re-runs the active script; edits clear the `%` gutter, and Pyodide runs are not profiled.
 - **Subpanes:** price pane + optional **volume** and **oscillator** panes (Lightweight Charts multi-pane). Toolbar Vol/Osc collapse; `plot_meta.pane` / hints route oscillators.
 - Sibling `*.axis.json` remembers symbol, interval, drawings, optional `barsPath`, script inputs.
 - Inputs pane: bool / number / source / color / string|enum; Apply re-runs with overrides.
@@ -71,15 +72,15 @@ Palette / contributed commands only (`package.json` `contributes.commands`). Do 
 | --- | --- |
 | Choose How to Run | `axis.start` |
 | Select Data or Engine | `axis.desk.select` |
-| Open Chart | `axis.openChart` |
 | Add Type Declarations | `axis.addTypeDeclarations` (Pine editor only; rewrites untyped `name = expr` bindings in place) |
 | Run Script / Stop Run | `axis.runScript` / `axis.stopRun` (Ctrl/Cmd+Enter toggles) |
 | Show Run Output | `axis.showRunOutput` |
+| Toggle Profiler / Show Last Run Profile | `axis.profiler.toggle` / `axis.profiler.show` |
 | Compare Engines | `axis.compareEngines` |
 | Pick Data | `axis.pickData` |
 | Inspect Selected Trade | `axis.inspectTrade` |
 | Create Post (Preview) | `axis.post.create` (untitled `post` doc from a starter scaffold + side preview) |
-| Post preview (beside / active column) | `axis.post.openPreviewToSide` / `axis.post.openPreview` |
+| Post preview (tab in the active group) | `axis.post.openPreview` |
 | Save Post version / set status | `axis.post.saveVersion` / `axis.post.setStatus` |
 | Choose Post save layout | `axis.post.chooseLayout` |
 | Strategy report / copy CSV | `axis.strategy.show` / `axis.strategy.copyCsv` |
@@ -103,7 +104,6 @@ AXIS is **LM-first**. This extension contributes **13** `#axis_*` tools (`contri
 | `#axis_compare_engines` | Same script on two engines; divergence counts |
 | `#axis_stop_run` | Abort the in-flight run |
 | `#axis_show_run_output` | Reveal the AXIS Run output channel |
-| `#axis_open_chart` | Open or focus the sibling `*.axis.json` |
 | `#axis_pick_data` | Sample / CSV / Coinbase / Bybit |
 | `#axis_set_config` | Product settings only (never API keys) |
 | `#axis_get_status` | Settings, secrets presence, engine, last-run counts |
@@ -170,7 +170,7 @@ Body shape (see `src/run/engine-http.ts`):
 ```text
   .pine / .pyne  ──edit/intel──►  hoox-sh.pyne (LSP, hover, color)
         │
-        │  Open Chart → sibling *.axis.json (axis.chart webview)
+        │  Run Script → sibling *.axis.json (axis.chart webview)
         │  Pick Data / Sample / CSV / venue
         ▼
   AXIS run  ──POST /run──►  hosted pynescript.online
@@ -190,7 +190,7 @@ Body shape (see `src/run/engine-http.ts`):
 2. Ensure PYNE is installed for language features.
 3. Confirm bars (Sample default, or Pick Data / CSV / venue).
 4. Choose engine via `axis.start` if needed (hosted default).
-5. `axis.openChart` then `axis.runScript` — reuse the existing chart tab.
+5. `axis.runScript` — creates or reuses the chart tab and runs.
 6. Read **AXIS Run** output on failures; Stop cancels the POST.
 
 ---

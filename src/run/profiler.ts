@@ -24,14 +24,13 @@
  * can surface recent timings. Host-side only; never touches secrets.
  *
  * The module is vscode-free so it stays unit-testable under `bun test`: the
- * caller supplies an `enabledReader` (default `true`, matching the
+ * caller supplies an `enabledReader` (default `false`, matching the
  * `axis.profiler.enabled` setting default). `extension.ts` wires a reader that
- * reads `axis.profiler.enabled` from workspace configuration. `toggle()` flips
- * the effective enabled state at runtime.
+ * reads `axis.profiler.enabled` from workspace configuration.
  */
 
 export const PROFILER_SETTING = 'axis.profiler.enabled';
-export const PROFILER_DEFAULT = true;
+export const PROFILER_DEFAULT = false;
 export const PROFILE_RING_SIZE = 10;
 
 export interface RunProfile {
@@ -102,27 +101,15 @@ export class Profiler {
   private readonly ring: RunProfile[] = [];
   private current: RunProfile | undefined;
   private started = 0;
-  private forced: boolean | undefined = undefined;
 
   constructor(reader: EnabledReader = defaultEnabledReader, size = PROFILE_RING_SIZE) {
     this.reader = reader;
     this.size = Math.max(1, size);
   }
 
-  /** Whether profiling is active. Honors `axis.profiler.enabled` (default true) unless `setEnabled`/`toggle` overrode it. */
+  /** Whether profiling is active (`axis.profiler.enabled`, default false). */
   get enabled(): boolean {
-    if (this.forced !== undefined) return this.forced;
     return this.reader();
-  }
-
-  /** Force profiling on/off at runtime (used by `axis.profiler.toggle`). */
-  setEnabled(enabled: boolean): void {
-    this.forced = enabled;
-  }
-
-  /** Flip the effective enabled state at runtime. */
-  async toggle(): Promise<void> {
-    this.setEnabled(!this.enabled);
   }
 
   /** Begin timing a run. Resets stage counters; call `endRun` to finalize. */

@@ -862,6 +862,32 @@ describe('postEngineRun', () => {
     expect('libraries' in absent).toBe(false);
   });
 
+  test('buildRunBody sends profiler only when asked', () => {
+    const on = buildRunBody({
+      endpoint: DEFAULT_ENGINE_ENDPOINT,
+      script: 'plot(1)',
+      bars: SAMPLE_BARS,
+      mode: 'auto',
+      profiler: true,
+    });
+    expect(on.profiler).toBe(true);
+    const off = buildRunBody({
+      endpoint: DEFAULT_ENGINE_ENDPOINT,
+      script: 'plot(1)',
+      bars: SAMPLE_BARS,
+      mode: 'auto',
+    });
+    expect('profiler' in off).toBe(false);
+    const explicitlyOff = buildRunBody({
+      endpoint: DEFAULT_ENGINE_ENDPOINT,
+      script: 'plot(1)',
+      bars: SAMPLE_BARS,
+      mode: 'auto',
+      profiler: false,
+    });
+    expect('profiler' in explicitlyOff).toBe(false);
+  });
+
   test('UNKNOWN_FIELDS retry drops timeframe and keeps libraries', async () => {
     const bodies: Array<Record<string, unknown>> = [];
     let n = 0;

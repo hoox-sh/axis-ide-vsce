@@ -19,7 +19,7 @@ micropip).
 
 ## Enforced (chart primary + AXIS desk + start screen + post preview) — default
 
-| Directive | Chart (`axis.chart`) | Desk (`axis.desk`) | Start (`axis.start`) | Preview (`axis.post.openPreview` / `axis.post.openPreviewToSide`) |
+| Directive | Chart (`axis.chart`) | Desk (`axis.desk`) | Start (`axis.start`) | Preview (`axis.post.openPreview`) |
 | --- | --- | --- | --- | --- |
 | `default-src` | `'none'` | `'none'` | `'none'` | `'none'` |
 | `base-uri` | `'none'` | `'none'` | `'none'` | `'none'` |
@@ -43,7 +43,7 @@ The chart keeps `style-src 'unsafe-inline'` because the chart runtime sets eleme
 
 The desk and the start screen inline one `<style nonce>` block and do not use `'unsafe-inline'`. They load no extension files. The start screen is the only webview whose `script-src` is a nonce instead of `${webview.cspSource}`. Neither view sets `retainContextWhenHidden`. The extension repaints the document from host state when the view is shown again.
 
-The post preview (`axis.post.openPreview` / `axis.post.openPreviewToSide`, `src/preview/preview-html.ts`) has no script at all — not even a nonce — and no images, fonts, media, objects or frames. It declares `font-src`, `media-src`, `object-src` and `frame-src` as `'none'` in addition to the shared directives. Its single `<style nonce>` carries the preview theme; the body is escaped at render time by `src/preview/render.ts` and the panel sets `enableScripts: false`, `enableCommandUris: false`, `localResourceRoots: []`, `retainContextWhenHidden: false`. The preview never fetches anything; `[image]` renders a placeholder figure with the (escaped) URL as text. Because the webview is script-free it persists no webview state, so a window reload cannot restore a preview's content; the panel (`src/preview/preview-panel.ts`) registers a `WebviewPanelSerializer` (activation event `onWebviewPanelSerializer:axis.post.preview`) whose only job is disposing the stale tab cleanly — after a reload the preview commands reopen it, whereas without a serializer VS Code shows a "lost state" error tab.
+The post preview (`axis.post.openPreview`, `src/preview/preview-html.ts`) has no script at all — not even a nonce — and no images, fonts, media, objects or frames. It declares `font-src`, `media-src`, `object-src` and `frame-src` as `'none'` in addition to the shared directives. Its single `<style nonce>` carries the preview theme; the body is escaped at render time by `src/preview/render.ts` and the panel sets `enableScripts: false`, `enableCommandUris: false`, `localResourceRoots: []`, `retainContextWhenHidden: false`. The preview never fetches anything; `[image]` renders a placeholder figure with the (escaped) URL as text. Because the webview is script-free it persists no webview state, so a window reload cannot restore a preview's content; the panel (`src/preview/preview-panel.ts`) registers a `WebviewPanelSerializer` (activation event `onWebviewPanelSerializer:axis.post.preview`) whose only job is disposing the stale tab cleanly — after a reload the preview commands reopen it, whereas without a serializer VS Code shows a "lost state" error tab.
 
 ## vs AXIS PWA (`public/_headers`)
 
@@ -127,9 +127,8 @@ Notes:
 
 There is no Post webview anymore: the sidebar Post view (`axis.post`) was removed. `.post` /
 `.tvpost` files are a plain editor language (grammar, snippets, completions, hover, diagnostics —
-no webviews, no CSP surface). Two commands open the same preview panel as before:
-`axis.post.openPreview` (reveals in the active column) and `axis.post.openPreviewToSide`
-(reveals beside the editor, `ViewColumn.Beside`). The panel keeps the CSP documented in the
+no webviews, no CSP surface). One command opens the preview panel:
+`axis.post.openPreview` (a tab in the active group; the extension never creates a split). The panel keeps the CSP documented in the
 preview row above: `default-src 'none'`, one nonced `<style>`, no scripts, no images, no network;
 `[image]` stays a placeholder. The panel id is now `axis.post.preview` and the CSP is unchanged
 from the previous `axis.previewPost` panel. The save flow (`axis.post.saveVersion`,

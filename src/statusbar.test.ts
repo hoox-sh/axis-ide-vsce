@@ -214,7 +214,6 @@ describe('AxisStatusbar', () => {
       { label: 'Choose How to Run', command: 'axis.start' },
       { label: 'Run Script', command: 'axis.runScript' },
       { label: 'Stop Run', command: 'axis.stopRun' },
-      { label: 'Open Chart', command: 'axis.openChart' },
       { label: 'Pick Data', command: 'axis.pickData' },
       { label: 'Show Run Output', command: 'axis.showRunOutput' },
       { label: 'Logs', command: 'axis.logs.show' },

@@ -66,6 +66,8 @@ export interface RunRequest {
   toBar?: number;
   /** Pine library sources. Omitted from the HTTP body when empty. */
   libraries?: EngineRunLibrary[];
+  /** Ask the engine for per-line profiler data (`profiler: true`). */
+  profiler?: boolean;
 }
 
 export const UNSUPPORTED_ENGINE_ERROR =
@@ -89,6 +91,8 @@ export type LocalRunRequest = {
   toBar?: number;
   /** Pine library sources. The sidecar posts them through `buildRunBody`. */
   libraries?: EngineRunLibrary[];
+  /** Ask the engine for per-line profiler data (`profiler: true`). */
+  profiler?: boolean;
   signal?: AbortSignal;
 };
 
@@ -365,6 +369,7 @@ export class RunOrchestrator {
           fromBar: req.fromBar,
           toBar: req.toBar,
           libraries: req.libraries,
+          profiler: req.profiler,
           signal,
         });
         dumpEngineLogs(deps.output, result.logs);
@@ -431,6 +436,7 @@ export class RunOrchestrator {
           fromBar: req.fromBar,
           toBar: req.toBar,
           libraries: req.libraries,
+          profiler: req.profiler,
         });
       const result = await (profiler ? profiler.timeEngine(post) : post());
       dumpEngineLogs(deps.output, result.logs);

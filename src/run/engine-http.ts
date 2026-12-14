@@ -90,6 +90,11 @@ export interface EngineHttpRequest {
    */
   libraries?: EngineRunLibrary[];
   /**
+   * Ask the engine for per-line profiler data (`profiler: true`). Omitted when
+   * false so normal runs stay byte-identical.
+   */
+  profiler?: boolean;
+  /**
    * Bearer token (`pyn_…` / `pn_…`). Optional during open beta: when absent the
    * request still goes out with `X-AXIS-Client: ide` and no Authorization header.
    * When present, both `Authorization: Bearer` and `X-API-Key` are sent.
@@ -253,6 +258,7 @@ export function buildRunBody(req: EngineHttpRequest): Record<string, unknown> {
       source: lib.source,
     }));
   }
+  if (req.profiler === true) body.profiler = true;
   return body;
 }
 

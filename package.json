@@ -60,7 +60,6 @@
   ],
   "activationEvents": [
     "onCustomEditor:axis.chart",
-    "onCommand:axis.openChart",
     "onCommand:axis.runScript",
     "onCommand:axis.runScriptSilent",
     "onCommand:axis.compareEngines",
@@ -90,7 +89,6 @@
     "onDebug:axis-bar",
     "workspaceContains:**/*.axis.json",
     "onCommand:axis.post.openPreview",
-    "onCommand:axis.post.openPreviewToSide",
     "onCommand:axis.strategy.show",
     "onCommand:axis.strategy.copyCsv",
     "onCommand:axis.logs.show",
@@ -225,12 +223,6 @@
         "category": "AXIS"
       },
       {
-        "command": "axis.openChart",
-        "title": "Open Chart",
-        "category": "AXIS",
-        "icon": "$(graph)"
-      },
-      {
         "command": "axis.runScript",
         "title": "Run Script",
         "category": "AXIS",
@@ -349,20 +341,15 @@
       },
       {
         "command": "axis.profiler.toggle",
-        "title": "Toggle Run Profiler",
-        "category": "AXIS"
+        "title": "Toggle Profiler",
+        "category": "AXIS",
+        "icon": "$(pulse)"
       },
       {
         "command": "axis.post.openPreview",
         "title": "Open Post Preview",
         "category": "AXIS",
         "icon": "$(open-preview)"
-      },
-      {
-        "command": "axis.post.openPreviewToSide",
-        "title": "Open Post Preview to the Side",
-        "category": "AXIS",
-        "icon": "$(split-horizontal)"
       },
       {
         "command": "axis.strategy.show",
@@ -493,21 +480,10 @@
         "key": "ctrl+shift+v",
         "mac": "cmd+shift+v",
         "when": "editorTextFocus && editorLangId == post"
-      },
-      {
-        "command": "axis.post.openPreviewToSide",
-        "key": "ctrl+k v",
-        "mac": "cmd+k v",
-        "when": "editorTextFocus && editorLangId == post"
       }
     ],
     "menus": {
       "editor/title": [
-        {
-          "command": "axis.openChart",
-          "when": "resourceLangId == pinescript || resourceExtname == .pyne || resourceExtname == .pine || resourceExtname == .pinev5 || resourceExtname == .pinev6 || resourceExtname == .pinescript",
-          "group": "navigation@1"
-        },
         {
           "command": "axis.runScript",
           "when": "(resourceLangId == pinescript || resourceExtname == .pyne || resourceExtname == .pine || resourceExtname == .pinev5 || resourceExtname == .pinev6 || resourceExtname == .pinescript) && !axis.run.running",
@@ -524,14 +500,14 @@
           "group": "navigation@3"
         },
         {
+          "command": "axis.profiler.toggle",
+          "when": "resourceLangId == pinescript || resourceExtname == .pyne || resourceExtname == .pine || resourceExtname == .pinev5 || resourceExtname == .pinev6 || resourceExtname == .pinescript",
+          "group": "navigation@4"
+        },
+        {
           "command": "axis.post.openPreview",
           "when": "resourceLangId == post",
           "group": "navigation@1"
-        },
-        {
-          "command": "axis.post.openPreviewToSide",
-          "when": "resourceLangId == post",
-          "group": "navigation@2"
         }
       ],
       "editor/context": [
@@ -539,16 +515,6 @@
           "command": "axis.runScript",
           "when": "editorLangId == pinescript || resourceExtname == .pyne || resourceExtname == .pine || resourceExtname == .pinev5 || resourceExtname == .pinev6 || resourceExtname == .pinescript",
           "group": "axis@1"
-        },
-        {
-          "command": "axis.openChart",
-          "when": "editorLangId == pinescript || resourceExtname == .pyne || resourceExtname == .pine || resourceExtname == .pinev5 || resourceExtname == .pinev6 || resourceExtname == .pinescript",
-          "group": "axis@2"
-        },
-        {
-          "command": "axis.post.openPreviewToSide",
-          "when": "resourceLangId == post || resourceExtname == .post || resourceExtname == .tvpost",
-          "group": "navigation@9"
         },
         {
           "command": "axis.addTypeDeclarations",
@@ -573,11 +539,6 @@
           "group": "navigation@0"
         },
         {
-          "command": "axis.openChart",
-          "when": "view == axis.desk",
-          "group": "navigation@2"
-        },
-        {
           "command": "axis.pickData",
           "when": "view == axis.desk",
           "group": "navigation@3"
@@ -594,11 +555,6 @@
         }
       ],
       "explorer/context": [
-        {
-          "command": "axis.openChart",
-          "when": "resourceLangId == pinescript || resourceExtname == .pyne || resourceExtname == .pine || resourceExtname == .pinev5 || resourceExtname == .pinev6 || resourceExtname == .pinescript",
-          "group": "axis@1"
-        },
         {
           "command": "axis.runScript",
           "when": "resourceLangId == pinescript || resourceExtname == .pyne || resourceExtname == .pine || resourceExtname == .pinev5 || resourceExtname == .pinev6 || resourceExtname == .pinescript",
@@ -651,9 +607,6 @@
           "command": "axis.post.openPreview"
         },
         {
-          "command": "axis.post.openPreviewToSide"
-        },
-        {
           "command": "axis.post.saveVersion",
           "when": "editorLangId == post"
         },
@@ -697,7 +650,7 @@
           {
             "id": "axis.firstPlot.open",
             "title": "Open the fixture",
-            "description": "Opens `orb.pine` and the sibling chart. This fixture chart uses the CSV next to the script (`barsPath` → `sample-bars.csv`). Sample applies only when the chart has no `barsPath`. Use **AXIS: Pick Data** for Sample or CSV, or open `examples/`.\n[Open fixture](command:axis.openWalkthroughFixture)",
+            "description": "Opens `orb.pine`. **AXIS: Run Script** then creates the chart tab and paints the CSV bars next to the script (`barsPath` → `sample-bars.csv`). Sample applies only when the chart has no `barsPath`. Use **AXIS: Pick Data** for Sample or CSV, or open `examples/`.\n[Open fixture](command:axis.openWalkthroughFixture)",
             "media": {
               "markdown": "media/walkthrough-first-plot.md"
             },
@@ -812,22 +765,6 @@
         "tags": [
           "axis",
           "run"
-        ],
-        "inputSchema": {
-          "type": "object",
-          "properties": {},
-          "additionalProperties": false
-        }
-      },
-      {
-        "name": "axis_open_chart",
-        "displayName": "AXIS Open Chart",
-        "modelDescription": "Open or focus the *.axis.json chart for the active Pine buffer (reuse-one-tab; never default Beside; location follows the axis.chart.location setting).",
-        "toolReferenceName": "axis_open_chart",
-        "canBeReferencedInPrompt": true,
-        "tags": [
-          "axis",
-          "chart"
         ],
         "inputSchema": {
           "type": "object",
@@ -1269,21 +1206,11 @@
               "Create the chart JSON in a temp folder (`<tmp>/axis-charts/<hash>/<name>.axis.json`). Keeps workspaces clean; the OS may purge it.",
               "Create the chart JSON next to the Pine file (e.g. `strategy.axis.json`). Persists; shows up in version control."
             ],
-            "markdownDescription": "Where `axis.openChart` creates the chart JSON for a Pine file. `tmp` (default) writes to the OS temp folder; `file` writes next to the Pine file (previous behavior). Drawings and barsPath survive either way until the file is deleted."
-          },
-          "axis.chart.openBeside": {
-            "type": "boolean",
-            "order": 4,
-            "tags": [
-              "chart",
-              "layout"
-            ],
-            "default": true,
-            "markdownDescription": "Open a new chart **beside** the Pine editor instead of in its tab group, so the script and the chart stay visible together. Reopening an existing chart always reuses its column. Turn off to open charts as tabs in the active group."
+            "markdownDescription": "Where the chart JSON for a Pine file is created when **AXIS: Run Script** opens the chart. `tmp` (default) writes to the OS temp folder; `file` writes next to the Pine file (previous behavior). Drawings and barsPath survive either way until the file is deleted."
           },
           "axis.run.onSave": {
             "type": "boolean",
-            "order": 5,
+            "order": 4,
             "tags": [
               "run",
               "workflow"
@@ -1306,7 +1233,7 @@
           },
           "axis.statusbar.enabled": {
             "type": "boolean",
-            "order": 6,
+            "order": 5,
             "tags": [
               "ui",
               "statusbar"
@@ -1316,8 +1243,8 @@
           },
           "axis.profiler.enabled": {
             "type": "boolean",
-            "default": true,
-            "markdownDescription": "Time run stages (engine, paint, delta, step). **AXIS: Show Last Run Profile** shows the last one. The status-bar button opens the AXIS side panel."
+            "default": false,
+            "markdownDescription": "Per-line profiler. When on, **AXIS: Run Script** asks the engine (hosted or local) for per-line timings and paints a `%` chip on every profiled line, a hot-line accent for the top three, and a hover with ms / execs / share. Turning it on re-runs the active script; editing the script clears the profile. Pyodide runs are not profiled. Also times run stages for **AXIS: Show Last Run Profile**."
           },
           "axis.debug.adapter": {
             "type": "string",

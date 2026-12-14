@@ -138,7 +138,6 @@ describe('host chrome manifest (P0 Stop / when / output / P1 capabilities)', () 
       'axis_compare_engines',
       'axis_stop_run',
       'axis_show_run_output',
-      'axis_open_chart',
       'axis_pick_data',
       'axis_set_config',
       'axis_get_status',

@@ -21,15 +21,12 @@ import { CHART_SCHEMA, parseChartDocument } from '../editors/chart-document';
 import {
   OPEN_CHART_SOURCE_TOOL,
   OPEN_CHART_VIEW_COLUMN_ACTIVE,
-  OPEN_CHART_VIEW_COLUMN_BESIDE,
   chartSourceFromScripts,
   defaultChartDocumentForPine,
   isPineFilePath,
-  openChartColumn,
   openChartEditorOptions,
   planSiblingChartOpen,
   resolveChartSourcePath,
-  resolveOpenChartReveal,
   serializeSiblingChartDocument,
   siblingAxisJsonPath,
   siblingPineCandidates,
@@ -44,41 +41,14 @@ import {
 } from './open-chart';
 
 describe('openChart sibling helper', () => {
-  test('openChartEditorOptions disables preview; openChartColumn picks Active or Beside', () => {
+  test('openChartEditorOptions opens a tab in the active group', () => {
     expect(OPEN_CHART_VIEW_COLUMN_ACTIVE).toBe(-1);
-    expect(OPEN_CHART_VIEW_COLUMN_BESIDE).toBe(-2);
-    expect(openChartColumn(true)).toBe(-2);
-    expect(openChartColumn(false)).toBe(-1);
     expect(openChartEditorOptions()).toEqual({
       viewColumn: -1,
       preview: false,
       preserveFocus: false,
     });
     expect(openChartEditorOptions(true).preserveFocus).toBe(true);
-  });
-
-  test('resolveOpenChartReveal reuses an already-open sibling chart tab', () => {
-    expect(
-      resolveOpenChartReveal({
-        siblingPath: '/w/rsi.axis.json',
-        openChartFsPath: '/w/rsi.axis.json',
-      }),
-    ).toEqual({ path: '/w/rsi.axis.json', reuseExisting: true });
-    expect(
-      resolveOpenChartReveal({
-        siblingPath: 'C:\\w\\rsi.axis.json',
-        openChartFsPath: 'c:/w/rsi.axis.json',
-      }),
-    ).toEqual({ path: 'C:\\w\\rsi.axis.json', reuseExisting: true });
-    expect(
-      resolveOpenChartReveal({
-        siblingPath: '/w/rsi.axis.json',
-        openChartFsPath: '/w/other.axis.json',
-      }),
-    ).toEqual({ path: '/w/rsi.axis.json', reuseExisting: false });
-    expect(
-      resolveOpenChartReveal({ siblingPath: '/w/rsi.axis.json', openChartFsPath: null }),
-    ).toEqual({ path: '/w/rsi.axis.json', reuseExisting: false });
   });
 
   test('isPineFilePath accepts known suffixes', () => {
@@ -228,7 +198,7 @@ describe('openChart sibling helper', () => {
     });
     expect(bad.ok).toBe(false);
     if (!bad.ok) {
-      expect(bad.error).toContain('Open Chart failed');
+      expect(bad.error).toContain('chart setup failed');
       expect(bad.error).toContain('boom');
     }
   });

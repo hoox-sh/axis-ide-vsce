@@ -27,43 +27,17 @@ import {
 describe('Profiler', () => {
   test('constants', () => {
     expect(PROFILER_SETTING).toBe('axis.profiler.enabled');
-    expect(PROFILER_DEFAULT).toBe(true);
+    expect(PROFILER_DEFAULT).toBe(false);
     expect(PROFILE_RING_SIZE).toBe(10);
   });
 
-  test('enabled defaults true', () => {
-    expect(new Profiler().enabled).toBe(true);
+  test('enabled defaults false', () => {
+    expect(new Profiler().enabled).toBe(false);
   });
 
   test('enabled reads the provided reader', () => {
     expect(new Profiler(() => false).enabled).toBe(false);
     expect(new Profiler(() => true).enabled).toBe(true);
-  });
-
-  test('setEnabled overrides the reader', () => {
-    const p = new Profiler(() => true);
-    p.setEnabled(false);
-    expect(p.enabled).toBe(false);
-    p.setEnabled(true);
-    expect(p.enabled).toBe(true);
-  });
-
-  test('toggle flips enabled state', async () => {
-    const p = new Profiler(() => true);
-    expect(p.enabled).toBe(true);
-    await p.toggle();
-    expect(p.enabled).toBe(false);
-    await p.toggle();
-    expect(p.enabled).toBe(true);
-  });
-
-  test('toggle from a disabled reader', async () => {
-    const p = new Profiler(() => false);
-    expect(p.enabled).toBe(false);
-    await p.toggle();
-    expect(p.enabled).toBe(true);
-    await p.toggle();
-    expect(p.enabled).toBe(false);
   });
 
   test('startRun/endRun/getLast record a profile', () => {

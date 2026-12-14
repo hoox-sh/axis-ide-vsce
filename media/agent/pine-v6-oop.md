@@ -456,7 +456,7 @@ Prefer a plain function when there's no state: methods exist to act on instances
 ## 9. AXIS workflow for script agents
 
 1. Draft or edit the script (typed declarations; `axis.addTypeDeclarations` can retrofit types).
-2. `#axis_open_chart` (or `axis.openChart`) to open/focus the sibling `*.axis.json` — reuse, don't multiply charts.
+2. Run the script (`#axis_run_script`, same as Ctrl/Cmd+Enter) — the chart tab opens or is reused automatically; there is no separate open-chart step.
 3. Check data: Sample candles by default; `#axis_pick_data` for Sample/CSV/Coinbase/Bybit.
 4. Run with `#axis_run_script` (same as Ctrl/Cmd+Enter). Read failures from **AXIS Run** output — Pine errors surface there, not line-by-line.
 5. For strategies, inspect fills with `#axis_inspect_trade`; the strategy report shows stats, equity, and the trade table (a later indicator run clears it).

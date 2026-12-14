@@ -17,7 +17,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * `axis.openChart` — sibling `*.axis.json` beside the active Pine buffer (Q1 / Task 08).
+ * Chart workspace helpers shared by Run Script and the desk: where the sibling
+ * `*.axis.json` lives and how a new chart document is planned.
  */
 
 import { createHash } from 'node:crypto';
@@ -46,14 +47,14 @@ export const PINE_FILE_SUFFIXES = [
 ] as const;
 
 export const OPEN_CHART_NO_PINE_MESSAGE =
-  'AXIS: Open Chart needs an active Pine Script™ file (.pyne / .pine). Open a script, then run the command again.';
+  'AXIS: needs an active Pine Script™ file (.pyne / .pine). Open a script, then run it again.';
 
 /** Webview `drawing.setTool` value — host opens the sibling Pine source. */
 export const OPEN_CHART_SOURCE_TOOL = 'open-source';
 
 const AXIS_JSON_SUFFIX = '.axis.json';
 
-/** Where `axis.openChart` creates the `*.axis.json` chart workspace. */
+/** Where Run Script creates the `*.axis.json` chart workspace. */
 export type ChartSaveLocation = 'tmp' | 'file';
 
 /** Setting value → known mode. Unknown / unset → `tmp` (chart files out of the repo). */
@@ -131,19 +132,8 @@ export function dirOfPath(filePath: string): string {
   return parentDir(String(filePath ?? ''));
 }
 
-/** `vscode.ViewColumn.Active` — open/reveal in the current editor group. */
+/** `vscode.ViewColumn.Active` — open/reveal as a tab in the current editor group. */
 export const OPEN_CHART_VIEW_COLUMN_ACTIVE = -1;
-
-/** `vscode.ViewColumn.Beside` — split the chart next to the script. */
-export const OPEN_CHART_VIEW_COLUMN_BESIDE = -2;
-
-/**
- * Column for a chart that is not open yet. `axis.chart.openBeside` (default
- * true) keeps the script visible; an existing chart always reuses its column.
- */
-export function openChartColumn(openBeside: boolean): number {
-  return openBeside ? OPEN_CHART_VIEW_COLUMN_BESIDE : OPEN_CHART_VIEW_COLUMN_ACTIVE;
-}
 
 /** Show options for `vscode.open` / `vscode.openWith` (preview off so the chart stays). */
 export function openChartEditorOptions(preserveFocus = false): {
@@ -156,28 +146,6 @@ export function openChartEditorOptions(preserveFocus = false): {
     preview: false,
     preserveFocus: preserveFocus === true,
   };
-}
-
-function normalizeFsPath(path: string): string {
-  return String(path ?? '').replace(/\\/g, '/').toLowerCase();
-}
-
-/**
- * Decide which chart URI to reveal for Open Chart.
- * If the sibling is already open as a chart tab, reuse it; otherwise open the sibling.
- * The caller chooses the column (see {@link openChartColumn}).
- */
-export function resolveOpenChartReveal(input: {
-  siblingPath: string;
-  /** fsPath of an already-open AXIS chart custom editor, if any. */
-  openChartFsPath?: string | null;
-}): { path: string; reuseExisting: boolean } {
-  const sibling = String(input.siblingPath ?? '');
-  const open = String(input.openChartFsPath ?? '');
-  if (sibling && open && normalizeFsPath(open) === normalizeFsPath(sibling)) {
-    return { path: sibling, reuseExisting: true };
-  }
-  return { path: sibling, reuseExisting: false };
 }
 
 export interface SiblingChartOptions {
@@ -402,7 +370,7 @@ export function planSiblingChartOpen(input: {
     return { ok: true, siblingPath, writeBytes };
   } catch (e) {
     const message = errorMessage(e);
-    return { ok: false, error: `AXIS: Open Chart failed: ${message}` };
+    return { ok: false, error: `AXIS: chart setup failed: ${message}` };
   }
 }
 
@@ -451,6 +419,6 @@ export function planChartOpen(input: {
     return { ok: true, chartPath, writeBytes };
   } catch (e) {
     const message = errorMessage(e);
-    return { ok: false, error: `AXIS: Open Chart failed: ${message}` };
+    return { ok: false, error: `AXIS: chart setup failed: ${message}` };
   }
 }
