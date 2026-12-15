@@ -17,62 +17,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { spawnSync } from 'node:child_process';
-import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
   downloadAndUnzipVSCode,
   resolveCliArgsFromVSCodeExecutablePath,
   runTests,
 } from '@vscode/test-electron';
-import { isVersionOlderThan } from '../semver';
-
-function isCI(): boolean {
-  return !!(process.env.CI || process.env.GITHUB_ACTIONS);
-}
-
-function versionFromPyneVsix(filePath: string): string | undefined {
-  const m = /^pyne-vscode-(.+)\.vsix$/i.exec(path.basename(filePath));
-  return m?.[1];
-}
-
-/** Prefer the highest release-segment version among candidate VSIX paths. */
-function pickNewestPyneVsix(paths: string[]): string | undefined {
-  let best: string | undefined;
-  let bestVer: string | undefined;
-  for (const p of paths) {
-    const ver = versionFromPyneVsix(p);
-    if (!ver) continue;
-    if (!bestVer || isVersionOlderThan(bestVer, ver)) {
-      best = p;
-      bestVer = ver;
-    }
-  }
-  return best;
-}
-
-/** Prefer AXIS_IDE_PYNE_VSIX; else newest pyne-vscode-*.vsix in sibling checkouts. */
-function findPyneVsix(): string | undefined {
-  const override = process.env.AXIS_IDE_PYNE_VSIX?.trim();
-  if (override) {
-    return fs.existsSync(override) ? override : undefined;
-  }
-
-  const dirs = [
-    path.resolve(__dirname, '../../../../pynescript/vscode-extension'),
-    path.resolve(__dirname, '../../../../pyne/vscode-extension'),
-  ];
-
-  const found: string[] = [];
-  for (const dir of dirs) {
-    if (!fs.existsSync(dir)) continue;
-    for (const name of fs.readdirSync(dir)) {
-      if (/^pyne-vscode-.*\.vsix$/i.test(name)) {
-        found.push(path.join(dir, name));
-      }
-    }
-  }
-  return pickNewestPyneVsix(found);
-}
+import { findPyneVsix, isCI } from './pyne-vsix';
 
 async function main(): Promise<void> {
   try {

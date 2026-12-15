@@ -107,7 +107,9 @@ Sample candles are the default, so a fresh install paints and runs without calli
 
 ## AXIS side panel
 
-The **AXIS** icon on the activity bar opens the chart desk. It shows the symbol, the timeframe, where the bars come from (**CSV**, **Sample**, **Coinbase**, or **Bybit**), and the engine. Run, Stop, Pick Data, bar debug, the engine menu, and **Create Post (Preview)** (Post group) are buttons on that panel. The same Run action sits in the panel's title bar.
+The **AXIS** icon on the activity bar opens the chart desk. It shows the symbol, the timeframe, where the bars come from (**CSV**, **Sample**, **Coinbase**, or **Bybit**), and the engine. The **Flow** section keeps a collapsed **Data** lane and **Engines** lane — each summary shows the live pick (`Data · Bybit`, `Engines · Server (auto)`), and expanding either reveals the full wiring map with one click per choice; the `Sample feeds every engine` bridge sits between them. Run, Stop, Pick Data, bar debug, the engine menu, and **Create Post (Preview)** (Post group) are buttons on that panel. The same Run action sits in the panel's title bar.
+
+![The AXIS side panel with collapsible Flow lanes](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/axis-desk.png)
 
 ## Post files
 
