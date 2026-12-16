@@ -1266,6 +1266,8 @@
     "test:unit": "bun test --isolate",
     "test:coverage": "bun test --isolate --coverage --coverage-reporter=lcov --coverage-reporter=text --coverage-dir=coverage",
     "test:coverage:gate": "bun run test:coverage && bun scripts/check-coverage.mjs",
+    "audit:live": "bun scripts/live-run-audit.ts",
+    "audit:live:verify": "bun scripts/verify-live-run-audit.ts",
     "test": "npm run compile-tests && npm run compile && node out/test/runTest.js",
     "pack:package": "bun run --cwd pack package",
     "pack:ls": "bun run --cwd pack ls",
