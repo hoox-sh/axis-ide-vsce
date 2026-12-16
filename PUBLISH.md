@@ -38,6 +38,24 @@ to confirm the PYNE listing before shipping the IDE.
 Neither `vsce publish` nor `ovsx publish` exposes a `--dry-run` flag. Treat
 **compile → package → `vsce ls` → local VSIX install** as the dry-run.
 
+### README screenshots (before a release)
+
+The nine README screenshots are **generated**, not hand-captured:
+
+```bash
+bun run screenshots
+# → media/screenshots/*.png at 1600x900, validated (size + color count +
+#   variance gates); a failing frame never replaces a good file
+```
+
+The run drives the real VS Code 1.102 (PYNE installed, wiped test user-data):
+an offline Pyodide run of `examples/sma.pine` and `examples/strategy.pine`,
+the Inputs dialog, the Strategy Report, a committed trendline, the Pick Data
+quick pick, and a parked bar-debug session. Regenerate **before every release**
+so the README shows the shipping UI, and commit the result with the release.
+The README embeds them through raw GitHub URLs, so they render on the
+Marketplace listing without shipping in the VSIX.
+
 ### IDE (`hoox-sh.axis-ide`)
 
 ```bash

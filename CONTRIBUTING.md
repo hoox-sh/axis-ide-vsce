@@ -35,6 +35,7 @@ bun run test:coverage:gate
 bun run compile
 bun run package
 bun run lint
+bun run screenshots        # regenerate the README screenshots (real UI run)
 ```
 
 CI runs the coverage gate and the `@vscode/test-electron` suite under xvfb.
