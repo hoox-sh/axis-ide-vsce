@@ -314,6 +314,298 @@ describe('recorded engine payload (pynescript.online, 2026-11-21)', () => {
   });
 });
 
+describe('live engine fill extraction fixes', () => {
+  test('reversal close and new entry are both kept (opposite-direction echo)', () => {
+    const raw = {
+      events: [
+        {
+          kind: 'order',
+          id: 'Long',
+          direction: 'long',
+          qty: 1,
+          bar_index: 0,
+          bar_time: 1_700_000_000_000,
+          order_type: 'market',
+          ohlc: [100, 101, 99, 100],
+        },
+        {
+          kind: 'entry',
+          id: 'Long',
+          direction: 'long',
+          qty: 1,
+          bar_index: 1,
+          bar_time: 1_700_003_600_000,
+          ohlc: [101, 102, 100, 101],
+        },
+        {
+          kind: 'order',
+          id: 'Long',
+          direction: 'long',
+          qty: 1,
+          bar_index: 1,
+          bar_time: 1_700_003_600_000,
+          comment: 'fill',
+          ohlc: [101, 102, 100, 101],
+        },
+        {
+          kind: 'order',
+          id: 'Short',
+          direction: 'short',
+          qty: 1,
+          bar_index: 1,
+          bar_time: 1_700_003_600_000,
+          order_type: 'market',
+          ohlc: [101, 102, 100, 101],
+        },
+        {
+          kind: 'close',
+          id: 'Short',
+          direction: 'long',
+          qty: 1,
+          bar_index: 2,
+          bar_time: 1_700_007_200_000,
+          comment: 'reverse',
+          ohlc: [102, 103, 101, 102],
+        },
+        {
+          kind: 'entry',
+          id: 'Short',
+          direction: 'short',
+          qty: 1,
+          bar_index: 2,
+          bar_time: 1_700_007_200_000,
+          ohlc: [102, 103, 101, 102],
+        },
+        {
+          kind: 'order',
+          id: 'Short',
+          direction: 'short',
+          qty: 1,
+          bar_index: 2,
+          bar_time: 1_700_007_200_000,
+          comment: 'fill',
+          ohlc: [102, 103, 101, 102],
+        },
+      ],
+    };
+    const strategy = extractStrategy(raw);
+    expect(strategy?.trades.map((trade) => [trade.kind, trade.id, trade.direction, trade.barIndex, trade.price])).toEqual([
+      ['entry', 'Long', 'long', 1, 101],
+      ['close', 'Short', 'long', 2, 102],
+      ['entry', 'Short', 'short', 2, 102],
+    ]);
+  });
+
+  test('close_all placement marker and null-comment placement are dropped; fill kept', () => {
+    const raw = {
+      events: [
+        {
+          kind: 'entry',
+          id: 'Long',
+          direction: 'long',
+          qty: 1,
+          bar_index: 1,
+          bar_time: 1_700_003_600_000,
+          ohlc: [100, 101, 99, 100],
+        },
+        {
+          kind: 'order',
+          id: 'Long',
+          direction: 'long',
+          qty: 1,
+          bar_index: 1,
+          bar_time: 1_700_003_600_000,
+          comment: 'fill',
+          ohlc: [100, 101, 99, 100],
+        },
+        {
+          kind: 'close',
+          id: null,
+          direction: 'long',
+          qty: 1,
+          bar_index: 2,
+          bar_time: 1_700_007_200_000,
+          ohlc: [100, 101, 99, 100],
+        },
+        {
+          kind: 'close_all',
+          id: null,
+          direction: null,
+          qty: null,
+          bar_index: 2,
+          bar_time: 1_700_007_200_000,
+          ohlc: [100, 101, 99, 100],
+        },
+        {
+          kind: 'close',
+          id: 'close',
+          direction: 'long',
+          qty: 1,
+          bar_index: 3,
+          bar_time: 1_700_010_800_000,
+          ohlc: [102, 103, 101, 102],
+        },
+        {
+          kind: 'order',
+          id: 'close:close',
+          direction: 'short',
+          qty: 1,
+          bar_index: 3,
+          bar_time: 1_700_010_800_000,
+          comment: 'fill',
+          ohlc: [102, 103, 101, 102],
+        },
+      ],
+    };
+    const strategy = extractStrategy(raw);
+    expect(strategy?.trades.map((trade) => [trade.kind, trade.id, trade.barIndex, trade.price])).toEqual([
+      ['entry', 'Long', 1, 100],
+      ['close', 'close', 3, 102],
+    ]);
+  });
+
+  test('an unfilled close placement on the final bar is not a phantom trade', () => {
+    const raw = {
+      count: 3,
+      events: [
+        {
+          kind: 'entry',
+          id: 'Long',
+          direction: 'long',
+          qty: 1,
+          bar_index: 0,
+          bar_time: 1_700_000_000_000,
+          ohlc: [100, 101, 99, 100],
+        },
+        {
+          kind: 'order',
+          id: 'Long',
+          direction: 'long',
+          qty: 1,
+          bar_index: 0,
+          bar_time: 1_700_000_000_000,
+          comment: 'fill',
+          ohlc: [100, 101, 99, 100],
+        },
+        {
+          kind: 'close',
+          id: 'Long',
+          direction: 'long',
+          qty: 1,
+          bar_index: 2,
+          bar_time: 1_700_007_200_000,
+          ohlc: [100, 101, 99, 100],
+        },
+      ],
+    };
+    const strategy = extractStrategy(raw);
+    expect(strategy?.trades).toHaveLength(1);
+    expect(strategy?.trades[0]?.kind).toBe('entry');
+  });
+
+  test('bracket stop/limit fills use the trigger price clamped by bar open', () => {
+    const cases: Array<{
+      id: string;
+      direction: string;
+      closeDirection: string;
+      stop?: number;
+      limit?: number;
+      ohlc: number[];
+      expected: number;
+    }> = [
+      {
+        id: 'X:stop',
+        direction: 'short',
+        closeDirection: 'long',
+        stop: 75_542.78,
+        ohlc: [75_892.8, 76_153.7, 75_300.6, 75_539],
+        expected: 75_542.78,
+      },
+      {
+        id: 'X:limit',
+        direction: 'short',
+        closeDirection: 'long',
+        limit: 75_976.07,
+        ohlc: [75_927.2, 75_981.4, 75_848.7, 75_865.5],
+        expected: 75_976.07,
+      },
+      {
+        id: 'X:stop',
+        direction: 'long',
+        closeDirection: 'short',
+        stop: 100,
+        ohlc: [90, 105, 89, 104],
+        expected: 100,
+      },
+      {
+        id: 'X:limit',
+        direction: 'long',
+        closeDirection: 'short',
+        limit: 90,
+        ohlc: [95, 96, 89, 94],
+        expected: 90,
+      },
+      {
+        id: 'X:stop',
+        direction: 'flat',
+        closeDirection: 'long',
+        stop: 10,
+        ohlc: [12, 13, 9, 11],
+        expected: 12,
+      },
+    ];
+    for (const item of cases) {
+      const raw = {
+        events: [
+          {
+            kind: 'entry',
+            id: 'Long',
+            direction: 'long',
+            qty: 1,
+            bar_index: 0,
+            bar_time: 1_700_000_000_000,
+            ohlc: [100, 101, 99, 100],
+          },
+          {
+            kind: 'order',
+            id: 'Long',
+            direction: 'long',
+            qty: 1,
+            bar_index: 0,
+            bar_time: 1_700_000_000_000,
+            comment: 'fill',
+            ohlc: [100, 101, 99, 100],
+          },
+          {
+            kind: 'close',
+            id: item.id,
+            direction: item.closeDirection,
+            qty: 1,
+            bar_index: 1,
+            bar_time: 1_700_003_600_000,
+            comment: 'X',
+            ohlc: item.ohlc,
+          },
+          {
+            kind: 'order',
+            id: item.id,
+            direction: item.direction,
+            qty: 1,
+            bar_index: 1,
+            bar_time: 1_700_003_600_000,
+            comment: 'fill:X',
+            stop: item.stop ?? null,
+            limit: item.limit ?? null,
+            ohlc: item.ohlc,
+          },
+        ],
+      };
+      const strategy = extractStrategy(raw);
+      expect(strategy?.trades[1]?.price).toBeCloseTo(item.expected, 9);
+    }
+  });
+});
+
 describe('chart.full logs forwarding', () => {
   test('forwards normalized engine logs (level synonyms, message caps)', () => {
     const result = mapEngineResponse({

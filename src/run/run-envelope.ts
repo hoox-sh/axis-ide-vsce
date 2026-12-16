@@ -126,12 +126,45 @@ function eventId(event: Record<string, unknown>): string {
   return typeof event.id === 'string' ? event.id.trim() : '';
 }
 
-/** This exit's echo: same id (or `id:` prefix) or `fill:` + this comment. */
+function eventDirection(entry: Record<string, unknown>): string {
+  return typeof entry.direction === 'string' ? entry.direction.trim().toLowerCase() : '';
+}
+
+function eventBarIndex(entry: Record<string, unknown>): number | undefined {
+  const raw = num(entry.bar_index) ?? num(entry.barIndex);
+  return raw === null ? undefined : raw;
+}
+
+function eventBarTime(entry: Record<string, unknown>): number | undefined {
+  const raw = num(entry.bar_time) ?? num(entry.time) ?? num(entry.t);
+  return raw === null ? undefined : raw;
+}
+
+/** Same bar when indices agree, else timestamps, else unknown (treat as same). */
+function sameBar(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  const ai = eventBarIndex(a);
+  const bi = eventBarIndex(b);
+  if (ai !== undefined && bi !== undefined) return ai === bi;
+  const at = eventBarTime(a);
+  const bt = eventBarTime(b);
+  if (at !== undefined && bt !== undefined) return at === bt;
+  return true;
+}
+
+/**
+ * This exit's echo: same id (or `id:` prefix) or `fill:` + this comment.
+ * A close event carries the old position direction while its fill echo
+ * carries the closing order direction (the opposite side); an entry echo
+ * with the same id and the same direction is the new entry, not this exit.
+ */
 function echoBelongsToExit(
   echo: Record<string, unknown>,
   exit: Record<string, unknown>,
 ): boolean {
   if (!isFillEcho(echo)) return false;
+  const exitDir = eventDirection(exit);
+  const echoDir = eventDirection(echo);
+  if (exitDir && echoDir && exitDir === echoDir) return false;
   const exitId = eventId(exit);
   const echoId = eventId(echo);
   if (
@@ -141,6 +174,8 @@ function echoBelongsToExit(
   ) {
     return true;
   }
+  // Anonymous market close (close_all placement/fill): engine uses close:close.
+  if (!exitId && echoId === 'close:close') return true;
   const exitComment = typeof exit.comment === 'string' ? exit.comment.trim() : '';
   const echoComment = typeof echo.comment === 'string' ? echo.comment.trim() : '';
   return Boolean(
@@ -148,25 +183,52 @@ function echoBelongsToExit(
   );
 }
 
-function nextNonCancel(
+/** First fill echo on the same bar after a fill event (its execution echo). */
+function sameBarFillEcho(
   events: Record<string, unknown>[],
   index: number,
+  event: Record<string, unknown>,
 ): Record<string, unknown> | undefined {
   for (let j = index + 1; j < events.length; j++) {
-    const next = events[j];
-    const nk = eventKind(next);
-    if (nk === 'cancel' || nk === 'cancel_all') continue;
-    return next;
+    const later = events[j];
+    if (!later) continue;
+    if (!sameBar(later, event)) {
+      // Events are chronological; a later bar means no same-bar echo follows.
+      const li = eventBarIndex(later);
+      const ei = eventBarIndex(event);
+      if (li !== undefined && ei !== undefined && li > ei) return undefined;
+      continue;
+    }
+    if (isFillEcho(later)) return later;
   }
+  return undefined;
 }
 
 /**
  * Indices that are fills, not placements.
  * Echo mode is per exit (its own following echo or same id), not list-wide.
  * An exit with no echo of its own stays a fill even when some other order echoed.
+ *
+ * The engine emits placements on bar N and fills on a later bar (or intrabar
+ * for brackets); every fill carries an `order` echo with comment `fill*` on
+ * the fill bar. A placement owns the same echo on a later bar, so a matching
+ * echo on the event's own bar marks a fill. `close_all` is a placement-side
+ * marker; the executed close arrives as a separate `close` fill event.
  */
-function markFillIndices(events: Record<string, unknown>[]): Set<number> {
+function markFillIndices(events: Record<string, unknown>[], lastBar?: number): Set<number> {
   const fills = new Set<number>();
+  const hasFillEcho = events.some((event) => event != null && isFillEcho(event));
+  if (!hasFillEcho) {
+    for (let i = 0; i < events.length; i++) {
+      const event = events[i];
+      if (!event) continue;
+      const kind = eventKind(event);
+      if (kind === 'entry' || kind === 'exit' || kind === 'close' || kind === 'close_all') {
+        fills.add(i);
+      }
+    }
+    return fills;
+  }
   for (let i = 0; i < events.length; i++) {
     const event = events[i];
     if (!event) continue;
@@ -175,29 +237,74 @@ function markFillIndices(events: Record<string, unknown>[]): Set<number> {
       fills.add(i);
       continue;
     }
-    if (kind !== 'exit' && kind !== 'close' && kind !== 'close_all') continue;
+    if (kind === 'close_all') continue;
+    if (kind !== 'exit' && kind !== 'close') continue;
     let owns = false;
+    let onOwnBar = false;
     for (let j = i + 1; j < events.length; j++) {
       const later = events[j];
       if (later && echoBelongsToExit(later, event)) {
         owns = true;
-        break;
+        if (sameBar(later, event)) onOwnBar = true;
       }
     }
     if (!owns) {
+      // A signal on the final bar has no next bar to fill on: the placement
+      // event stays unfilled and must not become a phantom trade.
+      const bar = eventBarIndex(event);
+      if (lastBar !== undefined && bar !== undefined && bar >= lastBar) continue;
       fills.add(i);
       continue;
     }
-    if (kind === 'close_all') continue;
-    const next = nextNonCancel(events, i);
-    if (next && isFillEcho(next)) fills.add(i);
+    if (onOwnBar) fills.add(i);
   }
   return fills;
 }
 
-function priceFromEvent(entry: Record<string, unknown>): number | undefined {
+function orderSide(
+  entry: Record<string, unknown>,
+  echo: Record<string, unknown> | undefined,
+): 'long' | 'short' | null {
+  const raw = echo?.direction ?? entry.direction;
+  const side = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (side === 'long' || side === 'strategy.long') return 'long';
+  if (side === 'short' || side === 'strategy.short') return 'short';
+  return null;
+}
+
+/**
+ * Pending stop/limit fills execute at the trigger price, clamped by the bar
+ * open on a gap — same rule as the engine broker's pending-order fill:
+ * buy stop max(stop, open), sell stop min(stop, open),
+ * buy limit min(limit, open), sell limit max(limit, open).
+ */
+function triggerFillPrice(
+  entry: Record<string, unknown>,
+  echo: Record<string, unknown> | undefined,
+): number | undefined {
+  if (!echo) return undefined;
   const ohlc = entry.ohlc;
-  // A fill that still carries the order's limit/stop prices at the fill open.
+  if (!Array.isArray(ohlc) || ohlc.length < 1) return undefined;
+  const open = num(ohlc[0]);
+  if (open === null) return undefined;
+  const stop = num(echo.stop);
+  const limit = num(echo.limit);
+  const level = stop ?? limit;
+  if (level === null) return undefined;
+  const side = orderSide(entry, echo);
+  if (side === null) return undefined;
+  if (stop !== null) return side === 'long' ? Math.max(stop, open) : Math.min(stop, open);
+  return side === 'long' ? Math.min(level, open) : Math.max(level, open);
+}
+
+function priceFromEvent(
+  entry: Record<string, unknown>,
+  echo?: Record<string, unknown>,
+): number | undefined {
+  const triggered = triggerFillPrice(entry, echo);
+  if (triggered !== undefined) return triggered;
+  const ohlc = entry.ohlc;
+  // Market fills land on the open of the fill bar (ohlc[0]).
   if (Array.isArray(ohlc) && ohlc.length >= 1) {
     const open = num(ohlc[0]);
     if (open !== null) return open;
@@ -240,7 +347,9 @@ export function extractStrategy(raw: Record<string, unknown>): StrategyReport | 
         if (isPlainObject(item)) events.push(item);
       }
     }
-    const fillIndices = markFillIndices(events);
+    const rawCount = num(raw.count);
+    const lastBar = rawCount !== null && rawCount > 0 ? Math.floor(rawCount) - 1 : undefined;
+    const fillIndices = markFillIndices(events, lastBar);
     const trades: StrategyTrade[] = [];
     for (let i = 0; i < events.length; i++) {
       if (!fillIndices.has(i)) continue;
@@ -263,7 +372,8 @@ export function extractStrategy(raw: Record<string, unknown>): StrategyReport | 
       if (time !== undefined) trade.time = time;
       const barIndex = num(entry.bar_index) ?? num(entry.barIndex);
       if (barIndex !== null) trade.barIndex = barIndex;
-      const price = priceFromEvent(entry);
+      const echo = sameBarFillEcho(events, i, entry);
+      const price = priceFromEvent(entry, echo);
       if (price !== undefined) trade.price = price;
       const comment = typeof entry.comment === 'string' ? entry.comment : '';
       if (comment) trade.comment = comment;
