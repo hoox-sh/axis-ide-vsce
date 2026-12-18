@@ -218,7 +218,7 @@ Satellites: [PyneTS](https://github.com/hoox-sh/pynets), [pyne-worker](https://g
 
 ## License
 
-**SPDX:** `AGPL-3.0-only` · Copyright (C) 2026 jango_blockchained · [LICENSE](./LICENSE) · [NOTICE](./NOTICE).
+**SPDX:** AGPL-3.0-only · Copyright (C) 2026 jango_blockchained · [LICENSE](./LICENSE) · [LICENSING.md](./LICENSING.md) · [NOTICE](./NOTICE).
 
 Educational and research use. Trading involves substantial risk of loss. This is not financial advice.
 

@@ -6,6 +6,11 @@ tags: [security, gates, secrets]
 status: stable
 ---
 
+<!--
+Copyright (C) 2026 jango_blockchained
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+
 # Security
 
 ## Shared machine

@@ -11,3 +11,7 @@ package-lock.json
 **/*wiring*
 # Maintainer publish guide — repo-only (README.md + NOTICE + LICENSE still ship).
 PUBLISH.md
+# Legal files ship in the pack VSIX.
+!LICENSE
+!NOTICE
+!LICENSING.md

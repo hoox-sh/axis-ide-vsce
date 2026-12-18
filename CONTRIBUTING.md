@@ -1,3 +1,8 @@
+<!--
+Copyright (C) 2026 jango_blockchained
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+
 # Contributing to AXIS IDE
 
 Thanks for helping with **AXIS IDE** — the lightweight VS Code extension for

@@ -1,3 +1,8 @@
+<!--
+Copyright (C) 2026 jango_blockchained
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+
 # Pine Script™ v6 — indicator & strategy writing (OOP) — Copilot knowledge
 
 Compact writing skill for agents producing or reviewing **Pine Script v6 indicators and strategies** in AXIS IDE (`.pine` / `.pyne` / `.pinev6`, language id `pinescript`), with a deliberate **object-oriented** structure: user-defined types + methods + enums.

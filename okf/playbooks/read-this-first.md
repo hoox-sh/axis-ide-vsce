@@ -7,6 +7,11 @@ status: stable
 okf_lock: human
 ---
 
+<!--
+Copyright (C) 2026 jango_blockchained
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+
 # Read this first
 
 1. Read [Architecture](../architecture.md) for the project shape and the team.

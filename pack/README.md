@@ -1,3 +1,8 @@
+<!--
+Copyright (C) 2026 jango_blockchained
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+
 # AXIS Trading Pack
 
 **Extension pack** that installs [PYNE Language Support](https://marketplace.visualstudio.com/items?itemName=hoox-sh.pyne) (`hoox-sh.pyne`) and [AXIS IDE](https://marketplace.visualstudio.com/items?itemName=hoox-sh.axis-ide) (`hoox-sh.axis-ide`) together.
@@ -71,7 +76,7 @@ Satellites: [PyneTS](https://github.com/hoox-sh/pynets), [pyne-worker](https://g
 
 ## License
 
-**SPDX:** AGPL-3.0-only · Copyright (C) 2026 jango_blockchained · [LICENSE](./LICENSE) · [NOTICE](./NOTICE).
+**SPDX:** AGPL-3.0-only · Copyright (C) 2026 jango_blockchained · [LICENSE](./LICENSE) · [LICENSING.md](./LICENSING.md) · [NOTICE](./NOTICE).
 
 GNU Affero General Public License **version 3 only**. No “or later” option for this pack or for **AXIS IDE** (`hoox-sh.axis-ide`).
 

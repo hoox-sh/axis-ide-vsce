@@ -1,3 +1,8 @@
+<!--
+Copyright (C) 2026 jango_blockchained
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+
 # Design & plan archive
 
 These documents are the original AXIS IDE design, plan, research, and task

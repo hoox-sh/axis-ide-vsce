@@ -1,3 +1,8 @@
+<!--
+Copyright (C) 2026 jango_blockchained
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+
 # Research Brief: Newest VS Code Extension APIs for AXIS IDE
 
 **Scope:** Build a full “AXIS IDE” inside VS Code (chart panes, results/strategy panes, custom editors, webviews, proposed APIs).  

@@ -1,3 +1,8 @@
+<!--
+Copyright (C) 2026 jango_blockchained
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+
 # AXIS pack — PYNE language surface (AXIS-side recit)
 
 **Date:** 2026-11-09  

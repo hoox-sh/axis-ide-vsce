@@ -5,6 +5,11 @@ okf_bundle_purpose: "Knowledge base for axis-ide."
 okf_bundle_tags: ["openorchestrate", "typescript", "javascript", "python"]
 ---
 
+<!--
+Copyright (C) 2026 jango_blockchained
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+
 # axis-ide
 
 AXIS chart IDE for VS Code — run Pine Script™ beside the editor with charts, results, and live sessions. Depends on PYNE Language Support (hoox-sh.pyne). Part of the HOOX open trading stack. Unofficial — not affiliated with TradingView, Inc.

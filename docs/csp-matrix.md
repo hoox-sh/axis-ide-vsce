@@ -1,3 +1,8 @@
+<!--
+Copyright (C) 2026 jango_blockchained
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+
 # AXIS IDE webview CSP matrix
 
 Audit against design KD-6 / CSP matrix (Task 25 + Task 27). **Do not widen runtime CSP
