@@ -165,7 +165,12 @@ describe('AXIS bar DAP (type axis-bar, not pyne)', () => {
     expect(firstResponse(s.handle(req('scopes', 4))).success).toBe(true);
     expect(firstResponse(s.handle(req('variables', 5, { variablesReference: 9 }))).success).toBe(true);
     expect(events(s.handle(req('pause', 6))).some((e) => e.event === 'stopped')).toBe(true);
-    expect(firstResponse(s.handle(req('disconnect', 7))).success).toBe(true);
+    const disconnect = s.handle(req('disconnect', 7));
+    expect(firstResponse(disconnect).success).toBe(true);
+    expect(events(disconnect).some((e) => e.event === 'terminated')).toBe(true);
+    const terminate = s.handle(req('terminate', 71));
+    expect(firstResponse(terminate).success).toBe(true);
+    expect(events(terminate).some((e) => e.event === 'terminated')).toBe(true);
     expect(firstResponse(s.handle(req('nope', 8))).success).toBe(false);
     expect(s.toggleBarBreakpoint(-1)).toBe(false);
     const empty = new AxisBarDebugSession();

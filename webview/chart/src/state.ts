@@ -799,6 +799,32 @@ function metaString(meta: Record<string, unknown> | undefined, key: string): str
   return typeof v === 'string' && v.trim() ? v : undefined;
 }
 
+/**
+ * True when Pine `plot_meta.display` keeps a plot off the chart pane.
+ * Numeric values are Pine bitfields (pane=1, data_window=2, price_scale=4,
+ * status_line=8, all=15); strings are `display.*` tokens or `a + b` combos.
+ */
+export function plotDisplayHidesChart(display: unknown): boolean {
+  if (typeof display === 'number' && Number.isFinite(display)) {
+    if (display <= 0) return true;
+    return (display & 1) === 0 && (display & 4) === 0;
+  }
+  if (typeof display === 'string') {
+    const raw = display.trim().toLowerCase();
+    if (!raw) return false;
+    const tokens = raw
+      .split(/[+|,\s]+/)
+      .map((token) => token.replace(/^display\./, '').trim())
+      .filter(Boolean);
+    if (tokens.length === 0) return false;
+    if (tokens.includes('none')) return true;
+    if (tokens.includes('all')) return false;
+    if (tokens.includes('pane') || tokens.includes('price_scale')) return false;
+    if (tokens.every((token) => token === 'data_window' || token === 'status_line')) return true;
+  }
+  return false;
+}
+
 /** Normalize `plot_meta.pane` / `paneHint` onto a ChartPaneTarget. */
 export function parsePlotPaneHint(raw: unknown): ChartPaneTarget | undefined {
   const s = String(raw ?? '')
@@ -932,6 +958,7 @@ export function normalizePlotLines(
       const key = id.trim() || `plot${out.length}`;
       if (seen.has(key) || key.startsWith('_') || skip.has(key)) return;
       const m = meta[key];
+      if (plotDisplayHidesChart(m?.display)) return;
       const kind = forceKind ?? resolvePlotPaintKind(m);
       const colors = colorColumn(raw);
       const values =
