@@ -510,6 +510,7 @@ async function paintHistoryAfterHandshake(
   signal: AbortSignal,
   isDisposed: () => boolean,
   profiler?: Profiler,
+  ensureCsvConsent?: (barsPath: string, roots: readonly string[]) => Promise<boolean>,
 ): Promise<void> {
   const settings = readChartHostSettings();
   const doc = document.documentData;
@@ -529,6 +530,23 @@ async function paintHistoryAfterHandshake(
   }
   for (const folder of workspace.workspaceFolders ?? []) {
     if (folder.uri.scheme === 'file') roots.push(folder.uri.fsPath);
+  }
+
+  if (barsPath && ensureCsvConsent) {
+    const allowed = await ensureCsvConsent(barsPath, roots);
+    if (isDisposed() || signal.aborted) return;
+    if (!allowed) {
+      const message = 'AXIS CSV: external CSV read was not approved.';
+      logError(message);
+      try {
+        void webview.postMessage(
+          encode(HOST_TO_VIEW.HostError, { code: 'HISTORY_FETCH', message }),
+        );
+      } catch {
+        // disposing
+      }
+      return;
+    }
   }
 
   const resolved = await resolveHistoryBars({
@@ -584,6 +602,7 @@ function postHandshake(
     signal?: AbortSignal;
     isDisposed?: () => boolean;
     profiler?: Profiler;
+    ensureCsvConsent?: (barsPath: string, roots: readonly string[]) => Promise<boolean>;
   },
 ): void {
   try {
@@ -608,6 +627,7 @@ function postHandshake(
         opts.signal,
         opts.isDisposed,
         opts?.profiler,
+        opts.ensureCsvConsent,
       );
     }
   } catch {
@@ -647,6 +667,9 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
   private readonly onBarBreakpoint: ((barIndex: number) => void) | undefined;
   private readonly onSelectTrade: ((barIndex: number) => void) | undefined;
   private readonly onDidSaveChart: ((document: AxisChartDocument) => void) | undefined;
+  private readonly ensureCsvConsent:
+    | ((barsPath: string, roots: readonly string[]) => Promise<boolean>)
+    | undefined;
   private readonly profiler: Profiler | undefined;
 
   constructor(
@@ -659,6 +682,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
     this.onBarBreakpoint = opts?.onBarBreakpoint;
     this.onSelectTrade = opts?.onSelectTrade;
     this.onDidSaveChart = opts?.onDidSaveChart;
+    this.ensureCsvConsent = opts?.ensureCsvConsent;
     this.profiler = opts?.profiler;
     this.busSub = subscribeChartNotify((message) => {
       for (const [panel, meta] of [...this.openPanels]) {
@@ -783,6 +807,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
         signal,
         isDisposed: () => !this.openPanels.has(panel),
         profiler: this.profiler,
+        ensureCsvConsent: this.ensureCsvConsent,
       });
     }
   }
@@ -988,6 +1013,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
               signal,
               () => disposed || !this.openPanels.has(webviewPanel),
               this.profiler,
+              this.ensureCsvConsent,
             );
           }
         } catch {
@@ -1121,6 +1147,8 @@ export type ChartEditorProviderOptions = {
   onDidSaveChart?: (document: AxisChartDocument) => void;
   /** Shared run profiler for timing chart paint / delta posts. */
   profiler?: Profiler;
+  /** Confirm reading an absolute/out-of-workspace CSV before chart history paint. */
+  ensureCsvConsent?: (barsPath: string, roots: readonly string[]) => Promise<boolean>;
 };
 
 export function registerChartEditorProvider(

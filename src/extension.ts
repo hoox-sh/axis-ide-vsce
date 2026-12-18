@@ -2919,6 +2919,7 @@ export function activate(context: ExtensionContext): void {
       onDidSaveChart: () => {
         void refreshDesk();
       },
+      ensureCsvConsent: (barsPath, roots) => ensureCsvConsent(barsPath, roots, true),
       profiler,
     }),
   );

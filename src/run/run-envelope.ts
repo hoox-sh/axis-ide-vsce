@@ -413,6 +413,7 @@ export function extractStrategy(raw: Record<string, unknown>): StrategyReport | 
     const rawCount = num(raw.count);
     const lastBar = rawCount !== null && rawCount > 0 ? Math.floor(rawCount) - 1 : undefined;
     const fillIndices = markFillIndices(events, lastBar);
+    const hasFillEcho = events.some((event) => event != null && isFillEcho(event));
     const trades: StrategyTrade[] = [];
     for (let i = 0; i < events.length; i++) {
       if (!fillIndices.has(i)) continue;
@@ -435,7 +436,7 @@ export function extractStrategy(raw: Record<string, unknown>): StrategyReport | 
       if (time !== undefined) trade.time = time;
       const barIndex = num(entry.bar_index) ?? num(entry.barIndex);
       if (barIndex !== null) trade.barIndex = barIndex;
-      const echo = sameBarFillEcho(events, i, entry);
+      const echo = hasFillEcho ? sameBarFillEcho(events, i, entry) : undefined;
       const price = priceFromEvent(entry, echo);
       if (price !== undefined) trade.price = price;
       const comment = typeof entry.comment === 'string' ? entry.comment : '';

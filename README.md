@@ -20,7 +20,7 @@ A chart for Pine Script™, in the editor.
 [![version](https://img.shields.io/badge/version-0.5.4-5a0fc8?style=flat-square)](https://github.com/hoox-sh/axis-ide-vsce/releases)
 [![VS Code](https://img.shields.io/badge/VS_Code-1.95%2B-0078d4?style=flat-square&logo=visualstudiocode&logoColor=white)](https://code.visualstudio.com/)
 [![Bun](https://img.shields.io/badge/Bun-1.4%2B-000000?style=flat-square&logo=bun&logoColor=white)](https://bun.sh)
-[![tests](https://img.shields.io/badge/tests-1%2C640-22c55e?style=flat-square)](src/)
+[![tests](https://img.shields.io/badge/tests-1%2C643-22c55e?style=flat-square)](src/)
 [![coverage](https://img.shields.io/badge/coverage-100%25-22c55e?style=flat-square)](scripts/check-coverage.mjs)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only-6b7280?style=flat-square)](LICENSE)
 
@@ -81,7 +81,7 @@ A strategy gets a short stats line, an equity sparkline, and a trade table. Clic
 
 ## Pick a symbol
 
-**AXIS: Pick Data** asks for a symbol, then a timeframe (`1m`, `5m`, `15m`, `1h`, `4h`, or `1d`). Bars can come from a CSV in the workspace, from sample candles, or from public **Coinbase** or **Bybit** candles. A CSV path outside the workspace needs a one-time read approval before a run. Symbols stay pair-form (`BTC/USD`, `BTC/USDT`). Sample candles are on by default (`axis.chart.useMockBars`) so a fresh install never calls the network.
+**AXIS: Pick Data** asks for a symbol, then a timeframe (`1m`, `5m`, `15m`, `1h`, `4h`, or `1d`). Bars can come from a CSV in the workspace, from sample candles, or from public **Coinbase** or **Bybit** candles. A CSV path outside the workspace needs a one-time read approval before the chart or a run reads it. Symbols stay pair-form (`BTC/USD`, `BTC/USDT`). Sample candles are on by default (`axis.chart.useMockBars`) so a fresh install never calls the network.
 
 ![Pick a symbol](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/pick-data.png)
 

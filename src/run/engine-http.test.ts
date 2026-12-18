@@ -995,6 +995,24 @@ describe('postEngineRun', () => {
     expect(barsForPine(null as unknown as OhlcvBar[])).toEqual([]);
   });
 
+  test('mapEngineResponse caps oversized plots, events, drawings, and series arrays', () => {
+    const series: Record<string, unknown> = { huge: new Array(10_005).fill(1) };
+    for (let i = 0; i < 2100; i++) series[`s${i}`] = [1, 2];
+    const mapped = mapEngineResponse({
+      status: 'success',
+      plots: new Array(5005).fill(1),
+      events: new Array(10_005).fill({ kind: 'entry' }),
+      drawings: new Array(2005).fill({ type: 'line' }),
+      series,
+    });
+    expect(Array.isArray(mapped.plots) && mapped.plots.length).toBe(5000);
+    expect(mapped.events.length).toBe(10_000);
+    expect(Array.isArray(mapped.drawings) && mapped.drawings.length).toBe(2000);
+    expect(Object.keys(mapped.series).length).toBe(2000);
+    expect((mapped.series.s0 as unknown[]).length).toBe(2);
+    expect((mapped.series.huge as unknown[]).length).toBe(10_000);
+  });
+
   test('combineAbortSignalsWithCleanup propagates and releases listeners', () => {
     const a = new AbortController();
     const b = new AbortController();

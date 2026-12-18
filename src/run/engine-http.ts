@@ -347,15 +347,27 @@ function trimEndpoint(endpoint: string): string {
     .replace(/\/+$/, '');
 }
 
+const MAX_SERIES_KEYS = 2000;
+const MAX_SERIES_POINTS = 10_000;
+
 function coerceSeriesMap(raw: unknown): Record<string, unknown> {
   if (!isPlainObject(raw)) return {};
   const out: Record<string, unknown> = {};
+  let keys = 0;
   for (const [key, value] of Object.entries(raw)) {
     if (!key || key.startsWith('_')) continue;
-    if (Array.isArray(value)) out[key] = value;
+    if (Array.isArray(value)) {
+      if (keys >= MAX_SERIES_KEYS) break;
+      out[key] = value.slice(0, MAX_SERIES_POINTS);
+      keys += 1;
+    }
   }
   return out;
 }
+
+const MAX_ENGINE_PLOTS = 5000;
+const MAX_ENGINE_EVENTS = 10_000;
+const MAX_ENGINE_DRAWINGS = 2000;
 
 const MAX_LOG_LINES = 200;
 const MAX_LOG_CHARS = 2000;
@@ -460,9 +472,11 @@ export function mapEngineResponse(
       status === 'error' ? message : undefined,
     );
 
-    const plots = Array.isArray(raw.plots) ? raw.plots : raw.plots ?? [];
+    const plots = Array.isArray(raw.plots)
+      ? raw.plots.slice(0, MAX_ENGINE_PLOTS)
+      : raw.plots ?? [];
     const series = coerceSeriesMap(raw.series);
-    const events = Array.isArray(raw.events) ? raw.events : [];
+    const events = Array.isArray(raw.events) ? raw.events.slice(0, MAX_ENGINE_EVENTS) : [];
     const code = typeof raw.code === 'string' ? raw.code : undefined;
     const logs = coerceLogs(raw);
     const profile = readProfile(raw);
@@ -483,7 +497,7 @@ export function mapEngineResponse(
       result.error = message || code || `HTTP ${httpStatus ?? 'error'}`;
       if (code) result.code = code;
     }
-    if (Array.isArray(raw.drawings)) result.drawings = raw.drawings;
+    if (Array.isArray(raw.drawings)) result.drawings = raw.drawings.slice(0, MAX_ENGINE_DRAWINGS);
     return attachRunEnvelope(result, raw);
   } catch (e) {
     const msg = errorMessage(e);
