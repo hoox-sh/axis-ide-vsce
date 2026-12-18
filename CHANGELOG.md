@@ -4,7 +4,7 @@ All notable changes to **AXIS IDE** (`hoox-sh.axis-ide`) and the **AXIS Trading
 Pack** (`hoox-sh.axis-pack`, formerly `hoox-sh.axis`). This repository was
 extracted from the AXIS monorepo with its commit history preserved.
 
-## [Unreleased]
+## [0.5.5] — 2026-12-18
 
 - **Chart measure + complete layer toggles.** The Draw menu now has a non-persistent **Measure** tool: two clicks show Δprice, Δ%, duration, and touched bar count with a dashed box/label overlay. Layers now hide every plot kind (barcolor candles, shape/strategy markers, hline price lines, fills, and overlay series), not only line-like series.
 - **User drawing styles.** The Draw menu has color and width controls for the next committed drawing; `color` (`#rgb`/`#rrggbb`/`#rrggbbaa`) and `width` (1–4) are validated on both host and webview, persisted in `*.axis.json`, and rendered for lines, arrows, boxes, ellipses, and text.
