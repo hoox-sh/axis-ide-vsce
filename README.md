@@ -20,7 +20,7 @@ A chart for Pine Script™, in the editor.
 [![version](https://img.shields.io/badge/version-0.5.4-5a0fc8?style=flat-square)](https://github.com/hoox-sh/axis-ide-vsce/releases)
 [![VS Code](https://img.shields.io/badge/VS_Code-1.95%2B-0078d4?style=flat-square&logo=visualstudiocode&logoColor=white)](https://code.visualstudio.com/)
 [![Bun](https://img.shields.io/badge/Bun-1.4%2B-000000?style=flat-square&logo=bun&logoColor=white)](https://bun.sh)
-[![tests](https://img.shields.io/badge/tests-1%2C643-22c55e?style=flat-square)](src/)
+[![tests](https://img.shields.io/badge/tests-1%2C645-22c55e?style=flat-square)](src/)
 [![coverage](https://img.shields.io/badge/coverage-100%25-22c55e?style=flat-square)](scripts/check-coverage.mjs)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only-6b7280?style=flat-square)](LICENSE)
 
@@ -73,7 +73,7 @@ A strategy gets a short stats line, an equity sparkline, and a trade table. Clic
 
 ## Drawings (trendline)
 
-**Trendline** draws a line on the candles and saves it in the sibling `*.axis.json`. Lines, labels, boxes, tables, and fills from the script are drawn when a run returns them. The Draw menu also has Ray, Arrow, Rect, Ellipse, H-Line, V-Line, Text, and a non-persistent **Measure** tool (two clicks show Δprice, Δ%, duration, and bar count), plus **Delete last** and **Clear all** for user drawings. The toolbar **Go to** control scrolls to the nearest bar for a UTC date/time.
+**Trendline** draws a line on the candles and saves it in the sibling `*.axis.json`. Lines, labels, boxes, tables, and fills from the script are drawn when a run returns them. The Draw menu also has Ray, Arrow, Rect, Ellipse, H-Line, V-Line, Text, a non-persistent **Measure** tool (two clicks show Δprice, Δ%, duration, and bar count), color/width controls for the next drawing, and **Delete last** / **Clear all** for user drawings. The toolbar **Go to** control scrolls to the nearest bar for a UTC date/time.
 
 ![A trendline saved on the chart](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/drawings.png)
 

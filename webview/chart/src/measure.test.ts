@@ -60,6 +60,68 @@ describe('chart measure metrics', () => {
     ).toBe('-2.0000 (-1.00%) · 30s · 1 bar');
   });
 
+  test('overlay paints user drawing color and width', () => {
+    class El {
+      attrs = new Map<string, string>();
+      children: El[] = [];
+      textContent = '';
+      style: Record<string, string> = {};
+      clientWidth = 800;
+      clientHeight = 600;
+      get firstChild(): El | null {
+        return this.children[0] ?? null;
+      }
+      appendChild(child: El): void {
+        this.children.push(child);
+      }
+      removeChild(child: El): void {
+        const i = this.children.indexOf(child);
+        if (i >= 0) this.children.splice(i, 1);
+      }
+      setAttribute(k: string, v: string): void {
+        this.attrs.set(k, v);
+      }
+      getAttribute(k: string): string | null {
+        return this.attrs.get(k) ?? null;
+      }
+    }
+    const g = globalThis as { document?: { createElementNS(ns: string, name: string): El } };
+    const prev = g.document;
+    g.document = {
+      createElementNS(_ns: string, name: string) {
+        return new El();
+      },
+    };
+    try {
+      const svg = new El();
+      const overlay = createDrawingOverlay(svg as unknown as SVGSVGElement, () => ({
+        toChartPoint: () => null,
+        toPixel: (point) => ({ x: point.time, y: point.price }),
+      }));
+      overlay.redraw([
+        {
+          id: 'd1',
+          tool: 'trendline',
+          points: [
+            { time: 10, price: 20 },
+            { time: 100, price: 80 },
+          ],
+          color: '#ff0000',
+          width: 3,
+        },
+      ]);
+      const line = svg.children.find(
+        (c) => c.getAttribute('class') === 'drawing-overlay__line',
+      );
+      expect(line?.getAttribute('stroke')).toBe('#ff0000');
+      expect(line?.getAttribute('stroke-width')).toBe('3');
+      overlay.dispose();
+    } finally {
+      if (prev === undefined) delete g.document;
+      else g.document = prev;
+    }
+  });
+
   test('overlay paints the measure box, line, handles, and label', () => {
     class El {
       attrs = new Map<string, string>();

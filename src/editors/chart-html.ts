@@ -135,6 +135,10 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
             <button type="button" id="tool-text" class="chart-drawing-menu__item" data-tool="text" role="menuitemradio" aria-checked="false" title="Text label (one click)" aria-label="Text label">${axisIconLabel('text', 'Text', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>
             <button type="button" id="tool-measure" class="chart-drawing-menu__item" data-tool="measure" role="menuitemradio" aria-checked="false" title="Measure (two clicks, non-persistent)" aria-label="Measure">${axisIconLabel('measure', 'Measure', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>
           </div>
+          <div role="group" aria-label="Drawing style" class="chart-drawing-menu__style">
+            <label class="chart-drawing-menu__style-row" for="drawing-color"><span>Color</span><input type="color" id="drawing-color" value="#ce9178" aria-label="Drawing color"></label>
+            <label class="chart-drawing-menu__style-row" for="drawing-width"><span>Width</span><select id="drawing-width" aria-label="Drawing width"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option></select></label>
+          </div>
           <div role="group" aria-label="Drawing actions">
             <button type="button" id="tool-delete-drawing" class="chart-drawing-menu__item" data-chrome="delete-drawing" title="Delete the last user drawing" aria-label="Delete last drawing">${axisIconLabel('stop', 'Delete last', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>
             <button type="button" id="tool-clear-drawings" class="chart-drawing-menu__item" data-chrome="clear-drawings" title="Clear all user drawings" aria-label="Clear all drawings">${axisIconLabel('clear', 'Clear all', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>

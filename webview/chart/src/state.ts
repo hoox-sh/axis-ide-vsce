@@ -63,6 +63,23 @@ export interface UserDrawing {
   points: Array<{ time: number; price: number }>;
   /** Text drawings only: the label to paint. */
   text?: string;
+  /** Optional hex stroke/fill color (`#rgb`, `#rrggbb`, or `#rrggbbaa`). */
+  color?: string;
+  /** Optional stroke width, clamped to 1–4. */
+  width?: number;
+}
+
+const USER_DRAWING_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+
+function normalizeUserDrawingColor(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const value = raw.trim();
+  return USER_DRAWING_COLOR_RE.test(value) ? value.toLowerCase() : undefined;
+}
+
+function normalizeUserDrawingWidth(raw: unknown): number | undefined {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return undefined;
+  return Math.min(4, Math.max(1, Math.round(raw * 2) / 2));
 }
 
 export interface ChartPlugins {
@@ -1324,6 +1341,10 @@ export function normalizeUserDrawings(raw: unknown): UserDrawing[] {
         if (!text) continue;
         drawing.text = text.slice(0, 512);
       }
+      const color = normalizeUserDrawingColor(entry.color);
+      if (color) drawing.color = color;
+      const width = normalizeUserDrawingWidth(entry.width);
+      if (width !== undefined) drawing.width = width;
       out.push(drawing);
     }
     return out;

@@ -86,6 +86,9 @@ let stagePointerStart: { x: number; y: number } | null = null;
 const STAGE_CLICK_SLOP = 4;
 let pyodideWorker: Worker | null = null;
 const hiddenPlots = new Set<string>();
+/** Style applied to the next committed user drawing (not persisted globally). */
+let drawingColor = '#ce9178';
+let drawingWidth = 2;
 /** Hide overlays when static lookahead grep fired. Not a live-safe proof. */
 let liveSafe = false;
 /** Skip rebuilding inputs while the host payload is unchanged (keeps typed edits). */
@@ -236,6 +239,8 @@ function postCommit(api: VsCodeApi, drawing: UserDrawing): void {
         tool: drawing.tool,
         points: drawing.points.map((p) => ({ time: p.time, price: p.price })),
         ...(drawing.text !== undefined ? { text: drawing.text } : {}),
+        ...(drawing.color !== undefined ? { color: drawing.color } : {}),
+        ...(drawing.width !== undefined ? { width: drawing.width } : {}),
       },
       ts: Date.now(),
     });
@@ -286,7 +291,14 @@ function commitTextInput(): void {
   if (stage) stage.classList.remove('is-editing-text');
   const text = input?.value.trim() ?? '';
   if (!point || !text) return;
-  const drawing: UserDrawing = { id: nextDrawingId(), tool: 'text', points: [point], text };
+  const drawing: UserDrawing = {
+    id: nextDrawingId(),
+    tool: 'text',
+    points: [point],
+    text,
+    color: drawingColor,
+    width: drawingWidth,
+  };
   state = { ...state, drawings: [...state.drawings.filter((d) => d.id !== drawing.id), drawing] };
   if (apiRef) postCommit(apiRef, drawing);
   redrawOverlay();
@@ -2769,10 +2781,15 @@ function onStageClick(event: MouseEvent): void {
 
   const committed = placer.onClick(point);
   if (committed) {
+    const styled: UserDrawing = {
+      ...committed,
+      color: drawingColor,
+      width: drawingWidth,
+    };
     // Optimistic local append (host dirty + persist; reload restores from doc).
-    const without = state.drawings.filter((d) => d.id !== committed.id);
-    state = { ...state, drawings: [...without, committed] };
-    postCommit(apiRef, committed);
+    const without = state.drawings.filter((d) => d.id !== styled.id);
+    state = { ...state, drawings: [...without, styled] };
+    postCommit(apiRef, styled);
   }
   redrawOverlay();
 }
@@ -2822,6 +2839,16 @@ function main(): void {
   );
 
   initDrawingMenu();
+  document.getElementById('drawing-color')?.addEventListener('input', (event) => {
+    const target = event.target;
+    if (target instanceof HTMLInputElement) drawingColor = target.value || '#ce9178';
+  });
+  document.getElementById('drawing-width')?.addEventListener('change', (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLSelectElement)) return;
+    const next = Number(target.value);
+    if (Number.isFinite(next)) drawingWidth = Math.min(4, Math.max(1, Math.round(next * 2) / 2));
+  });
   const toolbar = document.getElementById('chart-toolbar');
   toolbar?.addEventListener('click', onToolbarClick);
   document.addEventListener('keydown', (event) => {

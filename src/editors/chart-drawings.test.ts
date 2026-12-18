@@ -85,6 +85,36 @@ describe('chart drawings normalize', () => {
     expect(normalizeCommittedDrawing(null)).toBeNull();
   });
 
+  test('normalizes optional drawing color and width on host and webview', () => {
+    const styled = normalizeCommittedDrawing({
+      ...sampleTrendline,
+      color: '#ABCDEF',
+      width: 9,
+    });
+    expect(styled?.color).toBe('#abcdef');
+    expect(styled?.width).toBe(4);
+    const bad = normalizeCommittedDrawing({
+      ...sampleTrendline,
+      color: 'red; background:url(x)',
+      width: Number.NaN,
+    });
+    expect(bad?.color).toBeUndefined();
+    expect(bad?.width).toBeUndefined();
+    const short = normalizeCommittedDrawing({ ...sampleTrendline, color: '#123', width: 1.5 });
+    expect(short?.color).toBe('#123');
+    expect(short?.width).toBe(1.5);
+    const doc = appendDrawingToDoc(defaultChartDocument(), short!);
+    expect(doc.drawings[0]).toMatchObject({ color: '#123', width: 1.5 });
+
+    const web = webNormalizeUserDrawings([
+      { ...sampleTrendline, color: '#AABBCC', width: 0.1 },
+      { ...sampleTrendline, id: 'bad-style', color: 'blue', width: '2' },
+    ]);
+    expect(web[0]).toMatchObject({ color: '#aabbcc', width: 1 });
+    expect(web[1]?.color).toBeUndefined();
+    expect(web[1]?.width).toBeUndefined();
+  });
+
   test('isUserDrawingBatch distinguishes script batches', () => {
     expect(isUserDrawingBatch([])).toBe(true);
     expect(isUserDrawingBatch([sampleTrendline])).toBe(true);

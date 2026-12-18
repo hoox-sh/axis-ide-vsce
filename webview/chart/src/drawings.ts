@@ -203,6 +203,7 @@ function appendLine(
   color?: string,
   width?: number,
   dash?: string,
+  honorColor = false,
 ): void {
   const hit = document.createElementNS('http://www.w3.org/2000/svg', 'line');
   hit.setAttribute('x1', String(x1));
@@ -217,7 +218,7 @@ function appendLine(
   line.setAttribute('x2', String(x2));
   line.setAttribute('y2', String(y2));
   line.setAttribute('class', className);
-  const stroke = readableStroke(color, '#bfbdb6');
+  const stroke = honorColor ? color : readableStroke(color, '#bfbdb6');
   if (stroke) {
     line.setAttribute('stroke', stroke);
     // Presentation attributes lose to the stylesheet's class rules; inline
@@ -624,6 +625,23 @@ function xForTime(coords: CoordAdapter, time: number, priceHint = 0): number | n
   return coords.toPixel({ time, price: priceHint })?.x ?? null;
 }
 
+function applyUserShapeStyle(el: Element, d: UserDrawing): void {
+  if (d.color) {
+    el.setAttribute('stroke', d.color);
+    setInlineStyle(el, 'stroke', d.color);
+    const fill = translucent(d.color, 0.14);
+    if (fill) {
+      el.setAttribute('fill', fill);
+      setInlineStyle(el, 'fill', fill);
+    }
+  }
+  if (d.width !== undefined) {
+    const width = String(Math.min(4, Math.max(1, d.width)));
+    el.setAttribute('stroke-width', width);
+    setInlineStyle(el, 'strokeWidth', width);
+  }
+}
+
 /** Paint one committed user drawing. Never throws — bad input is skipped. */
 function paintUserDrawing(svg: SVGSVGElement, d: UserDrawing, coords: CoordAdapter): void {
   const { w, h } = svgSize(svg);
@@ -638,6 +656,10 @@ function paintUserDrawing(svg: SVGSVGElement, d: UserDrawing, coords: CoordAdapt
     t.setAttribute('x', String(pt.x + 2));
     t.setAttribute('y', String(pt.y - 4));
     t.setAttribute('class', 'drawing-overlay__text');
+    if (d.color) {
+      t.setAttribute('fill', d.color);
+      setInlineStyle(t, 'fill', d.color);
+    }
     t.textContent = text;
     svg.appendChild(t);
     appendHandle(svg, pt.x, pt.y);
@@ -650,14 +672,14 @@ function paintUserDrawing(svg: SVGSVGElement, d: UserDrawing, coords: CoordAdapt
     if (d.tool === 'hline') {
       const y = yForPrice(coords, p.price, p.time);
       if (y === null) return;
-      appendLine(svg, 0, y, w, y, 'drawing-overlay__line');
+      appendLine(svg, 0, y, w, y, 'drawing-overlay__line', d.color, d.width, undefined, true);
       const hx = xForTime(coords, p.time, p.price);
       if (hx !== null) appendHandle(svg, hx, y);
       return;
     }
     const x = xForTime(coords, p.time, p.price);
     if (x === null) return;
-    appendLine(svg, x, 0, x, h, 'drawing-overlay__line');
+    appendLine(svg, x, 0, x, h, 'drawing-overlay__line', d.color, d.width, undefined, true);
     const hy = yForPrice(coords, p.price, p.time);
     appendHandle(svg, x, hy ?? h / 2);
     return;
@@ -667,7 +689,7 @@ function paintUserDrawing(svg: SVGSVGElement, d: UserDrawing, coords: CoordAdapt
   const b = d.points[1] ? coords.toPixel(d.points[1]) : null;
   if (!a || !b) return;
   if (d.tool === 'trendline') {
-    appendLine(svg, a.x, a.y, b.x, b.y, 'drawing-overlay__line');
+    appendLine(svg, a.x, a.y, b.x, b.y, 'drawing-overlay__line', d.color, d.width, undefined, true);
     appendHandle(svg, a.x, a.y);
     appendHandle(svg, b.x, b.y);
     return;
@@ -684,9 +706,20 @@ function paintUserDrawing(svg: SVGSVGElement, d: UserDrawing, coords: CoordAdapt
     const uy = dy / len;
     if (d.tool === 'ray') {
       const reach = Math.max(w, h) * 2;
-      appendLine(svg, a.x, a.y, a.x + ux * reach, a.y + uy * reach, 'drawing-overlay__line');
+      appendLine(
+        svg,
+        a.x,
+        a.y,
+        a.x + ux * reach,
+        a.y + uy * reach,
+        'drawing-overlay__line',
+        d.color,
+        d.width,
+        undefined,
+        true,
+      );
     } else {
-      appendLine(svg, a.x, a.y, b.x, b.y, 'drawing-overlay__line');
+      appendLine(svg, a.x, a.y, b.x, b.y, 'drawing-overlay__line', d.color, d.width, undefined, true);
       // Arrowhead at the end point (two short strokes, ±150° from direction).
       const head = Math.min(14, Math.max(8, len * 0.25));
       const spread = Math.PI / 7;
@@ -699,6 +732,10 @@ function paintUserDrawing(svg: SVGSVGElement, d: UserDrawing, coords: CoordAdapt
           b.x + Math.cos(ang) * head,
           b.y + Math.sin(ang) * head,
           'drawing-overlay__line',
+          d.color,
+          d.width,
+          undefined,
+          true,
         );
       }
     }
@@ -718,6 +755,7 @@ function paintUserDrawing(svg: SVGSVGElement, d: UserDrawing, coords: CoordAdapt
     el.setAttribute('rx', String(rx));
     el.setAttribute('ry', String(ry));
     el.setAttribute('class', 'drawing-overlay__user-ellipse');
+    applyUserShapeStyle(el, d);
     svg.appendChild(el);
     appendHandle(svg, a.x, a.y);
     appendHandle(svg, b.x, b.y);
@@ -730,6 +768,7 @@ function paintUserDrawing(svg: SVGSVGElement, d: UserDrawing, coords: CoordAdapt
     rect.setAttribute('width', String(Math.max(1, Math.abs(b.x - a.x))));
     rect.setAttribute('height', String(Math.max(1, Math.abs(b.y - a.y))));
     rect.setAttribute('class', 'drawing-overlay__user-rect');
+    applyUserShapeStyle(rect, d);
     svg.appendChild(rect);
     appendHandle(svg, a.x, a.y);
     appendHandle(svg, b.x, b.y);

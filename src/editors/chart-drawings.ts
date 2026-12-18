@@ -76,6 +76,25 @@ export interface CommittedDrawing {
   points: ChartDrawingPoint[];
   /** Text drawings only: the label to paint. */
   text?: string;
+  /** Optional hex stroke/fill color (`#rgb`, `#rrggbb`, or `#rrggbbaa`). */
+  color?: string;
+  /** Optional stroke width, clamped to 1–4. */
+  width?: number;
+}
+
+const DRAWING_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+
+/** Validate a user drawing color; invalid values are dropped, not stored. */
+export function normalizeDrawingColor(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const value = raw.trim();
+  return DRAWING_COLOR_RE.test(value) ? value.toLowerCase() : undefined;
+}
+
+/** Validate a user drawing width, clamped to the supported 1–4 range. */
+export function normalizeDrawingWidth(raw: unknown): number | undefined {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return undefined;
+  return Math.min(4, Math.max(1, Math.round(raw * 2) / 2));
 }
 
 /** @deprecated Kept for source compatibility; use {@link CommittedDrawing}. */
@@ -123,6 +142,10 @@ export function normalizeCommittedDrawing(raw: unknown): CommittedDrawing | null
       if (!text) return null;
       drawing.text = text.slice(0, 512);
     }
+    const color = normalizeDrawingColor(raw.color);
+    if (color) drawing.color = color;
+    const width = normalizeDrawingWidth(raw.width);
+    if (width !== undefined) drawing.width = width;
     return drawing;
   } catch {
     return null;
@@ -176,6 +199,8 @@ export function appendDrawingToDoc(
     tool: drawing.tool,
     points: drawing.points.map((p) => ({ time: p.time, price: p.price })),
     ...(drawing.text ? { text: drawing.text } : {}),
+    ...(drawing.color ? { color: drawing.color } : {}),
+    ...(drawing.width !== undefined ? { width: drawing.width } : {}),
   });
   return { ...doc, drawings: next };
 }

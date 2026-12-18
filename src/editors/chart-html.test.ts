@@ -190,6 +190,8 @@ describe('chart CSP HTML builder', () => {
     }
     expect(html.match(/role="menuitemradio"/g)?.length).toBe(9);
     expect(html.match(/aria-checked="false"/g)?.length).toBeGreaterThanOrEqual(9);
+    expect(html).toContain('id="drawing-color"');
+    expect(html).toContain('id="drawing-width"');
     // The eight loose toolbar buttons are gone (kept only inside the popover).
     expect(html).not.toContain('class="chart-toolbar__btn" data-tool=');
   });
