@@ -27,8 +27,16 @@
  * Pure: no VS Code imports, no I/O.
  */
 
+import { classifyLmCsvBarsPath } from './csv-bars';
+
 /** `globalState` key holding the last consented remote host (host[:port]). */
 export const CONSENT_HOST_KEY = 'axis.engine.consentHost';
+
+/** `globalState` key holding external CSV paths the user approved reading. */
+export const CSV_CONSENT_PATHS_KEY = 'axis.chart.consentCsvPaths';
+
+export const CSV_CONSENT_RUN_LABEL = 'Read CSV';
+export const CSV_CONSENT_CANCEL_LABEL = 'Cancel';
 
 export const CONSENT_RUN_LABEL = 'Send and run';
 export const CONSENT_CHOOSE_LABEL = 'Choose engine';
@@ -126,4 +134,61 @@ export async function requestHostedConsent(input: {
     return { decision: 'cancel', host };
   }
   return { decision: consentChoiceFrom(value), host };
+}
+
+/**
+ * Normalized path for an absolute / out-of-workspace CSV `barsPath`, or null
+ * when the path is relative/inside the workspace and needs no prompt.
+ */
+export function externalCsvConsentPath(
+  barsPath: string | null | undefined,
+  roots: readonly string[],
+): string | null {
+  const raw = typeof barsPath === 'string' ? barsPath.trim() : '';
+  if (!raw) return null;
+  const decision = classifyLmCsvBarsPath(raw, roots);
+  return decision.ok && decision.needsConfirm ? decision.stored : null;
+}
+
+export type CsvConsentPrompt = (
+  message: string,
+  detail: string,
+  labels: readonly [string, string],
+) => Promise<string | undefined>;
+
+export interface CsvConsentResult {
+  decision: 'run' | 'cancel';
+  /** External path that needed approval, when known. */
+  path: string | null;
+}
+
+/**
+ * Ask once per external CSV path before reading it. Relative/workspace CSVs
+ * skip the prompt; non-interactive callers (save hot reload) cancel.
+ */
+export async function requestCsvConsent(input: {
+  barsPath: string | null | undefined;
+  roots: readonly string[];
+  consentedPaths?: readonly string[];
+  interactive: boolean;
+  show: CsvConsentPrompt;
+}): Promise<CsvConsentResult> {
+  const path = externalCsvConsentPath(input.barsPath, input.roots);
+  if (!path) return { decision: 'run', path: null };
+  const approved = (input.consentedPaths ?? []).some(
+    (candidate) => typeof candidate === 'string' && candidate.trim() === path,
+  );
+  if (approved) return { decision: 'run', path };
+  if (!input.interactive) return { decision: 'cancel', path };
+  let value: string | undefined;
+  try {
+    value = await input.show(
+      `Read CSV outside the workspace?`,
+      `${path} is outside this workspace. AXIS IDE will read that file and may send its bars to the selected engine when you run a script.`,
+      [CSV_CONSENT_RUN_LABEL, CSV_CONSENT_CANCEL_LABEL],
+    );
+  } catch {
+    return { decision: 'cancel', path };
+  }
+  return { decision: value === CSV_CONSENT_RUN_LABEL ? 'run' : 'cancel', path };
 }

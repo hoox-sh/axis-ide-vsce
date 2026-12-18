@@ -72,6 +72,10 @@ let apiRef: VsCodeApi | null = null;
 let rangeUnsub: (() => void) | null = null;
 let crosshairUnsub: (() => void) | null = null;
 const placer = createDrawingPlacer();
+/** Non-persistent measure tool (two clicks); separate from saved drawings. */
+let measureToolActive = false;
+let measure: { start: ChartPoint; end: ChartPoint | null } | null = null;
+let measurePreview: ChartPoint | null = null;
 /** Text tool: point chosen on the chart, waiting for the inline label editor. */
 let pendingTextPoint: ChartPoint | null = null;
 let textInputEl: HTMLInputElement | null = null;
@@ -339,10 +343,21 @@ function openTextInput(anchorClient: { x: number; y: number }, point: ChartPoint
   window.setTimeout(() => input.focus(), 0);
 }
 
+function activeTool(): string | null {
+  return measureToolActive ? 'measure' : placer.tool;
+}
+
+function currentMeasure(): { start: ChartPoint; end: ChartPoint | null; bars: ChartViewState['bars'] } | null {
+  if (!measure) return null;
+  const end = measure.end ?? measurePreview;
+  if (!end) return { start: measure.start, end: null, bars: state.bars };
+  return { start: measure.start, end, bars: state.bars };
+}
+
 function redrawOverlay(): void {
   if (disposed || !overlay) return;
   const view = viewState();
-  overlay.redraw(view.drawings, placer.getDraft(), view.engineDrawings);
+  overlay.redraw(view.drawings, placer.getDraft(), view.engineDrawings, currentMeasure());
 }
 
 function ensurePainter(): ChartPainter | null {
@@ -2147,7 +2162,7 @@ function scheduleDrawingMenuClose(): void {
 
 /** Sync the trigger icon/pressed state and the menu items' radio state. */
 function syncToolButton(): void {
-  const active = placer.tool;
+  const active = activeTool();
   for (const btn of Array.from(document.querySelectorAll<HTMLElement>('#chart-toolbar [data-tool]'))) {
     const isActive = (btn.getAttribute('data-tool') ?? '') === active;
     btn.setAttribute('aria-checked', isActive ? 'true' : 'false');
@@ -2387,6 +2402,9 @@ function onHostMessage(event: MessageEvent): void {
     // A fresh document/handshake must not inherit view-only state from the
     // previous chart (hidden plots, live-safe toggle, typed input edits).
     hiddenPlots.clear();
+    measure = null;
+    measurePreview = null;
+    measureToolActive = false;
     liveSafe = false;
     lastInputsFp = '';
     inputsMode = 'main';
@@ -2521,23 +2539,39 @@ function onToolbarClick(event: Event): void {
   const btn = target.closest('[data-tool]');
   if (!(btn instanceof HTMLElement)) return;
   const tool = btn.getAttribute('data-tool') ?? '';
+  const fromMenu = Boolean(btn.closest(`#${DRAWING_MENU_ID}`));
+  const finishToolClick = (): void => {
+    syncToolButton();
+    if (fromMenu) {
+      const keyboard = typeof (event as MouseEvent).detail === 'number' && (event as MouseEvent).detail === 0;
+      closeDrawingMenu();
+      const { trigger } = drawingMenuElements();
+      trigger?.focus({ preventScroll: true, focusVisible: keyboard } as FocusOptions);
+    }
+    // Drawing/measure tools are local-only UI state (placer + data-axis-tool).
+    // Tool posts are intentionally NOT sent to avoid a silent no-op.
+    redrawOverlay();
+  };
+  if (tool === 'measure') {
+    measureToolActive = !measureToolActive;
+    placer.setTool(null);
+    measure = null;
+    measurePreview = null;
+    finishToolClick();
+    return;
+  }
+  if (measureToolActive) {
+    measureToolActive = false;
+    measure = null;
+    measurePreview = null;
+  }
   const wasActive = placer.tool === tool;
   placer.setTool(wasActive ? null : tool);
   if (placer.tool === null && !wasActive) {
     // Unknown tool name — leave placer untouched.
     return;
   }
-  syncToolButton();
-  // Choosing a tool from the flyout closes it and returns focus to the trigger.
-  if (btn.closest(`#${DRAWING_MENU_ID}`)) {
-    const keyboard = typeof (event as MouseEvent).detail === 'number' && (event as MouseEvent).detail === 0;
-    closeDrawingMenu();
-    const { trigger } = drawingMenuElements();
-    trigger?.focus({ preventScroll: true, focusVisible: keyboard } as FocusOptions);
-  }
-  // Drawing tools are local-only UI state (placer + data-axis-tool).
-  // Tool posts are intentionally NOT sent to avoid a silent no-op.
-  redrawOverlay();
+  finishToolClick();
 }
 
 function onLayersClick(event: Event): void {
@@ -2621,6 +2655,27 @@ function syncDebugButtons(): void {
   setDisabled('chart-debug-next-trade', trades.length === 0 || !trades.some((i) => i > (cur ?? Number.NEGATIVE_INFINITY)));
 }
 
+function eventChartPoint(event: MouseEvent): ChartPoint | null {
+  const host = document.getElementById('chart-host');
+  if (!host) return null;
+  const rect = host.getBoundingClientRect();
+  const x = event.clientX - rect.left;
+  const y = event.clientY - rect.top;
+  const coords = createLwcCoordAdapter(
+    painter?.getChart() ?? null,
+    painter?.getSeries() ?? null,
+  );
+  return coords.toChartPoint(x, y);
+}
+
+function onStageMove(event: MouseEvent): void {
+  if (disposed || !measureToolActive || !measure || measure.end) return;
+  const point = eventChartPoint(event);
+  if (!point) return;
+  measurePreview = point;
+  redrawOverlay();
+}
+
 function onStageClick(event: MouseEvent): void {
   if (disposed || !apiRef) return;
   if (suppressStageClick) {
@@ -2635,6 +2690,30 @@ function onStageClick(event: MouseEvent): void {
   }
   // The inline text editor owns the pointer while open; blur commits it.
   if (textInputEl) return;
+  if (measureToolActive) {
+    const target = event.target;
+    if (
+      target instanceof Element &&
+      target.closest(
+        '#chart-toolbar, #chart-layers, #chart-data-window, #chart-go-to-date, #chart-legend, #chart-inputs, #chart-engine-tables, #chart-debug',
+      )
+    ) {
+      return;
+    }
+    const point = eventChartPoint(event);
+    if (!point) return;
+    if (!measure || measure.end) {
+      measure = { start: point, end: null };
+      measurePreview = null;
+    } else {
+      measure = { start: measure.start, end: point };
+      measurePreview = null;
+      measureToolActive = false;
+      syncToolButton();
+    }
+    redrawOverlay();
+    return;
+  }
   if (placer.tool === null) {
     const t = event.target;
     if (
@@ -2777,6 +2856,14 @@ function main(): void {
       document.getElementById('tool-go-to-date')?.focus();
       return;
     }
+    if (measureToolActive || measure) {
+      measureToolActive = false;
+      measure = null;
+      measurePreview = null;
+      syncToolButton();
+      redrawOverlay();
+      return;
+    }
     if (placer.tool) {
       placer.setTool(null);
       syncToolButton();
@@ -2858,6 +2945,7 @@ function main(): void {
   });
   const stage = document.getElementById('chart-stage') ?? document.getElementById('chart-host');
   stage?.addEventListener('click', onStageClick);
+  stage?.addEventListener('mousemove', onStageMove);
   stage?.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) {
       stagePointerStart = null;

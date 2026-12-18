@@ -22,6 +22,7 @@
  */
 
 import type { IChartApi, ISeriesApi, UTCTimestamp } from 'lightweight-charts';
+import { formatMeasureLabel, measureMetrics, type MeasureOverlayState } from './measure';
 import { USER_DRAWING_ARITY, USER_DRAWING_TOOLS, type EngineDrawing, type UserDrawing } from './state';
 
 export type DrawingTool = UserDrawing['tool'];
@@ -38,7 +39,12 @@ export interface ChartPoint {
 }
 
 export interface DrawingOverlay {
-  redraw(drawings: UserDrawing[], draft?: ChartPoint | null, engine?: EngineDrawing[]): void;
+  redraw(
+    drawings: UserDrawing[],
+    draft?: ChartPoint | null,
+    engine?: EngineDrawing[],
+    measure?: MeasureOverlayState | null,
+  ): void;
   dispose(): void;
 }
 
@@ -557,6 +563,50 @@ function svgSize(svg: SVGSVGElement): { w: number; h: number } {
   return { w, h };
 }
 
+/** Non-persistent measure box: two anchors, dashed diagonal, and metric label. */
+function paintMeasure(svg: SVGSVGElement, measure: MeasureOverlayState, coords: CoordAdapter): void {
+  const start = coords.toPixel(measure.start);
+  if (!start) return;
+  appendHandle(svg, start.x, start.y);
+  if (!measure.end) return;
+  const end = coords.toPixel(measure.end);
+  if (!end) return;
+  const { w, h } = svgSize(svg);
+  const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  rect.setAttribute('x', String(Math.min(start.x, end.x)));
+  rect.setAttribute('y', String(Math.min(start.y, end.y)));
+  rect.setAttribute('width', String(Math.max(1, Math.abs(end.x - start.x))));
+  rect.setAttribute('height', String(Math.max(1, Math.abs(end.y - start.y))));
+  rect.setAttribute('class', 'drawing-overlay__measure-box');
+  svg.appendChild(rect);
+  appendLine(svg, start.x, start.y, end.x, end.y, 'drawing-overlay__measure-line');
+  appendHandle(svg, end.x, end.y);
+
+  const label = formatMeasureLabel(measureMetrics(measure.start, measure.end, measure.bars));
+  const labelWidth = Math.max(120, label.length * 6.4 + 14);
+  const labelHeight = 20;
+  let lx = end.x + 8;
+  if (lx + labelWidth > w - 4) lx = end.x - labelWidth - 8;
+  if (lx < 4) lx = 4;
+  let ly = end.y - labelHeight - 8;
+  if (ly < 4) ly = end.y + 8;
+  if (ly + labelHeight > h - 4) ly = h - labelHeight - 4;
+  const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  bg.setAttribute('x', String(lx));
+  bg.setAttribute('y', String(ly));
+  bg.setAttribute('width', String(labelWidth));
+  bg.setAttribute('height', String(labelHeight));
+  bg.setAttribute('rx', '3');
+  bg.setAttribute('class', 'drawing-overlay__measure-label-bg');
+  svg.appendChild(bg);
+  const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  text.setAttribute('x', String(lx + 7));
+  text.setAttribute('y', String(ly + 14));
+  text.setAttribute('class', 'drawing-overlay__measure-label');
+  text.textContent = label;
+  svg.appendChild(text);
+}
+
 function yForPrice(coords: CoordAdapter, price: number, time?: number): number | null {
   if (coords.priceToY) {
     const y = coords.priceToY(price);
@@ -694,7 +744,12 @@ export function createDrawingOverlay(
   let disposed = false;
 
   return {
-    redraw(drawings: UserDrawing[], draft?: ChartPoint | null, engine?: EngineDrawing[]): void {
+    redraw(
+      drawings: UserDrawing[],
+      draft?: ChartPoint | null,
+      engine?: EngineDrawing[],
+      measure?: MeasureOverlayState | null,
+    ): void {
       if (disposed) return;
       clearSvg(svg);
       const coords = getCoords();
@@ -738,6 +793,7 @@ export function createDrawingOverlay(
           svg.appendChild(c);
         }
       }
+      if (measure) paintMeasure(svg, measure, coords);
     },
     dispose(): void {
       if (disposed) return;

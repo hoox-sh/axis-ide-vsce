@@ -25,6 +25,8 @@ import {
   MISSING_ENDPOINT_ERROR,
   barsForPine,
   buildRunBody,
+  combineAbortSignals,
+  combineAbortSignalsWithCleanup,
   mapEngineResponse,
   mapToWorkerTimeframe,
   postEngineRun,
@@ -991,5 +993,32 @@ describe('postEngineRun', () => {
 
   test('barsForPine returns [] for non-array', () => {
     expect(barsForPine(null as unknown as OhlcvBar[])).toEqual([]);
+  });
+
+  test('combineAbortSignalsWithCleanup propagates and releases listeners', () => {
+    const a = new AbortController();
+    const b = new AbortController();
+    const combined = combineAbortSignalsWithCleanup(a.signal, b.signal);
+    expect(combined.signal?.aborted).toBe(false);
+    b.abort();
+    expect(combined.signal?.aborted).toBe(true);
+    combined.cleanup();
+
+    const c = new AbortController();
+    const d = new AbortController();
+    const second = combineAbortSignalsWithCleanup(c.signal, d.signal);
+    second.cleanup();
+    c.abort();
+    expect(second.signal?.aborted).toBe(false);
+    second.cleanup();
+
+    expect(combineAbortSignals()).toBeUndefined();
+    expect(combineAbortSignals(c.signal)).toBe(c.signal);
+    const already = new AbortController();
+    already.abort();
+    expect(combineAbortSignals(already.signal, d.signal)?.aborted).toBe(true);
+    expect(combineAbortSignalsWithCleanup().signal).toBeUndefined();
+    expect(combineAbortSignalsWithCleanup(c.signal).signal).toBe(c.signal);
+    expect(combineAbortSignalsWithCleanup(already.signal, d.signal).signal?.aborted).toBe(true);
   });
 });

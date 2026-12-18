@@ -173,13 +173,23 @@ describe('chart CSP HTML builder', () => {
     );
     expect(html).toContain('focusgroup="menu nomemory"');
     expect(html).toContain('aria-labelledby="tool-drawing-menu"');
-    // All eight tools inside the flyout as menuitemradio with stable ids/data-tool.
-    for (const tool of ['trendline', 'ray', 'rect', 'hline', 'vline', 'arrow', 'ellipse', 'text']) {
+    // All drawing tools plus Measure inside the flyout as menuitemradio.
+    for (const tool of [
+      'trendline',
+      'ray',
+      'rect',
+      'hline',
+      'vline',
+      'arrow',
+      'ellipse',
+      'text',
+      'measure',
+    ]) {
       expect(html).toContain(`data-tool="${tool}"`);
       expect(html).toContain(`id="tool-${tool}"`);
     }
-    expect(html.match(/role="menuitemradio"/g)?.length).toBe(8);
-    expect(html.match(/aria-checked="false"/g)?.length).toBeGreaterThanOrEqual(8);
+    expect(html.match(/role="menuitemradio"/g)?.length).toBe(9);
+    expect(html.match(/aria-checked="false"/g)?.length).toBeGreaterThanOrEqual(9);
     // The eight loose toolbar buttons are gone (kept only inside the popover).
     expect(html).not.toContain('class="chart-toolbar__btn" data-tool=');
   });

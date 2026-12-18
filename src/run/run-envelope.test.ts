@@ -91,6 +91,47 @@ describe('run envelope extras', () => {
     ).toEqual([]);
   });
 
+  test('fill echoes match id prefixes and fill comments', () => {
+    const s = extractStrategy({
+      script_type: 'strategy',
+      events: [
+        {
+          kind: 'exit',
+          id: 'ex:1',
+          direction: 'long',
+          qty: 1,
+          bar_index: 0,
+          ohlc: [1, 1, 1, 1],
+          comment: 'out',
+        },
+        {
+          kind: 'order',
+          id: 'ex:1:fill',
+          direction: 'short',
+          bar_index: 0,
+          comment: 'fill',
+        },
+        {
+          kind: 'close',
+          id: '',
+          direction: 'long',
+          qty: 1,
+          bar_index: 1,
+          ohlc: [2, 2, 2, 2],
+          comment: 'take',
+        },
+        {
+          kind: 'order',
+          id: 'weird',
+          direction: 'short',
+          bar_index: 1,
+          comment: 'fill:take',
+        },
+      ],
+    });
+    expect(s?.trades.map((t) => t.kind)).toEqual(['exit', 'close']);
+  });
+
   test('extractStrategy never throws on hostile events', () => {
     const raw: Record<string, unknown> = { events: [] };
     Object.defineProperty(raw, 'events', {

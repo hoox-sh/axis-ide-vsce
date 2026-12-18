@@ -105,7 +105,17 @@ const CHROME_ATTRIBUTES = [
 ] as const;
 
 /** Every data-tool attribute value present in the toolbar markup — each must be handled in main.ts. */
-const TOOL_ATTRIBUTES = ['trendline', 'ray', 'arrow', 'rect', 'ellipse', 'hline', 'vline', 'text'] as const;
+const TOOL_ATTRIBUTES = [
+  'trendline',
+  'ray',
+  'arrow',
+  'rect',
+  'ellipse',
+  'hline',
+  'vline',
+  'text',
+  'measure',
+] as const;
 
 /** View→host envelope types used by the action bar — each must map to a handled ChartMessageHandle kind. */
 const ACTION_BAR_VIEW_TO_HOST_TYPES = [

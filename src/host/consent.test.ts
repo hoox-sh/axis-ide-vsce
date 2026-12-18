@@ -21,9 +21,13 @@ import {
   CONSENT_CANCEL_LABEL,
   CONSENT_CHOOSE_LABEL,
   CONSENT_RUN_LABEL,
+  CSV_CONSENT_CANCEL_LABEL,
+  CSV_CONSENT_RUN_LABEL,
   consentChoiceFrom,
+  externalCsvConsentPath,
   hostedConsentHost,
   hostedConsentNeeded,
+  requestCsvConsent,
   requestHostedConsent,
 } from './consent';
 
@@ -196,5 +200,92 @@ describe('requestHostedConsent', () => {
       },
     });
     expect(result).toEqual({ decision: 'cancel', host: 'pynescript.online' });
+  });
+});
+
+describe('external CSV consent', () => {
+  test('only absolute/out-of-workspace CSV paths need approval', () => {
+    expect(externalCsvConsentPath('', ['/ws'])).toBeNull();
+    expect(externalCsvConsentPath('data/bars.csv', ['/ws'])).toBeNull();
+    expect(externalCsvConsentPath('/ws/data/bars.csv', ['/ws'])).toBeNull();
+    expect(externalCsvConsentPath('/tmp/secret.csv', ['/ws'])).toBe('/tmp/secret.csv');
+    expect(externalCsvConsentPath('/tmp/secret.csv', [])).toBe('/tmp/secret.csv');
+    expect(externalCsvConsentPath('../secret.csv', ['/ws'])).toBeNull();
+  });
+
+  test('approval is remembered per normalized path', async () => {
+    let called = false;
+    const approved = await requestCsvConsent({
+      barsPath: '/tmp/secret.csv',
+      roots: ['/ws'],
+      consentedPaths: ['/tmp/secret.csv'],
+      interactive: true,
+      show: async () => {
+        called = true;
+        return undefined;
+      },
+    });
+    expect(approved).toEqual({ decision: 'run', path: '/tmp/secret.csv' });
+    expect(called).toBe(false);
+
+    const relative = await requestCsvConsent({
+      barsPath: 'data/bars.csv',
+      roots: ['/ws'],
+      interactive: true,
+      show: async () => {
+        called = true;
+        return undefined;
+      },
+    });
+    expect(relative).toEqual({ decision: 'run', path: null });
+    expect(called).toBe(false);
+  });
+
+  test('non-interactive runs cancel without a modal; prompt maps approve/cancel/throw', async () => {
+    let called = false;
+    const skipped = await requestCsvConsent({
+      barsPath: '/tmp/secret.csv',
+      roots: ['/ws'],
+      interactive: false,
+      show: async () => {
+        called = true;
+        return undefined;
+      },
+    });
+    expect(skipped).toEqual({ decision: 'cancel', path: '/tmp/secret.csv' });
+    expect(called).toBe(false);
+
+    const prompts: Array<readonly string[]> = [];
+    const approved = await requestCsvConsent({
+      barsPath: '/tmp/secret.csv',
+      roots: ['/ws'],
+      interactive: true,
+      show: async (message, detail, labels) => {
+        expect(message).toContain('outside the workspace');
+        expect(detail).toContain('/tmp/secret.csv');
+        prompts.push(labels);
+        return CSV_CONSENT_RUN_LABEL;
+      },
+    });
+    expect(approved).toEqual({ decision: 'run', path: '/tmp/secret.csv' });
+    expect(prompts[0]).toEqual([CSV_CONSENT_RUN_LABEL, CSV_CONSENT_CANCEL_LABEL]);
+
+    const cancelled = await requestCsvConsent({
+      barsPath: '/tmp/secret.csv',
+      roots: ['/ws'],
+      interactive: true,
+      show: async () => CSV_CONSENT_CANCEL_LABEL,
+    });
+    expect(cancelled.decision).toBe('cancel');
+
+    const thrown = await requestCsvConsent({
+      barsPath: '/tmp/secret.csv',
+      roots: ['/ws'],
+      interactive: true,
+      show: async () => {
+        throw new Error('closed');
+      },
+    });
+    expect(thrown.decision).toBe('cancel');
   });
 });

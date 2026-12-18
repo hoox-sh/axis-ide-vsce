@@ -214,7 +214,13 @@ import {
   type StartCardId,
   type StartStepState,
 } from './host/start-run';
-import { CONSENT_HOST_KEY, hostedConsentHost, requestHostedConsent } from './host/consent';
+import {
+  CONSENT_HOST_KEY,
+  CSV_CONSENT_PATHS_KEY,
+  hostedConsentHost,
+  requestCsvConsent,
+  requestHostedConsent,
+} from './host/consent';
 import { registerAxisLanguageModelTools } from './lm/register';
 import {
   confirmChoiceAllowsRun,
@@ -1214,6 +1220,53 @@ async function rememberConsentHost(host: string): Promise<void> {
   }
 }
 
+function consentedCsvPaths(): string[] {
+  try {
+    const raw = extensionContext?.globalState.get<unknown>(CSV_CONSENT_PATHS_KEY);
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+  } catch {
+    return [];
+  }
+}
+
+async function rememberCsvPath(path: string): Promise<void> {
+  const normalized = path.trim();
+  if (!normalized || !extensionContext) return;
+  try {
+    const next = [...new Set([...consentedCsvPaths(), normalized])].slice(-20);
+    await extensionContext.globalState.update(CSV_CONSENT_PATHS_KEY, next);
+  } catch {
+    // Best-effort: a failed write only means the next run asks again.
+  }
+}
+
+function chartBarsPathFromJson(chartJson: string | null | undefined): string {
+  if (typeof chartJson !== 'string' || !chartJson.trim()) return '';
+  const parsed = parseChartDocument(chartJson);
+  return parsed.ok ? parsed.doc.barsPath.trim() : '';
+}
+
+async function ensureCsvConsent(
+  barsPath: string,
+  roots: readonly string[],
+  interactive: boolean,
+): Promise<boolean> {
+  const result = await requestCsvConsent({
+    barsPath,
+    roots,
+    consentedPaths: consentedCsvPaths(),
+    interactive,
+    show: (message, detail, labels) =>
+      Promise.resolve(window.showWarningMessage(message, { modal: true, detail }, ...labels)),
+  });
+  if (result.decision !== 'run') return false;
+  if (result.path && !consentedCsvPaths().includes(result.path)) {
+    await rememberCsvPath(result.path);
+  }
+  return true;
+}
+
 /**
  * Ask once per remote host before a server-mode run. Local and in-editor runs
  * never prompt. Non-interactive callers (save hot reload) cancel instead of
@@ -1260,6 +1313,7 @@ async function applyStartChoice(card: StartCardId, panel: StartPanel): Promise<v
             joinPath(context.extensionPath, ...PYODIDE_BUNDLE_PARTS),
             existsSync,
             joinPath,
+            (path) => statSync(path).size,
           )
         : false,
       ...(context ? { setupLocal: (report) => engineSetupCommand(context, report) } : {}),
@@ -1833,6 +1887,28 @@ async function runScriptCore(opts: {
       output.appendLine(librariesForRun.error);
       if (showErrors) void window.showErrorMessage(librariesForRun.error);
       return { ok: false, mode, focus, error: librariesForRun.error };
+    }
+    if (deactivated) {
+      return { ok: false, mode, focus, reason: 'aborted', error: 'aborted' };
+    }
+
+    // An absolute / out-of-workspace CSV path needs a one-time globalState
+    // approval before its bars can be read and sent to an engine.
+    const barsPathForConsent = chartBarsPathFromJson(chartJson);
+    if (barsPathForConsent) {
+      const roots = [
+        pinePath ? joinPath(pinePath, '..') : undefined,
+        ...(workspace.workspaceFolders?.map((folder) => folder.uri.fsPath) ?? []),
+      ].filter((root): root is string => typeof root === 'string' && root.trim().length > 0);
+      const allowed = await ensureCsvConsent(
+        barsPathForConsent,
+        roots,
+        opts.interactive !== false,
+      );
+      if (!allowed) {
+        output.appendLine('AXIS: Run skipped: external CSV read was not approved.');
+        return { ok: false, mode, focus, reason: 'aborted', error: 'aborted' };
+      }
     }
     if (deactivated) {
       return { ok: false, mode, focus, reason: 'aborted', error: 'aborted' };

@@ -76,6 +76,22 @@ describe('pyodide calculator profile', () => {
     ).toBe(false);
   });
 
+  test('isPyodideBundleComplete rejects undersized files when sizeOf is provided', () => {
+    const join = (...parts: string[]) => parts.join('/');
+    const present = (p: string) => p.startsWith('dir/');
+    const sizeOf = (p: string) => {
+      const file = PYODIDE_BOOT_FILES.find((f) => p.endsWith(`/${f.name}`));
+      return file ? file.minBytes : 0;
+    };
+    expect(isPyodideBundleComplete('dir', present, join, sizeOf)).toBe(true);
+    expect(
+      isPyodideBundleComplete('dir', present, join, (p) =>
+        p.endsWith('pyodide.asm.wasm') ? 10 : sizeOf(p),
+      ),
+    ).toBe(false);
+    expect(isPyodideBundleComplete('dir', present, join, () => Number.NaN)).toBe(false);
+  });
+
   test('isPyodideAllowed is only explicit true; product default is true', () => {
     expect(ALLOW_PYODIDE_DEFAULT).toBe(true);
     expect(isPyodideAllowed(undefined)).toBe(false);

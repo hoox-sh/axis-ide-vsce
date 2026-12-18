@@ -667,6 +667,23 @@ function makeQuote(
   return [{ type: 'quote', children }];
 }
 
+/**
+ * Remove nested list wrappers outside `[pine]` raw blocks. A `[list]` written
+ * inside a pine script is literal code, not a nested BBCode list.
+ */
+function stripNestedListTags(content: string): { content: string; nestedCount: number } {
+  let nestedCount = 0;
+  const stripped = content.replace(
+    /\[pine\][\s\S]*?(?:\[\/pine\]|$)|\[\/?list[^\]]*\]/gi,
+    (match) => {
+      if (/^\[pine\]/i.test(match)) return match;
+      nestedCount += 1;
+      return /^\[\/?list(?:=\s*1|=[A-Za-z*])?\s*\]$/i.test(match) ? '' : match;
+    },
+  );
+  return { content: stripped, nestedCount };
+}
+
 function makeList(
   ctx: Ctx,
   openTok: Token,
@@ -678,13 +695,11 @@ function makeList(
   if (!closeTok) {
     warn(ctx, 'unclosed-tag', '[list] is missing its closing [/list]', openTok.start);
   }
+  const stripped = stripNestedListTags(inner);
   let content = inner;
-  const nested = /\[list(=|\]|\s)/i.test(content) ? (content.match(/\[list(=|\]|\s)/gi) ?? []).length : 0;
-  const nestedClose = (content.match(/\[\/list\]/gi) ?? []).length;
-  const nestedCount = Math.max(nested, nestedClose);
-  if (nestedCount > 0) {
+  if (stripped.nestedCount > 0) {
     warn(ctx, 'nested-list', 'Nested [list] is flattened into the outer list', openTok.start);
-    content = content.replace(/\[\/?list(=\s*1|=[A-Za-z*])?\s*\]/gi, '');
+    content = stripped.content;
   }
 
   // Split into lines, tracking absolute offsets for warnings.

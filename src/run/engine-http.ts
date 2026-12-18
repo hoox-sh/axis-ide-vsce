@@ -47,22 +47,42 @@ export type FetchLike = (
 /** Absolute deadline for a Pro `/run` HTTP round-trip (supersede abort still wins). */
 export const ENGINE_RUN_TIMEOUT_MS = 30_000;
 
+export type CombinedAbort = {
+  signal: AbortSignal | undefined;
+  /** Remove listener registrations from the input signals. Idempotent. */
+  cleanup: () => void;
+};
+
 /**
  * Combine 0..n abort signals into one; undefined when none provided.
  * The caller's supersede/deactivate abort is preserved, and a timeout can be
  * layered on top so a stalled socket never hangs a run indefinitely.
+ * Call `cleanup()` when the request settles so long-lived caller signals do
+ * not accumulate listeners across runs.
  */
-export function combineAbortSignals(
+export function combineAbortSignalsWithCleanup(
   ...signals: Array<AbortSignal | undefined>
-): AbortSignal | undefined {
+): CombinedAbort {
   const present = signals.filter((s): s is AbortSignal => s != null);
-  if (present.length === 0) return undefined;
-  if (present.length === 1) return present[0];
-  if (present.some((s) => s.aborted)) return AbortSignal.abort();
+  if (present.length === 0) return { signal: undefined, cleanup: () => {} };
+  if (present.length === 1) return { signal: present[0], cleanup: () => {} };
+  if (present.some((s) => s.aborted)) return { signal: AbortSignal.abort(), cleanup: () => {} };
   const controller = new AbortController();
   const onAbort = (): void => controller.abort();
   for (const s of present) s.addEventListener('abort', onAbort, { once: true });
-  return controller.signal;
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      for (const s of present) s.removeEventListener('abort', onAbort);
+    },
+  };
+}
+
+/** Compatibility wrapper; prefer {@link combineAbortSignalsWithCleanup} for long-lived inputs. */
+export function combineAbortSignals(
+  ...signals: Array<AbortSignal | undefined>
+): AbortSignal | undefined {
+  return combineAbortSignalsWithCleanup(...signals).signal;
 }
 
 export interface EngineHttpRequest {
@@ -511,6 +531,7 @@ function forceHttpError(
 export async function postEngineRun(req: EngineHttpRequest): Promise<EngineRunResult> {
   const t0 = Date.now();
   let deadline: AbortSignal | undefined;
+  let combined: CombinedAbort | undefined;
   try {
     const endpoint = trimEndpoint(req.endpoint);
     if (!endpoint) {
@@ -568,7 +589,8 @@ export async function postEngineRun(req: EngineHttpRequest): Promise<EngineRunRe
         ? req.timeoutMs
         : ENGINE_RUN_TIMEOUT_MS;
     deadline = AbortSignal.timeout(timeoutMs);
-    const signal = combineAbortSignals(req.signal, deadline);
+    combined = combineAbortSignalsWithCleanup(req.signal, deadline);
+    const signal = combined.signal;
 
     const postOnce = async (
       payload: Record<string, unknown>,
@@ -634,5 +656,7 @@ export async function postEngineRun(req: EngineHttpRequest): Promise<EngineRunRe
       diagnostics: [{ message: error, severity: 'error' }],
       meta: { ms, transport: 'rest' },
     };
+  } finally {
+    combined?.cleanup();
   }
 }

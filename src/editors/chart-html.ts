@@ -117,7 +117,7 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
           <path d="m 1148.68,892.158 91.71,-0.025 84.61,84.679 -0.01,91.668 c -30.37,0.36 -61.52,0.06 -91.94,0.09 l -84.38,-84.377 z"/>
         </g>
       </svg>
-      <!-- Drawing tools: one trigger, opens a popover menu of the eight tools.
+      <!-- Drawing tools: one trigger, opens a popover menu of the eight drawing tools plus Measure.
            Menu pattern per modern-web-guidance guide id "menu": popover=auto + command
            invoker, focusgroup (with role fallback in JS), aria-expanded/aria-controls on
            the trigger, menuitemradio items (one tool active at a time). -->
@@ -133,6 +133,7 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
             <button type="button" id="tool-arrow" class="chart-drawing-menu__item" data-tool="arrow" role="menuitemradio" aria-checked="false" title="Arrow (two clicks)" aria-label="Arrow">${axisIconLabel('arrow', 'Arrow', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>
             <button type="button" id="tool-ellipse" class="chart-drawing-menu__item" data-tool="ellipse" role="menuitemradio" aria-checked="false" title="Ellipse (two clicks)" aria-label="Ellipse">${axisIconLabel('ellipse', 'Ellipse', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>
             <button type="button" id="tool-text" class="chart-drawing-menu__item" data-tool="text" role="menuitemradio" aria-checked="false" title="Text label (one click)" aria-label="Text label">${axisIconLabel('text', 'Text', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>
+            <button type="button" id="tool-measure" class="chart-drawing-menu__item" data-tool="measure" role="menuitemradio" aria-checked="false" title="Measure (two clicks, non-persistent)" aria-label="Measure">${axisIconLabel('measure', 'Measure', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>
           </div>
           <div role="group" aria-label="Drawing actions">
             <button type="button" id="tool-delete-drawing" class="chart-drawing-menu__item" data-chrome="delete-drawing" title="Delete the last user drawing" aria-label="Delete last drawing">${axisIconLabel('stop', 'Delete last', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>

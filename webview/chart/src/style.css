@@ -589,6 +589,37 @@ body {
   stroke: none;
 }
 
+.drawing-overlay__measure-box {
+  fill: color-mix(in oklch, var(--axis-accent, #8b9cff) 12%, transparent);
+  stroke: var(--axis-accent, #8b9cff);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.drawing-overlay__measure-line {
+  stroke: var(--axis-accent, #8b9cff);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.drawing-overlay__measure-label-bg {
+  fill: color-mix(in oklch, var(--axis-bg-elev, #0a0b10) 92%, transparent);
+  stroke: var(--axis-accent, #8b9cff);
+  stroke-width: 1;
+}
+
+.drawing-overlay__measure-label {
+  fill: var(--axis-text, var(--vscode-editor-foreground, #e8eaee));
+  font-family: var(--axis-font, var(--vscode-font-family, system-ui, sans-serif));
+  font-size: 11px;
+  paint-order: stroke fill;
+  stroke: var(--axis-bg, var(--vscode-editor-background, #030304));
+  stroke-width: 2.5px;
+}
+
 @keyframes axis-run-pulse {
   0% {
     box-shadow: inset 0 0 0 0 transparent;

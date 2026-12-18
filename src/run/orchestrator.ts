@@ -210,20 +210,29 @@ function toRunDiagnostics(items: EngineCompileDiagnostic[]): RunDiagnostic[] {
   }));
 }
 
-function combineSignals(a?: AbortSignal, b?: AbortSignal): AbortSignal | undefined {
-  if (!a && !b) return undefined;
-  if (a && !b) return a;
-  if (!a && b) return b;
+function combineSignals(
+  a?: AbortSignal,
+  b?: AbortSignal,
+): { signal: AbortSignal | undefined; cleanup: () => void } {
+  if (!a && !b) return { signal: undefined, cleanup: () => {} };
+  if (a && !b) return { signal: a, cleanup: () => {} };
+  if (!a && b) return { signal: b, cleanup: () => {} };
   if (a!.aborted || b!.aborted) {
     const c = new AbortController();
     c.abort();
-    return c.signal;
+    return { signal: c.signal, cleanup: () => {} };
   }
   const c = new AbortController();
   const onAbort = (): void => c.abort();
   a!.addEventListener('abort', onAbort, { once: true });
   b!.addEventListener('abort', onAbort, { once: true });
-  return c.signal;
+  return {
+    signal: c.signal,
+    cleanup: () => {
+      a!.removeEventListener('abort', onAbort);
+      b!.removeEventListener('abort', onAbort);
+    },
+  };
 }
 
 function safeLog(output: RunOutput, line: string): void {
@@ -306,7 +315,8 @@ export class RunOrchestrator {
     this.inflight?.abort();
     const localAbort = new AbortController();
     this.inflight = localAbort;
-    const signal = combineSignals(req.signal, localAbort.signal);
+    const combined = combineSignals(req.signal, localAbort.signal);
+    const signal = combined.signal;
 
     const my = ++this.epoch;
     const started = Date.now();
@@ -460,8 +470,9 @@ export class RunOrchestrator {
       return { ok: false, epoch: my, reason: 'error', error };
     } finally {
       if (this.inflight === localAbort) this.inflight = undefined;
-      // Abort the local controller so combineSignals' listener registrations
-      // release promptly instead of lingering until the next run / deactivate.
+      // Release the caller-signal listener and abort the local controller so
+      // nothing lingers until the next run / deactivate.
+      combined.cleanup();
       // `AbortController.abort()` is specified to never throw.
       localAbort.abort();
       profiler?.endRun();

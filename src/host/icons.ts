@@ -56,6 +56,7 @@ export const AXIS_ICON_IDS = [
   'hline',
   'vline',
   'text',
+  'measure',
   'layers',
   'legend',
   'live-safe',
@@ -125,6 +126,8 @@ const PATHS: Record<AxisIconId, string> = {
   rect: '<rect x="3" y="4" width="10" height="8" rx="1"/>',
   ellipse: '<ellipse cx="8" cy="8" rx="5.5" ry="3.6"/>',
   text: '<path d="M3.5 5.5V3.5h9v2M8 3.5v9M5.5 12.5h5"/>',
+  measure:
+    '<path d="M2.5 10.5 10.5 2.5l3 3-8 8z"/><path d="M5.2 7.8l1.3 1.3M7.3 5.7l1.3 1.3M9.4 3.6l1.3 1.3"/>',
   hline: '<path d="M2 8h12"/><circle cx="8" cy="8" r="1.1"/>',
   vline: '<path d="M8 2v12"/><circle cx="8" cy="8" r="1.1"/>',
   layers:

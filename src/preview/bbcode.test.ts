@@ -267,6 +267,13 @@ describe('nesting and inline markup', () => {
     expect(warnings.some((w) => w.code === 'nested-quote')).toBe(true);
   });
 
+  test('nested [list] text inside [pine] does not trigger nested-list flattening', () => {
+    const { warnings } = parseBbcode(
+      '[list]\n[*] a\n[pine]s = "[list]x[/list]"\n[/pine]\n[/list]',
+    );
+    expect(warnings.some((w) => w.code === 'nested-list')).toBe(false);
+  });
+
   test('nested list flattens inner items into the outer list', () => {
     const { blocks, warnings } = parseBbcode('[list]\n[*] a\n[list]\n[*] inner\n[/list]\n[*] b\n[/list]');
     expect(blocks).toHaveLength(1);

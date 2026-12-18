@@ -23,7 +23,7 @@
  * the never-throw result union — lives here exactly once.
  */
 
-import { combineAbortSignals } from '../../run/engine-http';
+import { combineAbortSignalsWithCleanup } from '../../run/engine-http';
 import { errorMessage } from '../../shared/guards';
 import { MOCK_BARS_CAP, type OhlcvBar } from '../mock-bars';
 
@@ -140,7 +140,8 @@ export async function fetchSpotKlines<Interval>(
       typeof req.timeoutMs === 'number' && Number.isFinite(req.timeoutMs) && req.timeoutMs > 0
         ? req.timeoutMs
         : cfg.timeoutMs;
-    const signal = combineAbortSignals(req.signal, AbortSignal.timeout(timeoutMs));
+    const combined = combineAbortSignalsWithCleanup(req.signal, AbortSignal.timeout(timeoutMs));
+    const signal = combined.signal;
     const fetchImpl = req.fetchImpl ?? defaultFetch;
     let res: { ok: boolean; status: number; text(): Promise<string> };
     try {
@@ -150,6 +151,7 @@ export async function fetchSpotKlines<Interval>(
         signal,
       });
     } catch (e) {
+      combined.cleanup();
       if (req.signal?.aborted) {
         return { ok: false, error: `AXIS ${cfg.tag}: fetch aborted.`, reason: 'aborted' };
       }
@@ -160,8 +162,10 @@ export async function fetchSpotKlines<Interval>(
     try {
       text = await res.text();
     } catch (e) {
+      combined.cleanup();
       return { ok: false, error: `AXIS ${cfg.tag}: response read failed (${errorMessage(e)}).` };
     }
+    combined.cleanup();
     if (!res.ok) {
       const detail = cfg.httpErrorDetail ? cfg.httpErrorDetail(text) : text.slice(0, 200);
       return { ok: false, error: `AXIS ${cfg.tag}: HTTP ${res.status}${detail ? `: ${detail}` : ''}` };

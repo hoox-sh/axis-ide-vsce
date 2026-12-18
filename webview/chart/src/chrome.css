@@ -254,3 +254,34 @@
   stroke-width: 1;
   stroke-linejoin: round;
 }
+
+#drawing-overlay.drawing-overlay .drawing-overlay__measure-box {
+  fill: color-mix(in oklch, var(--axis-accent, #8b9cff) 12%, transparent);
+  stroke: var(--axis-accent, #8b9cff);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}
+
+#drawing-overlay.drawing-overlay .drawing-overlay__measure-line {
+  stroke: var(--axis-accent, #8b9cff);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+#drawing-overlay.drawing-overlay .drawing-overlay__measure-label-bg {
+  fill: color-mix(in oklch, var(--axis-bg-elev, #0a0b10) 92%, transparent);
+  stroke: var(--axis-accent, #8b9cff);
+  stroke-width: 1;
+}
+
+#drawing-overlay.drawing-overlay .drawing-overlay__measure-label {
+  fill: var(--axis-text, var(--vscode-editor-foreground, #bfbdb6));
+  stroke: var(--axis-bg, var(--vscode-editor-background, #030304));
+  stroke-width: 2.5px;
+  paint-order: stroke fill;
+  font-family: var(--axis-font, var(--vscode-font-family, system-ui, sans-serif));
+  font-size: 11px;
+}

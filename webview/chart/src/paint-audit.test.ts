@@ -21,12 +21,15 @@ type FakeChart = {
   order: string[];
   series: SeriesRec[];
   candleSets: number;
+  candleData: Array<Record<string, unknown>>;
   crosshair: number;
   fits: number;
   throwCandle: boolean;
+  priceLineCreates: number;
 };
 
 const charts: FakeChart[] = [];
+let lastMarkers: unknown[] = [];
 
 mock.module('lightweight-charts', () => ({
   ColorType: { Solid: 'solid' },
@@ -37,7 +40,14 @@ mock.module('lightweight-charts', () => ({
   AreaSeries: { type: 'Area' },
   BarSeries: { type: 'Bar' },
   CandlestickSeries: { type: 'Candlestick' },
-  createSeriesMarkers: () => ({ setMarkers() {} }),
+  createSeriesMarkers: (_series: unknown, markers: unknown[]) => {
+    lastMarkers = markers;
+    return {
+      setMarkers(next: unknown[]) {
+        lastMarkers = next;
+      },
+    };
+  },
   createChart() {
     const order: string[] = [];
     const series: SeriesRec[] = [];
@@ -45,9 +55,11 @@ mock.module('lightweight-charts', () => ({
       order,
       series,
       candleSets: 0,
+      candleData: [],
       crosshair: 0,
       fits: 0,
       throwCandle: false,
+      priceLineCreates: 0,
     };
     charts.push(fake);
     const panes: Array<{ setStretchFactor(): void }> = [{ setStretchFactor() {} }];
@@ -69,11 +81,13 @@ mock.module('lightweight-charts', () => ({
         if (!candleMade) {
           candleMade = true;
           return {
-            setData() {
+            setData(data: Array<Record<string, unknown>>) {
               fake.candleSets += 1;
               if (fake.throwCandle) throw new Error('duplicate time');
+              fake.candleData = data;
             },
             createPriceLine() {
+              fake.priceLineCreates += 1;
               return {};
             },
             removePriceLine() {},
@@ -133,6 +147,7 @@ mock.module('lightweight-charts', () => ({
 
 let createChartPainter: (host: HTMLElement) => {
   apply(state: ChartViewState): void;
+  setPlotVisible(id: string, visible: boolean): void;
   dispose(): void;
 };
 
@@ -223,6 +238,62 @@ describe('chart painter audit seams', () => {
     painter.apply({ ...state, debugBarIndex: 0 });
     expect(fake.candleSets).toBe(1);
     expect(fake.crosshair).toBe(1);
+    painter.dispose();
+  });
+
+  test('layer toggles hide barcolor, shape markers, and hline price lines', () => {
+    const { el } = host();
+    const painter = createChartPainter(el);
+    painter.apply({
+      ...initialChartState(),
+      ready: true,
+      bars,
+      plots: [
+        {
+          id: 'barcolor',
+          kind: 'barcolor',
+          values: [1, 1],
+          colors: ['#ff0000', '#00ff00'],
+        },
+        {
+          id: 'shape',
+          kind: 'shape',
+          values: [1, 0],
+          color: '#00ff00',
+          char: '▲',
+        },
+        {
+          id: 'hline',
+          kind: 'hline',
+          values: [1.5, 1.5],
+          color: '#00ff00',
+        },
+      ],
+      seq: 1,
+    });
+    const fake = charts[charts.length - 1]!;
+    expect(fake.candleData[0]?.color).toBe('#ff0000');
+    expect(lastMarkers.length).toBe(1);
+    expect(fake.priceLineCreates).toBe(1);
+
+    painter.setPlotVisible('barcolor', false);
+    expect(fake.candleData[0]?.color).toBeUndefined();
+    expect(lastMarkers.length).toBe(1);
+    expect(fake.priceLineCreates).toBe(2);
+
+    painter.setPlotVisible('shape', false);
+    expect(lastMarkers.length).toBe(0);
+    expect(fake.priceLineCreates).toBe(3);
+
+    painter.setPlotVisible('hline', false);
+    expect(fake.priceLineCreates).toBe(3);
+
+    painter.setPlotVisible('barcolor', true);
+    expect(fake.candleData[0]?.color).toBe('#ff0000');
+    painter.setPlotVisible('shape', true);
+    expect(lastMarkers.length).toBe(1);
+    painter.setPlotVisible('hline', true);
+    expect(fake.priceLineCreates).toBe(4);
     painter.dispose();
   });
 

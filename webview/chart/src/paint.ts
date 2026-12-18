@@ -950,16 +950,6 @@ function releaseFillBands(chart: object | null): void {
   fillSlotsByChart.delete(chart);
 }
 
-function setFillBandVisible(chart: object, id: string, visible: boolean): void {
-  const slots = fillSlotsByChart.get(chart);
-  if (!slots) return;
-  const prefix = `${id}::`;
-  for (const [key, slot] of slots) {
-    if (key !== id && !key.startsWith(prefix)) continue;
-    slot.primitive.setVisible(visible);
-  }
-}
-
 function seriesOnPane(bag: Map<string, OverlaySeries>, paneIndex: number): OverlaySeries | undefined {
   for (const [key, series] of bag) {
     if (isFillAnchorKey(key)) continue;
@@ -1343,6 +1333,8 @@ export function createChartPainter(host: HTMLElement): ChartPainter {
   let paintedBarCount = -1;
   let lastBars: ChartBar[] = [];
   let lastPlots: ChartPlotLine[] = [];
+  const hiddenPlotIds = new Set<string>();
+  let lastState: ChartViewState | null = null;
   let lastIndex = -1;
   let layout: ChartSubpaneLayout = { volumeIndex: null, oscillatorIndex: null };
   const collapsed: Record<SubpaneId, boolean> = { volume: false, oscillator: false };
@@ -1515,9 +1507,9 @@ export function createChartPainter(host: HTMLElement): ChartPainter {
     }
   }
 
-  return {
-    apply(state: ChartViewState): void {
+  function applyState(state: ChartViewState): void {
       if (disposed) return;
+      lastState = state;
       host.setAttribute('data-axis-init', state.ready ? '1' : '0');
       if (state.theme) host.setAttribute('data-axis-theme', state.theme);
       if (state.seriesKey) host.setAttribute('data-axis-series', state.seriesKey);
@@ -1537,11 +1529,12 @@ export function createChartPainter(host: HTMLElement): ChartPainter {
       );
       lastBars = state.bars;
       lastPlots = state.plots;
+      const visiblePlots = state.plots.filter((plot) => !hiddenPlotIds.has(plot.id));
       if (lastIndex < 0 || lastIndex >= lastBars.length) {
         lastIndex = lastBars.length - 1;
       }
 
-      const overlayPlots = [...state.plots];
+      const overlayPlots = [...visiblePlots];
       const equity = state.strategy?.equity;
       if (equity?.some((v) => v !== null)) {
         overlayPlots.push({
@@ -1582,7 +1575,7 @@ export function createChartPainter(host: HTMLElement): ChartPainter {
       lastSeq = state.seq;
       try {
         if (replaceCandles) {
-          series.setData(applyBarColors(state.bars, state.plots));
+          series.setData(applyBarColors(state.bars, visiblePlots));
           paintedBarCount = state.bars.length;
           host.setAttribute('data-axis-bar-count', String(paintedBarCount));
         }
@@ -1611,7 +1604,7 @@ export function createChartPainter(host: HTMLElement): ChartPainter {
         }
         const markers = [
           ...strategyMarkersFromTrades(state.strategy, state.bars, state.times),
-          ...shapeMarkersFromPlots(state.bars, state.plots, state.times),
+          ...shapeMarkersFromPlots(state.bars, visiblePlots, state.times),
         ];
         if (!markersApi) {
           try {
@@ -1638,7 +1631,10 @@ export function createChartPainter(host: HTMLElement): ChartPainter {
           String(Math.max(paintedBarCount, 0)),
         );
       }
-    },
+  }
+
+  return {
+    apply: applyState,
     getChart(): IChartApi | null {
       return disposed ? null : chart;
     },
@@ -1653,16 +1649,15 @@ export function createChartPainter(host: HTMLElement): ChartPainter {
     },
     setPlotVisible(id: string, visible: boolean): void {
       if (disposed) return;
-      const prefix = `${id}::`;
-      for (const [key, line] of plotSeries) {
-        if (key !== id && !key.startsWith(prefix)) continue;
-        try {
-          line.applyOptions({ visible });
-        } catch {
-          // stub / hostile
-        }
-      }
-      if (chart) setFillBandVisible(chart, id, visible);
+      const nowHidden = !visible;
+      const wasHidden = hiddenPlotIds.has(id);
+      if (wasHidden === nowHidden) return;
+      if (nowHidden) hiddenPlotIds.add(id);
+      else hiddenPlotIds.delete(id);
+      // Rebuild candles/markers/price-lines/fills so every plot kind obeys the
+      // layer toggle, not only line/histogram/area series.
+      paintedBarCount = -1;
+      if (lastState) applyState(lastState);
     },
     lastSample(): ChartCrosshairSample {
       return sampleAt(lastIndex >= 0 ? lastIndex : lastBars.length - 1);
