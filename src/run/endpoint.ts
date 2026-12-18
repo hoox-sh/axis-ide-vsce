@@ -25,6 +25,9 @@ export const REMOTE_ENDPOINT_DENIED =
 export const BAD_ENDPOINT_SCHEME =
   'AXIS engine endpoint must use http: or https:.';
 
+export const REMOTE_ENDPOINT_HTTPS_REQUIRED =
+  'AXIS remote engine endpoint must use https:. Loopback endpoints may use http:.';
+
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
 export type EndpointCheck =
@@ -80,6 +83,18 @@ export function checkHttpBaseUrl(
           label === 'engine'
             ? REMOTE_ENDPOINT_DENIED
             : `AXIS ${label} URL must be loopback (127.0.0.1 / localhost / ::1) unless axis.engine.allowRemoteEndpoint is enabled.`,
+      };
+    }
+    // A Bearer / API key must never leave the machine over cleartext. Loopback
+    // stays http-capable for the managed local sidecar; every remote host —
+    // including the official pynescript.online endpoint — needs https:.
+    if (!loopback && url.protocol !== 'https:') {
+      return {
+        ok: false,
+        error:
+          label === 'engine'
+            ? REMOTE_ENDPOINT_HTTPS_REQUIRED
+            : `AXIS ${label} URL must use https: for non-loopback hosts.`,
       };
     }
     return { ok: true, endpoint: endpoint.replace(/\/+$/, '') };

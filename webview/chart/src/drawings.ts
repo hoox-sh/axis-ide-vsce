@@ -181,6 +181,12 @@ function dashArray(style?: string): string | undefined {
   return undefined;
 }
 
+/** Set an inline style when the element supports it (test stubs may not). */
+function setInlineStyle(el: Element, prop: string, value: string): void {
+  const style = (el as unknown as { style?: Record<string, string> }).style;
+  if (style) style[prop] = value;
+}
+
 function appendLine(
   svg: SVGSVGElement,
   x1: number,
@@ -206,11 +212,21 @@ function appendLine(
   line.setAttribute('y2', String(y2));
   line.setAttribute('class', className);
   const stroke = readableStroke(color, '#bfbdb6');
-  if (stroke) line.setAttribute('stroke', stroke);
-  if (width && width > 0) {
-    line.setAttribute('stroke-width', String(Math.min(4, Math.max(1, width))));
+  if (stroke) {
+    line.setAttribute('stroke', stroke);
+    // Presentation attributes lose to the stylesheet's class rules; inline
+    // styles preserve per-drawing engine colors and widths.
+    setInlineStyle(line, 'stroke', stroke);
   }
-  if (dash) line.setAttribute('stroke-dasharray', dash);
+  if (width && width > 0) {
+    const w = String(Math.min(4, Math.max(1, width)));
+    line.setAttribute('stroke-width', w);
+    setInlineStyle(line, 'strokeWidth', w);
+  }
+  if (dash) {
+    line.setAttribute('stroke-dasharray', dash);
+    setInlineStyle(line, 'strokeDasharray', dash);
+  }
   svg.appendChild(line);
 }
 
@@ -236,10 +252,51 @@ function paintEngineDrawing(
   const type = d.type;
   if (type === 'table') return;
   if (type === 'arrow') {
+    if (d.points && d.points.length >= 2) {
+      const pts = d.points
+        .map((point) => {
+          const time = chartTime(point.time);
+          if (time === null || !Number.isFinite(point.price)) return null;
+          return coords.toPixel({ time, price: point.price });
+        })
+        .filter((point): point is { x: number; y: number } => point !== null);
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i];
+        const b = pts[i + 1];
+        if (!a || !b) continue;
+        appendLine(svg, a.x, a.y, b.x, b.y, 'drawing-overlay__engine', d.color, d.width, dashArray(d.style));
+        if (i === pts.length - 2) {
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const len = Math.hypot(dx, dy);
+          if (len >= 1e-3) {
+            const ux = dx / len;
+            const uy = dy / len;
+            const head = Math.min(14, Math.max(8, len * 0.25));
+            const spread = Math.PI / 7;
+            for (const sign of [1, -1]) {
+              const ang = Math.atan2(uy, ux) + Math.PI + sign * spread;
+              appendLine(
+                svg,
+                b.x,
+                b.y,
+                b.x + Math.cos(ang) * head,
+                b.y + Math.sin(ang) * head,
+                'drawing-overlay__engine',
+                d.color,
+                d.width,
+                dashArray(d.style),
+              );
+            }
+          }
+        }
+      }
+      return;
+    }
     const p1 = { time: d.t1, price: d.p1 };
     const p2 = { time: d.t2, price: d.p2 };
     if (p1.time === undefined || p1.price === undefined || p2.time === undefined || p2.price === undefined) {
-      // fall through to points-based handling below
+      // No usable endpoints or points — nothing to paint.
     } else {
       const a = coords.toPixel({ time: chartTime(p1.time) ?? p1.time, price: p1.price });
       const b = coords.toPixel({ time: chartTime(p2.time) ?? p2.time, price: p2.price });
@@ -275,11 +332,21 @@ function paintEngineDrawing(
       el.setAttribute('ry', String(Math.abs(b.y - a.y) / 2));
       el.setAttribute('class', 'drawing-overlay__user-ellipse');
       const stroke = readableStroke(d.color, '#6ee7f5');
-      if (stroke) el.setAttribute('stroke', stroke);
-      if (d.width) el.setAttribute('stroke-width', String(Math.min(4, Math.max(1, d.width))));
+      if (stroke) {
+        el.setAttribute('stroke', stroke);
+        setInlineStyle(el, 'stroke', stroke);
+      }
+      if (d.width) {
+        const w = String(Math.min(4, Math.max(1, d.width)));
+        el.setAttribute('stroke-width', w);
+        setInlineStyle(el, 'strokeWidth', w);
+      }
       if (d.bgcolor) {
         const fill = translucent(d.bgcolor, 0.18);
-        if (fill) el.setAttribute('fill', fill);
+        if (fill) {
+          el.setAttribute('fill', fill);
+          setInlineStyle(el, 'fill', fill);
+        }
       }
       svg.appendChild(el);
       return;
@@ -344,10 +411,17 @@ function paintEngineDrawing(
     rect.setAttribute('height', String(Math.max(1, Math.abs(b.y - a.y))));
     rect.setAttribute('class', 'drawing-overlay__box');
     const fill = translucent(d.bgcolor, 0.18);
-    if (fill) rect.setAttribute('fill', fill);
+    if (fill) {
+      rect.setAttribute('fill', fill);
+      setInlineStyle(rect, 'fill', fill);
+    }
     const stroke = readableStroke(d.color, '#39bae6');
-    if (stroke) rect.setAttribute('stroke', stroke);
+    if (stroke) {
+      rect.setAttribute('stroke', stroke);
+      setInlineStyle(rect, 'stroke', stroke);
+    }
     rect.setAttribute('stroke-width', '1.25');
+    setInlineStyle(rect, 'strokeWidth', '1.25');
     svg.appendChild(rect);
     return;
   }
@@ -368,13 +442,18 @@ function paintEngineDrawing(
     bg.setAttribute('rx', '2');
     bg.setAttribute('class', 'drawing-overlay__label-bg');
     const bgFill = translucent(d.bgcolor, 0.92);
-    if (bgFill) bg.setAttribute('fill', bgFill);
+    if (bgFill) {
+      bg.setAttribute('fill', bgFill);
+      setInlineStyle(bg, 'fill', bgFill);
+    }
     svg.appendChild(bg);
     const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
     text.setAttribute('x', String(x + 5));
     text.setAttribute('y', String(y + 13));
     text.setAttribute('class', 'drawing-overlay__label');
-    text.setAttribute('fill', labelInk(d.textcolor, d.bgcolor));
+    const ink = labelInk(d.textcolor, d.bgcolor);
+    text.setAttribute('fill', ink);
+    setInlineStyle(text, 'fill', ink);
     text.textContent = textValue;
     svg.appendChild(text);
   }
@@ -460,8 +539,13 @@ function appendLinefillPaths(svg: SVGSVGElement, quads: readonly LinefillQuad[])
     );
     path.setAttribute('class', 'drawing-overlay__fill');
     path.setAttribute('fill', first.fill);
-    if (first.stroke) path.setAttribute('stroke', first.stroke);
+    setInlineStyle(path, 'fill', first.fill);
+    if (first.stroke) {
+      path.setAttribute('stroke', first.stroke);
+      setInlineStyle(path, 'stroke', first.stroke);
+    }
     path.setAttribute('stroke-width', '1');
+    setInlineStyle(path, 'strokeWidth', '1');
     path.setAttribute('aria-hidden', 'true');
     svg.appendChild(path);
   }

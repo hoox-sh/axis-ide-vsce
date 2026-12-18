@@ -101,6 +101,49 @@ describe('AXIS bar DAP (type axis-bar, not pyne)', () => {
     expect(s.currentBar).toBe(0);
   });
 
+  test('series history expands into offset rows and stops at the current bar', () => {
+    const s = new AxisBarDebugSession();
+    s.handle(req('launch', 1, { bars: BARS, series: { sma: [null, 1.5, 1.85] } }));
+    s.handle(req('next', 2));
+    s.handle(req('next', 3));
+    const series = s.handle(req('variables', 4, { variablesReference: 2000 }));
+    const sma = (
+      firstResponse(series).body as {
+        variables: Array<{ name: string; value: string; variablesReference: number }>;
+      }
+    ).variables.find((v) => v.name === 'sma');
+    expect(sma?.value).toBe('1.85');
+    expect(sma?.variablesReference).toBeGreaterThanOrEqual(3000);
+
+    const history = s.handle(
+      req('variables', 5, { variablesReference: sma?.variablesReference }),
+    );
+    const rows = (
+      firstResponse(history).body as { variables: Array<{ name: string; value: string }> }
+    ).variables;
+    expect(rows).toEqual([
+      { name: 'sma[0]', value: '1.85', variablesReference: 0 },
+      { name: 'sma[1]', value: '1.5', variablesReference: 0 },
+      { name: 'sma[2]', value: 'na', variablesReference: 0 },
+    ]);
+  });
+
+  test('runToBar jumps and clamps; missing/invalid target fails', () => {
+    const s = new AxisBarDebugSession();
+    s.handle(req('launch', 1, { bars: BARS, stopOnEntry: false }));
+    const msgs = s.handle(req('axis.runToBar', 2, { barIndex: 99 }));
+    expect(s.currentBar).toBe(2);
+    expect(events(msgs).some((e) => (e.body as { reason?: string }).reason === 'goto')).toBe(true);
+    expect(firstResponse(s.handle(req('axis.runToBar', 3, { barIndex: -5 }))).success).toBe(true);
+    expect(s.currentBar).toBe(0);
+    expect(firstResponse(s.handle(req('axis.runToBar', 4, {}))).success).toBe(false);
+    const empty = new AxisBarDebugSession();
+    empty.handle(req('launch', 1, { bars: [] }));
+    const emptyMsgs = empty.handle(req('axis.runToBar', 2, { barIndex: 1 }));
+    expect(firstResponse(emptyMsgs).success).toBe(true);
+    expect(empty.currentBar).toBe(0);
+  });
+
   test('chart-bar breakpoint: continue stops on toggled bar', () => {
     const s = new AxisBarDebugSession();
     s.handle(req('launch', 1, { bars: BARS }));

@@ -20,6 +20,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   BAD_ENDPOINT_SCHEME,
   REMOTE_ENDPOINT_DENIED,
+  REMOTE_ENDPOINT_HTTPS_REQUIRED,
   checkEngineEndpoint,
   checkHttpBaseUrl,
 } from './endpoint';
@@ -51,6 +52,22 @@ describe('checkEngineEndpoint', () => {
   test('allows remote when opted in', () => {
     const r = checkEngineEndpoint('https://api.example.com', { allowRemote: true });
     expect(r.ok).toBe(true);
+  });
+
+  test('rejects cleartext remote endpoints even when opted in', () => {
+    const r = checkEngineEndpoint('http://api.example.com', { allowRemote: true });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toBe(REMOTE_ENDPOINT_HTTPS_REQUIRED);
+  });
+
+  test('rejects cleartext official endpoint', () => {
+    const r = checkEngineEndpoint('http://pynescript.online');
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toBe(REMOTE_ENDPOINT_HTTPS_REQUIRED);
+  });
+
+  test('keeps loopback http allowed', () => {
+    expect(checkEngineEndpoint('http://127.0.0.1:5002').ok).toBe(true);
   });
 
   test('rejects non-http schemes', () => {
@@ -89,6 +106,13 @@ describe('checkEngineEndpoint', () => {
     });
     expect(ok.ok).toBe(true);
     if (ok.ok) expect(ok.endpoint).toBe('https://feed.example.com');
+    const cleartext = checkHttpBaseUrl('http://feed.example.com', {
+      defaultUrl: 'http://127.0.0.1:5003',
+      label: 'datafeed',
+      allowRemote: true,
+    });
+    expect(cleartext.ok).toBe(false);
+    if (!cleartext.ok) expect(cleartext.error).toMatch(/https:/i);
   });
 
   test('checkHttpBaseUrl rejects non-http schemes for non-engine labels', () => {

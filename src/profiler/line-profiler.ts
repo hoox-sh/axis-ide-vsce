@@ -154,7 +154,8 @@ function render(editor: TextEditor): number {
     if (lineNo < 1 || lineNo > doc.lineCount) continue;
     if (!(stat.ms > 0 || stat.execs > 0 || stat.pct > 0)) continue;
     const line = doc.lineAt(lineNo - 1);
-    const range = new Range(line.lineNumber - 1, 0, line.lineNumber - 1, 0);
+    // `TextLine.lineNumber` is already 0-based (lineNo - 1).
+    const range = new Range(line.lineNumber, 0, line.lineNumber, 0);
     const isHot = hot.has(lineNo);
     const hover = hoverFor(lineNo, stat);
     chips.push({

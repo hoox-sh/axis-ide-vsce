@@ -61,7 +61,7 @@ import {
 } from './chart-document';
 import { applyChartInputs } from './apply-inputs';
 import { resolveChartScriptSource } from '../host/script-source';
-import { appendDrawingToDoc } from './chart-drawings';
+import { appendDrawingToDoc, clearDrawingsFromDoc, removeDrawingFromDoc } from './chart-drawings';
 import {
   ALLOW_PYODIDE_DEFAULT,
   isPyodideAllowed,
@@ -239,7 +239,8 @@ export class AxisChartDocument implements CustomDocument {
     const document = new AxisChartDocument(uri, parsed.doc);
     openChartDocuments.set(uri.toString(), document);
     document.onDidDispose(() => {
-      openChartDocuments.delete(uri.toString());
+      // Delete the *current* URI: Save As retargets the document.
+      openChartDocuments.delete(document.uri.toString());
     });
     return document;
   }
@@ -636,7 +637,11 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
   private readonly busSub: { dispose(): void };
   private readonly onRequestReload: (() => void) | undefined;
   private readonly onApplyInputs:
-    | ((inputs: Record<string, unknown>, document: AxisChartDocument) => void)
+    | ((
+        inputs: Record<string, unknown>,
+        document: AxisChartDocument,
+        confirmed: boolean,
+      ) => void)
     | undefined;
   private readonly onStopRun: (() => void) | undefined;
   private readonly onBarBreakpoint: ((barIndex: number) => void) | undefined;
@@ -891,6 +896,28 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
         }
         return;
       }
+      if (result.kind === 'deleteDrawing') {
+        if (disposed) return;
+        try {
+          const next = removeDrawingFromDoc(document.documentData, result.id);
+          if (next) document.update(next);
+        } catch (e) {
+          const message = errorMessage(e);
+          logError(`drawing.delete failed: ${message}`);
+        }
+        return;
+      }
+      if (result.kind === 'clearDrawings') {
+        if (disposed) return;
+        try {
+          const next = clearDrawingsFromDoc(document.documentData);
+          if (next) document.update(next);
+        } catch (e) {
+          const message = errorMessage(e);
+          logError(`drawing.clear failed: ${message}`);
+        }
+        return;
+      }
       if (result.kind === 'applyInputs') {
         if (disposed) return;
         try {
@@ -903,7 +930,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
               logWarn,
             },
           );
-          if (applied.ok) this.onApplyInputs?.(applied.titleMap, document);
+          if (applied.ok) this.onApplyInputs?.(applied.titleMap, document, result.confirmed);
         } catch (e) {
           const message = errorMessage(e);
           logError(`chart.applyInputs failed: ${message}`);
@@ -1079,7 +1106,11 @@ export type ChartEditorProviderOptions = {
   /** Optional extra hook after a `chart.requestReload` resume post. */
   onRequestReload?: () => void;
   /** Persist `scripts[].inputs` then re-run with title→value overrides (no Inputs studio). */
-  onApplyInputs?: (inputs: Record<string, unknown>, document: AxisChartDocument) => void;
+  onApplyInputs?: (
+    inputs: Record<string, unknown>,
+    document: AxisChartDocument,
+    confirmed: boolean,
+  ) => void;
   /** Chart Stop control. Caller must use the existing `axis.stopRun` abort, not a second path. */
   onStopRun?: () => void;
   /** Chart-bar breakpoint from webview click (DAP, not a studio). */

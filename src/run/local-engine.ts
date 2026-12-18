@@ -117,6 +117,8 @@ export class LocalEngine {
   private proc: LocalEngineProcess | undefined;
   private starting: Promise<LocalEngineStatus> | undefined;
   private intentionalStop = false;
+  /** Invalidates an in-flight start after stop() or a newer start(). */
+  private generation = 0;
 
   constructor(private readonly opts: LocalEngineOptions) {}
 
@@ -143,8 +145,10 @@ export class LocalEngine {
   async start(): Promise<LocalEngineStatus> {
     if (this.state.state === 'ready') return this.state;
     if (this.starting) return this.starting;
-    const pending = this.doStart().finally(() => {
-      this.starting = undefined;
+    this.intentionalStop = false;
+    const gen = ++this.generation;
+    const pending = this.doStart(gen).finally(() => {
+      if (this.starting === pending) this.starting = undefined;
     });
     this.starting = pending;
     return pending;
@@ -153,21 +157,25 @@ export class LocalEngine {
   /** Terminate the sidecar (best-effort) and reset to `stopped`. */
   stop(): void {
     this.intentionalStop = true;
+    this.generation += 1;
+    this.starting = undefined;
     this.stopProcess();
     this.setState({ state: 'stopped' });
   }
 
-  private async doStart(): Promise<LocalEngineStatus> {
-    this.intentionalStop = false;
+  private stale(gen: number): boolean {
+    return this.intentionalStop || gen !== this.generation;
+  }
+
+  private async doStart(gen: number): Promise<LocalEngineStatus> {
     this.stopProcess();
     try {
       const port =
         typeof this.opts.port === 'number' && this.opts.port > 0
           ? this.opts.port
           : await this.opts.findFreePort();
-      // `stop()` can land while the port lookup is in flight.
-      if (this.intentionalStop) {
-        this.setState({ state: 'stopped' });
+      // `stop()` or a newer start can land while the port lookup is in flight.
+      if (this.stale(gen)) {
         return this.state;
       }
       const endpoint = `http://${LOCAL_ENGINE_HOST}:${port}`;
@@ -183,17 +191,15 @@ export class LocalEngine {
         },
       });
       this.proc = proc;
-      this.watchProcess(proc);
-      if (this.intentionalStop) {
+      this.watchProcess(proc, gen);
+      if (this.stale(gen)) {
         this.stopProcess();
-        this.setState({ state: 'stopped' });
         return this.state;
       }
 
-      const ready = await this.waitForHealth(endpoint);
-      if (this.intentionalStop) {
+      const ready = await this.waitForHealth(endpoint, gen);
+      if (this.stale(gen)) {
         this.stopProcess();
-        this.setState({ state: 'stopped' });
         return this.state;
       }
       if (!ready) {
@@ -205,6 +211,7 @@ export class LocalEngine {
       this.opts.log?.(`local engine ready on ${endpoint}`);
       return this.state;
     } catch (e) {
+      if (this.stale(gen)) return this.state;
       const error = errorMessage(e);
       this.setState({ state: 'error', error });
       this.stopProcess();
@@ -213,20 +220,22 @@ export class LocalEngine {
     }
   }
 
-  private watchProcess(proc: LocalEngineProcess): void {
+  private watchProcess(proc: LocalEngineProcess, gen: number): void {
+    const current = (): boolean =>
+      this.proc === proc && !this.intentionalStop && gen === this.generation;
     proc.once('error', (err) => {
-      if (this.intentionalStop) return;
+      if (!current()) return;
       this.setState({ state: 'error', error: errorMessage(err) });
     });
     proc.once('exit', (code, signal) => {
-      if (this.intentionalStop) return;
+      if (!current()) return;
       const detail = `local engine exited (code=${String(code ?? 'null')} signal=${String(signal ?? 'null')})`;
       this.setState({ state: 'error', error: detail });
       this.opts.log?.(detail);
     });
   }
 
-  private async waitForHealth(endpoint: string): Promise<boolean> {
+  private async waitForHealth(endpoint: string, gen: number): Promise<boolean> {
     const timeout = this.opts.readyTimeoutMs ?? LOCAL_ENGINE_READY_TIMEOUT_MS;
     const interval = this.opts.pollIntervalMs ?? LOCAL_ENGINE_POLL_INTERVAL_MS;
     const attempts = Math.max(1, Math.ceil(timeout / Math.max(1, interval)));
@@ -235,13 +244,13 @@ export class LocalEngine {
     const url = `${endpoint}${LOCAL_ENGINE_HEALTH_PATH}`;
 
     for (let attempt = 0; attempt < attempts; attempt += 1) {
-      if (this.intentionalStop) return false;
+      if (this.stale(gen)) return false;
       if (this.state.state === 'error') return false;
       if (await this.healthy(url, fetchImpl)) return true;
       if (attempt < attempts - 1) await sleep(interval);
     }
 
-    if (this.intentionalStop) return false;
+    if (this.stale(gen)) return false;
     this.setState({
       state: 'error',
       error: `local engine did not become ready within ${timeout}ms`,
@@ -251,7 +260,7 @@ export class LocalEngine {
 
   private async healthy(url: string, fetchImpl: FetchLike): Promise<boolean> {
     try {
-      const res = await fetchImpl(url);
+      const res = await fetchImpl(url, { signal: AbortSignal.timeout(5000) });
       return res.ok;
     } catch {
       return false;

@@ -77,6 +77,18 @@ describe('hostedConsentNeeded', () => {
       hostedConsentNeeded({ engineId: 'server', endpoint: 'not a url', consentedHost: '' }),
     ).toBe(false);
   });
+
+  test('loopback server endpoints stay local and do not prompt', () => {
+    expect(
+      hostedConsentNeeded({ engineId: 'server', endpoint: 'http://127.0.0.1:5002' }),
+    ).toBe(false);
+    expect(
+      hostedConsentNeeded({ engineId: 'server', endpoint: 'http://localhost:8787' }),
+    ).toBe(false);
+    expect(
+      hostedConsentNeeded({ engineId: 'server', endpoint: 'http://[::1]:5002' }),
+    ).toBe(false);
+  });
 });
 
 describe('consentChoiceFrom', () => {
@@ -119,6 +131,17 @@ describe('requestHostedConsent', () => {
       },
     });
     expect(invalid).toEqual({ decision: 'run', host: null });
+    expect(called).toBe(false);
+
+    const local = await requestHostedConsent({
+      endpoint: 'http://127.0.0.1:5002',
+      interactive: true,
+      show: async () => {
+        called = true;
+        return undefined;
+      },
+    });
+    expect(local).toEqual({ decision: 'run', host: '127.0.0.1:5002' });
     expect(called).toBe(false);
   });
 

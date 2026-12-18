@@ -57,8 +57,12 @@ const ACTION_BAR_BUTTON_IDS = [
   'tool-arrow',
   'tool-ellipse',
   'tool-text',
+  'tool-delete-drawing',
+  'tool-clear-drawings',
   'tool-layers',
   'tool-data',
+  'tool-go-to-date',
+  'chart-go-to-date-apply',
   'tool-legend',
   'tool-live-safe',
   'chart-debug-start',
@@ -73,14 +77,18 @@ const ACTION_BAR_BUTTON_IDS = [
   'chart-toggle-volume-pane',
   'chart-toggle-oscillator-pane',
   'chart-inputs-close',
+  'chart-inputs-reset',
   'chart-inputs-dismiss',
   'chart-inputs-apply',
 ] as const;
 
 /** Every data-chrome attribute value present in the toolbar markup — each must be handled in main.ts. */
 const CHROME_ATTRIBUTES = [
+  'delete-drawing',
+  'clear-drawings',
   'layers',
   'data',
+  'go-to-date',
   'legend',
   'live-safe',
   'debug-start',
@@ -103,6 +111,8 @@ const TOOL_ATTRIBUTES = ['trendline', 'ray', 'arrow', 'rect', 'ellipse', 'hline'
 const ACTION_BAR_VIEW_TO_HOST_TYPES = [
   VIEW_TO_HOST.DrawingSetTool,
   VIEW_TO_HOST.DrawingCommit,
+  VIEW_TO_HOST.DrawingDelete,
+  VIEW_TO_HOST.DrawingClear,
   VIEW_TO_HOST.ChartRequestReload,
   VIEW_TO_HOST.ChartApplyInputs,
   VIEW_TO_HOST.ChartViewport,
@@ -180,7 +190,7 @@ describe('chart action bar — no orphaned attributes', () => {
     );
     const body = match?.[0] ?? '';
     expect(body, 'apply listener not found in main.ts').not.toBe('');
-    expect(body).toContain('postApplyInputs()');
+    expect(body).toContain('postApplyInputs(');
     expect(body).toContain('closeInputsDialog()');
   });
 
@@ -242,6 +252,8 @@ describe('chart action bar — view→host plumbing', () => {
       tool: 'trendline',
       points: [{ time: 0, price: 1 }, { time: 10, price: 2 }],
     },
+    [VIEW_TO_HOST.DrawingDelete]: { id: 'd1' },
+    [VIEW_TO_HOST.DrawingClear]: {},
     [VIEW_TO_HOST.ChartRequestReload]: {},
     [VIEW_TO_HOST.ChartApplyInputs]: { inputs: [{ id: 'input-0-length', value: 14 }] },
     [VIEW_TO_HOST.ChartViewport]: { from: 0, to: 100 },
@@ -252,6 +264,8 @@ describe('chart action bar — view→host plumbing', () => {
   const expectedKinds: Record<string, string> = {
     [VIEW_TO_HOST.DrawingSetTool]: 'setTool',
     [VIEW_TO_HOST.DrawingCommit]: 'commit',
+    [VIEW_TO_HOST.DrawingDelete]: 'deleteDrawing',
+    [VIEW_TO_HOST.DrawingClear]: 'clearDrawings',
     [VIEW_TO_HOST.ChartRequestReload]: 'requestReload',
     [VIEW_TO_HOST.ChartApplyInputs]: 'applyInputs',
     [VIEW_TO_HOST.ChartViewport]: 'viewport',

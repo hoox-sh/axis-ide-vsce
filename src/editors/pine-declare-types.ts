@@ -459,6 +459,8 @@ const INT_CALL_RE = /\b(?:ta\.)?(?:barssince|highestbars|lowestbars)\s*\(|\bstr\
 export function inferType2(rhs: string): PineType2 | null {
   const s = rhs.trim();
   if (!s) return null;
+  // String literals must not leak `and`/`or`/comparison tokens into type checks.
+  const bare = s.replace(STRIP_STRINGS_RE, '""');
 
   // string literal
   if (/^["']/.test(s)) return 'string';
@@ -467,17 +469,36 @@ export function inferType2(rhs: string): PineType2 | null {
   // Multi-line control-flow expressions (if / switch): the header line cannot
   // carry the branch type — leave the whole declaration alone.
   if (/^(?:if|switch|for|while)\b/i.test(s)) return null;
+  // Ternary before comparison: `close > open ? 1 : 0` is int, not bool.
+  if (s.includes('?') && s.includes(':')) {
+    const parts = s.split('?');
+    if (parts.length >= 2) {
+      const rest = parts.slice(1).join('?');
+      const colon = rest.lastIndexOf(':');
+      if (colon >= 0) {
+        const a = inferType2(rest.slice(0, colon));
+        const b = inferType2(rest.slice(colon + 1));
+        if (a && b && a === b) return a;
+        if (a === 'float' || b === 'float') return 'float';
+        if (a === 'int' || b === 'int') return a === 'int' && b === 'int' ? 'int' : 'float';
+        return a || b;
+      }
+    }
+  }
   // bool series helpers / pure comparisons
-  if (/^(?:ta\.)?(?:crossover|crossunder|cross|rising|falling)\s*\(/i.test(s)) {
+  if (/^(?:ta\.)?(?:crossover|crossunder|cross|rising|falling)\s*\(/i.test(bare)) {
     return 'bool';
   }
-  if (/\bstr\.contains\s*\(/i.test(s)) return 'bool';
-  if (hasOperatorOutsideParens(s, COMPARE_OPS_RE) && !hasOperatorOutsideParens(s, ARITH_OPS_RE)) {
+  if (/\bstr\.(?:contains|startswith|endswith|match)\s*\(/i.test(bare)) return 'bool';
+  if (
+    hasOperatorOutsideParens(bare, COMPARE_OPS_RE) &&
+    !hasOperatorOutsideParens(bare, ARITH_OPS_RE)
+  ) {
     return 'bool';
   }
-  if (/^\s*not\s+/i.test(s) || /\b(and|or)\b/i.test(s)) {
+  if (/^\s*not\s+/i.test(bare) || /\b(and|or)\b/i.test(bare)) {
     // logical combine — still bool when no arithmetic
-    if (!hasOperatorOutsideParens(s, ARITH_OPS_RE)) return 'bool';
+    if (!hasOperatorOutsideParens(bare, ARITH_OPS_RE)) return 'bool';
   }
 
   // color.* / #hex / color.rgb / color.new
@@ -505,12 +526,15 @@ export function inferType2(rhs: string): PineType2 | null {
   // string helpers — str.length is int, str.tonumber float, the rest string.
   if (/\bstr\.length\s*\(/i.test(s)) return 'int';
   if (/\bstr\.tonumber\s*\(/i.test(s)) return 'float';
+  // Numeric syminfo/timeframe fields must not fall into the generic string rule.
+  if (/\btimeframe\.multiplier\b/i.test(s)) return 'int';
+  if (/\bsyminfo\.(?:mintick|pointvalue)\b/i.test(s)) return 'float';
   if (/\bstr\.\w+\s*\(/i.test(s) || /\bsyminfo\.\w+\b/i.test(s) || /\btimeframe\.\w+\b/i.test(s)) {
     return 'string';
   }
 
   // input.* typed helpers (input.enum has no inferable built-in type — falls through)
-  if (/\binput\.int\s*\(/i.test(s)) return 'int';
+  if (/\binput\.(int|time)\s*\(/i.test(s)) return 'int';
   if (/\binput\.(float|price)\s*\(/i.test(s)) return 'float';
   if (/\binput\.bool\s*\(/i.test(s)) return 'bool';
   if (/\binput\.(string|text_area|timeframe|symbol|session)\s*\(/i.test(s)) return 'string';
@@ -527,7 +551,11 @@ export function inferType2(rhs: string): PineType2 | null {
 
   // int-valued builtins — checked before the float default so clocks and
   // bar offsets stay int (time, timenow, bar_index, hour, ta.highestbars…)
-  if (INT_HEAD_RE.test(s) || INT_CALL_RE.test(s)) return 'int';
+  if (INT_HEAD_RE.test(s) || INT_CALL_RE.test(s)) {
+    // `bar_index + 0.5` promotes to float.
+    if (/[+\-*/%]/.test(bare) && /\d+\.\d/.test(bare)) return 'float';
+    return 'int';
+  }
 
   // numeric series / math / ta.*
   if (
@@ -541,27 +569,10 @@ export function inferType2(rhs: string): PineType2 | null {
     return 'float';
   }
 
-  // ternary: prefer non-null branch types
-  if (s.includes('?') && s.includes(':')) {
-    const parts = s.split('?');
-    if (parts.length >= 2) {
-      const rest = parts.slice(1).join('?');
-      const colon = rest.lastIndexOf(':');
-      if (colon >= 0) {
-        const a = inferType2(rest.slice(0, colon));
-        const b = inferType2(rest.slice(colon + 1));
-        if (a && b && a === b) return a;
-        if (a === 'float' || b === 'float') return 'float';
-        if (a === 'int' || b === 'int') return a === 'int' && b === 'int' ? 'int' : 'float';
-        return a || b;
-      }
-    }
-  }
-
   // arithmetic → float if any float-ish operand, else int if all int-looking
-  if (/[+\-*/%]/.test(s) && !/["']/.test(s)) {
-    if (/\d+\.\d|\b(open|high|low|close|volume|hl2)\b|\bta\./i.test(s)) return 'float';
-    if (/^\s*[+-]?[\d\s+\-*/%()]+\s*$/.test(s)) return 'int';
+  if (/[+\-*/%]/.test(bare) && !/["']/.test(s)) {
+    if (/\d+\.\d|\b(open|high|low|close|volume|hl2)\b|\bta\./i.test(bare)) return 'float';
+    if (/^\s*[+-]?[\d\s+\-*/%()]+\s*$/.test(bare)) return 'int';
     return 'float';
   }
 
@@ -576,17 +587,41 @@ export function inferType2(rhs: string): PineType2 | null {
 const SERIES_SOURCE_RE =
   /\b(open|high|low|close|volume|time|timenow|hl2|hlc3|ohlc4|bar_index|last_bar_index|hour|minute|second|year|month|dayofweek|dayofmonth)\b/;
 
+/** True when the whole RHS is one string literal (including an unterminated
+ * multi-line opener such as `"""`). */
+function isWholeStringLiteral(s: string): boolean {
+  const q = s[0];
+  if (q !== '"' && q !== "'") return false;
+  const triple = s.startsWith(q.repeat(3));
+  if (triple && s.length === 3) return true;
+  let i = triple ? 3 : 1;
+  for (; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\') {
+      i += 1;
+      continue;
+    }
+    if (triple) {
+      if (s.startsWith(q.repeat(3), i)) return s.slice(i + 3).trim() === '';
+    } else if (c === q) {
+      return s.slice(i + 1).trim() === '';
+    }
+  }
+  // Unterminated single-line string: Pine continues it on the next line.
+  return true;
+}
+
 /** Infer type1 qualifier from RHS + type2. */
 export function inferType1(rhs: string, type2: PineType2 | null): PineType1 | null {
   const s = rhs.trim();
   if (!s) return null;
 
-  // Compile-time constants
+  // Compile-time constants — the whole RHS must be the literal, not a prefix.
   if (
-    /^(true|false|na)\b/i.test(s) ||
-    /^["']/.test(s) ||
+    /^(?:true|false|na)\s*$/i.test(s) ||
+    isWholeStringLiteral(s) ||
     /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s*$/.test(s) ||
-    /^#([0-9a-fA-F]{3,8})\b/.test(s) ||
+    /^#([0-9a-fA-F]{3,8})\s*$/.test(s) ||
     /^color\.(red|green|blue|black|white|gray|grey|orange|purple|yellow|aqua|fuchsia|lime|maroon|navy|olive|silver|teal)\s*$/i.test(
       s,
     )
@@ -815,6 +850,10 @@ export function addMissingTypeDeclarations(
     });
   }
 
+  if (edits.length === 0) {
+    // No change: return the caller's exact text (including CRLF line endings).
+    return { source: String(source ?? ''), changed: 0, edits: [] };
+  }
   // Split keeps a trailing newline as a final empty element, so join
   // reproduces the input's trailing-newline state exactly.
   const result = out.join('\n');

@@ -25,10 +25,12 @@ import {
 import {
   DRAWING_TOOL_TRENDLINE,
   appendDrawingToDoc,
+  clearDrawingsFromDoc,
   isUserDrawingBatch,
   normalizeCommittedDrawing,
   normalizeDrawingPoint,
   normalizeUserDrawings,
+  removeDrawingFromDoc,
 } from './chart-drawings';
 import { buildChartInitStub, handleChartWebviewMessage } from './chart-messages';
 import { buildChartSession } from '../host/chart-session';
@@ -208,11 +210,64 @@ describe('drawing.commit → doc.drawings round-trip', () => {
     ).toBe(true);
   });
 
+  test('removeDrawingFromDoc deletes one id and returns null when nothing matches', () => {
+    const first = normalizeCommittedDrawing(sampleTrendline);
+    const other = normalizeCommittedDrawing({
+      id: 'tl-2',
+      tool: DRAWING_TOOL_TRENDLINE,
+      points: [
+        { time: 2, price: 10 },
+        { time: 3, price: 11 },
+      ],
+    });
+    expect(first).not.toBeNull();
+    expect(other).not.toBeNull();
+    if (!first || !other) return;
+    let doc = appendDrawingToDoc(defaultChartDocument(), first);
+    doc = appendDrawingToDoc(doc, other);
+
+    const next = removeDrawingFromDoc(doc, 'tl-1');
+    expect(next).not.toBeNull();
+    expect(next?.drawings).toEqual([other]);
+    expect(removeDrawingFromDoc(doc, 'missing')).toBeNull();
+    expect(removeDrawingFromDoc(doc, '   ')).toBeNull();
+    expect(removeDrawingFromDoc({ ...doc, drawings: [null, 'x', first] }, 'tl-1')?.drawings).toEqual([
+      null,
+      'x',
+    ]);
+  });
+
+  test('clearDrawingsFromDoc empties drawings and returns null when already empty', () => {
+    const empty = defaultChartDocument();
+    expect(clearDrawingsFromDoc(empty)).toBeNull();
+    const withDrawing = appendDrawingToDoc(empty, {
+      id: 'tl-1',
+      tool: DRAWING_TOOL_TRENDLINE,
+      points: [
+        { time: 1, price: 2 },
+        { time: 3, price: 4 },
+      ],
+    });
+    const cleared = clearDrawingsFromDoc(withDrawing);
+    expect(cleared).not.toBeNull();
+    expect(cleared?.drawings).toEqual([]);
+    expect(cleared).not.toBe(withDrawing);
+  });
+
   test('handleChartWebviewMessage commit + setTool', () => {
     const session = {
       init: buildChartInitStub(),
       full: { bars: [], seq: 1, drawings: [] },
     };
+
+    const deleteOne = handleChartWebviewMessage(
+      encode(VIEW_TO_HOST.DrawingDelete, { id: 'tl-1' }),
+      session,
+    );
+    expect(deleteOne).toEqual({ kind: 'deleteDrawing', id: 'tl-1' });
+    expect(
+      handleChartWebviewMessage(encode(VIEW_TO_HOST.DrawingClear, {}), session),
+    ).toEqual({ kind: 'clearDrawings' });
 
     const setTool = handleChartWebviewMessage(
       encode(VIEW_TO_HOST.DrawingSetTool, { tool: 'trendline' }),

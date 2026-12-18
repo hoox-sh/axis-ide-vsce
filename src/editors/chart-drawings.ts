@@ -179,3 +179,26 @@ export function appendDrawingToDoc(
   });
   return { ...doc, drawings: next };
 }
+
+/**
+ * Remove one user drawing by id. Returns null when nothing matched so callers
+ * can skip dirtying the document on a stale delete.
+ */
+export function removeDrawingFromDoc(
+  doc: AxisChartDocV1,
+  id: string,
+): AxisChartDocV1 | null {
+  const target = String(id ?? '').trim();
+  if (!target) return null;
+  const prev = Array.isArray(doc.drawings) ? doc.drawings : [];
+  const next = prev.filter((entry) => !(isPlainObject(entry) && entry.id === target));
+  if (next.length === prev.length) return null;
+  return { ...doc, drawings: next };
+}
+
+/** Remove every user drawing. Returns null when the document had none. */
+export function clearDrawingsFromDoc(doc: AxisChartDocV1): AxisChartDocV1 | null {
+  const prev = Array.isArray(doc.drawings) ? doc.drawings : [];
+  if (prev.length === 0) return null;
+  return { ...doc, drawings: [] };
+}

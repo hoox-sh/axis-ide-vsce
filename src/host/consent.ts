@@ -36,6 +36,16 @@ export const CONSENT_CANCEL_LABEL = 'Cancel';
 
 export type ConsentChoice = 'run' | 'choose' | 'cancel';
 
+const LOOPBACK_CONSENT_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+
+/** `host[:port]` from hostedConsentHost → bare hostname. */
+function isLoopbackConsentHost(host: string): boolean {
+  const bare = host.startsWith('[')
+    ? host.slice(0, host.indexOf(']') + 1)
+    : (host.split(':')[0] ?? '');
+  return LOOPBACK_CONSENT_HOSTS.has(bare.toLowerCase());
+}
+
 /** Host[:port] for a remote endpoint, or null when the URL is unusable. */
 export function hostedConsentHost(endpoint: string): string | null {
   try {
@@ -48,7 +58,7 @@ export function hostedConsentHost(endpoint: string): string | null {
   }
 }
 
-/** True when a server-mode run targets a host the user has not consented to. */
+/** True when a server-mode run targets a remote host the user has not consented to. */
 export function hostedConsentNeeded(input: {
   engineId: string;
   endpoint: string;
@@ -57,6 +67,8 @@ export function hostedConsentNeeded(input: {
   if (input.engineId !== 'server') return false;
   const host = hostedConsentHost(input.endpoint);
   if (!host) return false;
+  // Loopback stays on this machine; no upload consent is needed.
+  if (isLoopbackConsentHost(host)) return false;
   return String(input.consentedHost ?? '').trim().toLowerCase() !== host;
 }
 

@@ -46,6 +46,11 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
+/** Bar indices are non-negative whole numbers. */
+function isBarIndex(value: unknown): value is number {
+  return isFiniteNumber(value) && Number.isInteger(value) && value >= 0;
+}
+
 /** Apply-inputs bounds: mirrors the engine's tolerable payload size. */
 const APPLY_INPUTS_MAX_ENTRIES = 200;
 const APPLY_INPUT_ID_MAX = 200;
@@ -423,6 +428,35 @@ function validatePayload(
       }
       return { error: null, payload };
     }
+    case VIEW_TO_HOST.DrawingDelete: {
+      if (!isPlainObject(payload)) {
+        return {
+          error: err(PROTOCOL_ERROR_CODES.BAD_PAYLOAD, 'drawing.delete payload must be an object'),
+        };
+      }
+      if (typeof payload.id !== 'string' || payload.id.trim().length === 0) {
+        return {
+          error: err(
+            PROTOCOL_ERROR_CODES.BAD_PAYLOAD,
+            'drawing.delete.id must be a non-empty string',
+          ),
+        };
+      }
+      if (payload.id.length > 200) {
+        return {
+          error: err(
+            PROTOCOL_ERROR_CODES.BAD_PAYLOAD,
+            'drawing.delete.id must be at most 200 characters',
+          ),
+        };
+      }
+      return { error: null, payload };
+    }
+    case VIEW_TO_HOST.DrawingClear: {
+      const empty = requireEmptyObject(VIEW_TO_HOST.DrawingClear, payload);
+      if (empty) return { error: empty };
+      return { error: null, payload };
+    }
     case VIEW_TO_HOST.DrawingSetTool: {
       if (!isPlainObject(payload)) {
         return {
@@ -471,6 +505,15 @@ function validatePayload(
           ),
         };
       }
+      if (payload.confirmed !== undefined && typeof payload.confirmed !== 'boolean') {
+        return {
+          error: err(
+            PROTOCOL_ERROR_CODES.BAD_PAYLOAD,
+            'chart.applyInputs.confirmed must be a boolean when present',
+          ),
+        };
+      }
+      const budget = { nodes: APPLY_INPUT_MAX_NODES };
       const cleaned: Array<{ id: string; value: unknown }> = [];
       for (const entry of payload.inputs) {
         if (!isPlainObject(entry)) {
@@ -501,7 +544,7 @@ function validatePayload(
             ),
           };
         }
-        if (!isJsonSafeValue(entry.value, 0, { nodes: APPLY_INPUT_MAX_NODES })) {
+        if (!isJsonSafeValue(entry.value, 0, budget)) {
           return {
             error: err(
               PROTOCOL_ERROR_CODES.BAD_PAYLOAD,
@@ -511,7 +554,13 @@ function validatePayload(
         }
         cleaned.push({ id: entry.id, value: entry.value });
       }
-      return { error: null, payload: { inputs: cleaned } };
+      return {
+        error: null,
+        payload: {
+          inputs: cleaned,
+          ...(typeof payload.confirmed === 'boolean' ? { confirmed: payload.confirmed } : {}),
+        },
+      };
     }
     case VIEW_TO_HOST.ResultsFocus: {
       if (!isPlainObject(payload)) {
@@ -586,11 +635,11 @@ function validatePayload(
           error: err(PROTOCOL_ERROR_CODES.BAD_PAYLOAD, 'chart.debugCursor payload must be an object'),
         };
       }
-      if (!isFiniteNumber(payload.barIndex)) {
+      if (!isBarIndex(payload.barIndex)) {
         return {
           error: err(
             PROTOCOL_ERROR_CODES.BAD_PAYLOAD,
-            'chart.debugCursor.barIndex must be a finite number',
+            'chart.debugCursor.barIndex must be a non-negative integer',
           ),
         };
       }
@@ -605,11 +654,11 @@ function validatePayload(
           ),
         };
       }
-      if (!isFiniteNumber(payload.barIndex)) {
+      if (!isBarIndex(payload.barIndex)) {
         return {
           error: err(
             PROTOCOL_ERROR_CODES.BAD_PAYLOAD,
-            'chart.barBreakpoint.barIndex must be a finite number',
+            'chart.barBreakpoint.barIndex must be a non-negative integer',
           ),
         };
       }
@@ -624,11 +673,11 @@ function validatePayload(
           ),
         };
       }
-      if (!isFiniteNumber(payload.barIndex)) {
+      if (!isBarIndex(payload.barIndex)) {
         return {
           error: err(
             PROTOCOL_ERROR_CODES.BAD_PAYLOAD,
-            'chart.selectTrade.barIndex must be a finite number',
+            'chart.selectTrade.barIndex must be a non-negative integer',
           ),
         };
       }

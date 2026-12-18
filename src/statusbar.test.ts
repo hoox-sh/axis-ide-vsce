@@ -224,6 +224,8 @@ describe('AxisStatusbar', () => {
       { label: 'Clear Stored Secrets', command: 'axis.secrets.clear' },
       { label: 'Start Bar Debug', command: 'axis.debug.start' },
       { label: 'Step Bar', command: 'axis.debug.stepBar' },
+      { label: 'Continue to Breakpoint', command: 'axis.debug.continue' },
+      { label: 'Run to Bar…', command: 'axis.debug.runToBar' },
       { label: 'Toggle Bar Breakpoint', command: 'axis.debug.toggleBarBreakpoint' },
       { label: 'Open Walkthrough Example', command: 'axis.openWalkthroughFixture' },
       { label: 'Last Run Profile', command: 'axis.profiler.show' },

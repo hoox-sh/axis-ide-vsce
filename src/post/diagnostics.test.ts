@@ -77,6 +77,24 @@ describe('diagnosePost', () => {
     expect(pineRanges('no blocks here')).toEqual([]);
   });
 
+  test('maps diagnostics back across CRLF, CR-only, and BOM normalization', () => {
+    const crlf = 'ok\r\nsay [wat]x[/wat]\r\n';
+    const crlfHit = diagnosePost(crlf).find((d) => d.code === 'unknown-tag');
+    expect(crlfHit?.line).toBe(1);
+    expect(crlf.split('\r\n')[1]?.slice(crlfHit!.character, crlfHit!.endCharacter)).toBe('[wat]');
+
+    const cr = 'ok\rsay [wat]x[/wat]';
+    const crHit = diagnosePost(cr).find((d) => d.code === 'unknown-tag');
+    expect(crHit?.line).toBe(1);
+    expect(cr.split('\r')[1]?.slice(crHit!.character, crHit!.endCharacter)).toBe('[wat]');
+
+    const bom = '\uFEFFok\n[wat]';
+    const bomHit = diagnosePost(bom).find((d) => d.code === 'unknown-tag');
+    expect(bomHit?.line).toBe(1);
+    expect(bomHit?.character).toBe(0);
+    expect(bomHit?.endCharacter).toBe(5);
+  });
+
   test('diagnostic ranges cover the offending tag', () => {
     const text = 'ok\nsay [wat]x[/wat] please';
     const diags = diagnosePost(text);

@@ -712,6 +712,41 @@ describe('RunOrchestrator', () => {
     void fetched;
   });
 
+  test('official host prefers the Pro key over a Worker key', async () => {
+    const workerKey = `pn_${'ab'.repeat(24)}`;
+    const orch = new RunOrchestrator();
+    let seenAuth = '';
+    let seenApiKey = '';
+    const { deps } = makeDeps({
+      workerKey,
+      fetchImpl: mockFetch((_url, init) => {
+        seenAuth = init?.headers?.Authorization ?? '';
+        seenApiKey = init?.headers?.['X-API-Key'] ?? '';
+        return {
+          ok: true,
+          status: 200,
+          body: JSON.stringify({ status: 'success', plots: [1] }),
+        };
+      }),
+    });
+    deps.endpoint = 'https://pynescript.online';
+    const outcome = await orch.run(baseReq(), deps);
+    expect(outcome.ok).toBe(true);
+    expect(seenAuth).toBe(`Bearer ${PRO_KEY}`);
+    expect(seenApiKey).toBe(PRO_KEY);
+  });
+
+  test('malformed endpoint is treated as non-official and fails safely', async () => {
+    const orch = new RunOrchestrator();
+    const { deps } = makeDeps({
+      fetchImpl: async () => ({ ok: true, status: 200, text: async () => '{}' }),
+    });
+    deps.endpoint = 'http://[';
+    deps.allowRemote = true;
+    const outcome = await orch.run(baseReq(), deps);
+    expect(outcome.ok).toBe(false);
+  });
+
   test('worker key alone is accepted when Pro key missing', async () => {
     const workerKey = `pn_${'ab'.repeat(24)}`;
     const orch = new RunOrchestrator();

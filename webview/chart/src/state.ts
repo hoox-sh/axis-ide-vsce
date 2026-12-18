@@ -223,7 +223,9 @@ function optionList(raw: unknown): OptionList | undefined {
       titleCount += 1;
     }
   }
-  if (values.length === 0) return undefined;
+  // An explicit empty array means "the engine supplied no options" (e.g.
+  // input.source unavailable), not "no options field". Preserve that signal.
+  if (values.length === 0) return raw.length === 0 ? { values: [] } : undefined;
   // All-or-nothing: partial titles would silently pass raw identifiers off as titles.
   if (titleCount === values.length) return { values, titles };
   return { values };
@@ -679,6 +681,8 @@ export interface ChartViewState {
   timeframe?: string;
   /** Host-provided `input.timeframe` dropdown values (`chart.init.timeframeOptions`). */
   timeframeOptions?: string[];
+  /** Last applied message family — lets the painter avoid refitting on live deltas. */
+  lastUpdate?: 'init' | 'full' | 'delta';
 }
 
 /** Outcome of one host message — gap sets `requestReload`. */
@@ -1495,7 +1499,7 @@ function applyDelta(
     return { state, requestReload: true };
   }
   return {
-    state: { ...state, bars: merged, seq },
+    state: { ...state, bars: merged, seq, lastUpdate: 'delta' },
     requestReload: false,
   };
 }
@@ -1537,6 +1541,7 @@ export function applyChartHostMessage(
         seriesKey:
           typeof payload.seriesKey === 'string' ? payload.seriesKey : state.seriesKey,
         panes: 'panes' in payload ? payload.panes : state.panes,
+        lastUpdate: 'init',
       };
       if ('timeframe' in payload) next.timeframe = normalizeTimeframe(payload.timeframe);
       if ('timeframeOptions' in payload) {
@@ -1570,6 +1575,7 @@ export function applyChartHostMessage(
         seq: seq === null ? state.seq : seq,
         // A paint (bars or run) means the venue/history path recovered.
         hostError: undefined,
+        lastUpdate: 'full',
       };
       // Only replace user drawings when the batch is user-tool shaped.
       // A run that omits drawings, or an explicit [], drops the previous script drawings.
@@ -1628,6 +1634,17 @@ export function applyChartHostMessage(
     }
     if (type === 'chart.delta') {
       return applyDelta(state, payload);
+    }
+    if (type === 'chart.drawing.apply') {
+      const batch = Array.isArray(payload)
+        ? payload
+        : Array.isArray((payload as { drawings?: unknown }).drawings)
+          ? (payload as { drawings: unknown[] }).drawings
+          : [payload];
+      return {
+        state: { ...state, engineDrawings: normalizeEngineDrawings(batch) },
+        requestReload: false,
+      };
     }
     if (type === 'host.run.status') {
       if (!('plugins' in payload)) {

@@ -23,7 +23,7 @@
  */
 
 import { describe, expect, test } from 'bun:test';
-import { planInputApply, validateInputValue } from './apply-inputs';
+import { canonicalizeInputValue, planInputApply, validateInputValue } from './apply-inputs';
 import { declarePineInputs, type PineInputDecl } from './pine-inputs';
 
 const decl = (partial: Partial<PineInputDecl> & Pick<PineInputDecl, 'id' | 'type'>): PineInputDecl => ({
@@ -115,8 +115,11 @@ describe('validateInputValue', () => {
     expect(validateInputValue(s, over)).toMatch(/40960/);
     expect(validateInputValue(t, max)).toBeNull();
     expect(validateInputValue(t, over)).toMatch(/40960/);
-    // Non-string values are coerced to their string form before the cap check.
+    // Primitive values are coerced to their string form before the cap check.
     expect(validateInputValue(s, 42)).toBeNull();
+    // Objects and arrays are not text and must be rejected.
+    expect(validateInputValue(s, { text: 'x' })).toMatch(/must be text/);
+    expect(validateInputValue(t, ['x'])).toMatch(/must be text/);
   });
 
   test('session requires hhmm-hhmm with in-range hours and minutes', () => {
@@ -149,10 +152,11 @@ describe('validateInputValue', () => {
     expect(validateInputValue(d, 'nope')).toMatch(/default/);
   });
 
-  test('open-ended types (source, color) accept any string', () => {
+  test('open-ended types (source, color) accept primitives but reject objects', () => {
     const d = decl({ id: 'input-10-src', type: 'source', title: 'Src' });
     expect(validateInputValue(d, 'hl2')).toBeNull();
     expect(validateInputValue(d, 123)).toBeNull();
+    expect(validateInputValue(d, { bad: true })).toMatch(/string, number, or boolean/);
   });
 
   test('label falls back from title to varName to id', () => {
@@ -338,6 +342,85 @@ describe('planInputApply', () => {
     if (!result.ok) return;
     expect(result.storedMap['Custom Legacy']).toBe('keep');
     expect(result.titleMap['Custom Legacy']).toBe('keep');
+  });
+});
+
+describe('planInputApply canonicalization', () => {
+  test('numeric strings become numbers, sessions trim, and text stays text', () => {
+    const script = [
+      'len = input.int(14, "Length")',
+      'mult = input.float(1.5, "Mult")',
+      'sess = input.session("0600-1700", "Window")',
+      'note = input.string("x", "Note")',
+    ].join('\n');
+    const result = planInputApply({
+      script,
+      submitted: [
+        { id: 'input-0-len', value: '21' },
+        { id: 'input-1-mult', value: '2.5' },
+        { id: 'input-2-sess', value: ' 0800-1600 ' },
+        { id: 'input-3-note', value: 42 },
+      ],
+      stored: undefined,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.storedMap).toEqual({
+      'input-0-len': 21,
+      'input-1-mult': 2.5,
+      'input-2-sess': '0800-1600',
+      'input-3-note': '42',
+    });
+    expect(result.titleMap).toEqual({
+      Length: 21,
+      Mult: 2.5,
+      Window: '0800-1600',
+      Note: '42',
+    });
+  });
+
+  test('string-like input families canonicalize primitives to strings', () => {
+    const script = [
+      'src = input.source(close, "Src")',
+      'tf = input.timeframe("60", "TF")',
+      'sym = input.symbol("BTC", "Sym")',
+      'col = input.color(#fff, "Col")',
+      'en = input.enum("a", "En", options=["a", "b"])',
+    ].join('\n');
+    const result = planInputApply({
+      script,
+      submitted: [
+        { id: 'input-0-src', value: 123 },
+        { id: 'input-1-tf', value: 60 },
+        { id: 'input-2-sym', value: true },
+        { id: 'input-3-col', value: 456 },
+        { id: 'input-4-en', value: 'b' },
+      ],
+      stored: undefined,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.titleMap).toEqual({
+      Src: '123',
+      TF: '60',
+      Sym: 'true',
+      Col: '456',
+      En: 'b',
+    });
+    expect(canonicalizeInputValue(decl({ id: 'x', type: 'any' }), { keep: true })).toEqual({
+      keep: true,
+    });
+  });
+
+  test('an object submitted for a text input rejects the whole apply', () => {
+    const script = 'note = input.string("x", "Note")';
+    const result = planInputApply({
+      script,
+      submitted: [{ id: 'input-0-note', value: { bad: true } }],
+      stored: undefined,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.message).toMatch(/must be text/);
   });
 });
 

@@ -133,7 +133,13 @@ export function validateInputValue(decl: PineInputDecl, value: unknown): string 
     }
     case 'string':
     case 'text_area': {
-      const text = typeof value === 'string' ? value : value == null ? '' : String(value);
+      const text =
+        typeof value === 'string'
+          ? value
+          : typeof value === 'number' || typeof value === 'boolean'
+            ? String(value)
+            : null;
+      if (text === null) return `"${label}" must be text`;
       if (text.length > MAX_STRING_LENGTH) {
         return `"${label}" exceeds ${MAX_STRING_LENGTH} characters`;
       }
@@ -151,16 +157,51 @@ export function validateInputValue(decl: PineInputDecl, value: unknown): string 
       if (value === 'true' || value === 'false') return null;
       return `"${label}" must be true or false`;
     }
-    default:
-      return null;
+    default: {
+      if (value === null || value === undefined) return null;
+      const t = typeof value;
+      if (t === 'string' || t === 'number' || t === 'boolean') return null;
+      return `"${label}" must be a string, number, or boolean`;
+    }
   }
 }
 
-/** `'true'` / `'false'` become booleans. Python `bool("false")` is True. */
-function coerceBoolString(decl: { type: string } | undefined, value: unknown): unknown {
-  if (!decl || (decl.type !== 'bool' && decl.type !== 'boolean')) return value;
-  if (value === 'true') return true;
-  if (value === 'false') return false;
+/** Canonicalize a validated value for persistence / the engine. */
+export function canonicalizeInputValue(decl: PineInputDecl, value: unknown): unknown {
+  const type = decl.type.toLowerCase();
+  if (type === 'bool' || type === 'boolean') {
+    if (value === 'true') return true;
+    if (value === 'false') return false;
+    return value;
+  }
+  if (type === 'int' || type === 'integer' || type === 'time') {
+    const n = toFiniteNumber(value);
+    return n === null ? value : Math.trunc(n);
+  }
+  if (type === 'float' || type === 'double' || type === 'number' || type === 'price') {
+    const n = toFiniteNumber(value);
+    return n === null ? value : n;
+  }
+  if (type === 'string' || type === 'text_area') {
+    if (typeof value === 'string') return value;
+    if (value === null || value === undefined) return '';
+    return String(value);
+  }
+  if (type === 'session') {
+    return typeof value === 'string' ? value.trim() : value;
+  }
+  if (
+    type === 'source' ||
+    type === 'timeframe' ||
+    type === 'symbol' ||
+    type === 'color' ||
+    type === 'colour' ||
+    type === 'enum' ||
+    type === 'options'
+  ) {
+    if (typeof value === 'string') return value;
+    if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  }
   return value;
 }
 
@@ -195,7 +236,8 @@ export function planInputApply(args: PlanInputApplyArgs): PlanInputApplyResult {
 
   const submittedRecord: Record<string, unknown> = {};
   for (const [id, value] of submittedMap) {
-    submittedRecord[id] = coerceBoolString(byId.get(id), value);
+    const decl = byId.get(id);
+    submittedRecord[id] = decl ? canonicalizeInputValue(decl, value) : value;
   }
 
   const storedMap = migrateStoredInputs(stored, decls, submittedRecord);

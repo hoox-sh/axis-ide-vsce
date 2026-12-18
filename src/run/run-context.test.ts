@@ -78,6 +78,12 @@ describe('resolveRunContext', () => {
     expect(result.ctx.toBar).toBe(1499);
   });
 
+  test('rejects a non-empty invalid chart document instead of silently using defaults', async () => {
+    const result = await resolveRunContext('{ not json');
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain('chart document is invalid');
+  });
+
   test('reads sibling chart doc fields and yields mock bars when useMockBars true', async () => {
     const json = JSON.stringify({
       schema: 'axis.chart.v1',

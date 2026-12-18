@@ -234,6 +234,10 @@ export function deskActionIcon(command: string): AxisIconId | undefined {
       return 'debug-start';
     case 'axis.debug.stepBar':
       return 'debug-step';
+    case 'axis.debug.continue':
+      return 'debug-start';
+    case 'axis.debug.runToBar':
+      return 'jump-fwd';
     case 'axis.debug.toggleBarBreakpoint':
       return 'breakpoint';
     case 'axis.inspectTrade':

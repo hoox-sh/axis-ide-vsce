@@ -165,6 +165,8 @@ export interface RunContextSettings {
   chartDir?: string;
   /** First workspace folder (relative `barsPath`). */
   workspaceRoot?: string;
+  /** All workspace folders (multi-root relative `barsPath`). */
+  workspaceRoots?: string[];
   /** Injected file reader for CSV bars (tests). */
   readText?: (path: string) => Promise<string> | string;
   /**
@@ -271,7 +273,10 @@ export async function resolveRunContext(
     let doc: AxisChartDocV1 = defaultChartDocument();
     if (typeof chartJsonText === 'string' && chartJsonText.trim()) {
       const parsed = parseChartDocument(chartJsonText);
-      if (parsed.ok) doc = parsed.doc;
+      if (!parsed.ok) {
+        return { ok: false, error: `AXIS chart document is invalid: ${parsed.error}` };
+      }
+      doc = parsed.doc;
     }
 
     const engineId =
@@ -283,9 +288,11 @@ export async function resolveRunContext(
       (settings?.endpoint?.trim()) || DEFAULT_ENGINE_ENDPOINT;
 
     const seriesKey = buildSeriesKey(doc);
-    const pathRoots = [settings?.chartDir, settings?.workspaceRoot].filter(
-      (r): r is string => typeof r === 'string' && Boolean(r.trim()),
-    );
+    const pathRoots = [
+      settings?.chartDir,
+      settings?.workspaceRoot,
+      ...(settings?.workspaceRoots ?? []),
+    ].filter((r): r is string => typeof r === 'string' && Boolean(r.trim()));
 
     const resolved = await resolveHistoryBars({
       doc,

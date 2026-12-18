@@ -22,6 +22,8 @@
  * A new version's sidecar is always `draft`.
  */
 
+import { isSafeSlug } from './versioning';
+
 export const POST_LAYOUT_MODES = ['root', 'media', 'post', 'per-post'] as const;
 export type PostLayoutMode = (typeof POST_LAYOUT_MODES)[number];
 
@@ -49,7 +51,6 @@ export const LAYOUT_CHOICES: readonly { id: PostLayoutMode; label: string }[] = 
   },
 ];
 
-const SLUG_RE = /^[a-z0-9-]+$/;
 const IMAGE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 export function parseLayout(value: unknown): PostLayoutMode | null {
@@ -113,7 +114,7 @@ export function acceptSlug(slug: string): { ok: true; slug: string } | { ok: fal
   ) {
     return { ok: false, error: 'Slug is not safe.' };
   }
-  if (!SLUG_RE.test(slug)) return { ok: false, error: 'Slug is not safe.' };
+  if (!isSafeSlug(slug)) return { ok: false, error: 'Slug is not safe.' };
   return { ok: true, slug };
 }
 
@@ -250,7 +251,9 @@ export function planPostWrites(input: {
   if (!acceptVersion(version)) {
     return { ok: false, error: 'Version must be an integer starting at 1.' };
   }
-  const status: PostStatus = input.kind === 'save-version' ? 'draft' : input.status;
+  const status: PostStatus | null =
+    input.kind === 'save-version' ? 'draft' : parseStatus(input.status);
+  if (!status) return { ok: false, error: 'Unknown post status.' };
   const imageName = input.imageName.trim();
   const paths = planPostPaths({
     mode: input.mode,

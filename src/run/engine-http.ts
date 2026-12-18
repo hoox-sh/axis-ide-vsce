@@ -174,6 +174,10 @@ export const OFFICIAL_ENGINE_HOST = 'pynescript.online';
 export const ENGINE_REMOTE_DENIED =
   'AXIS engine endpoint must be loopback (127.0.0.1 / localhost / ::1) or the official pynescript.online host unless axis.engine.allowRemoteEndpoint is enabled.';
 
+/** Kept in sync with `REMOTE_ENDPOINT_HTTPS_REQUIRED` in `./endpoint`. */
+export const ENGINE_REMOTE_HTTPS_REQUIRED =
+  'AXIS remote engine endpoint must use https:. Loopback endpoints may use http:.';
+
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
 /** pyne-worker `sanitize_timeframe` set (exchange / Binance-style). */
@@ -284,6 +288,16 @@ function isOfficialEndpoint(endpoint: string): boolean {
   try {
     const u = new URL(endpoint.includes('://') ? endpoint : `http://${endpoint}`);
     return u.hostname.toLowerCase() === OFFICIAL_ENGINE_HOST;
+  } catch {
+    return false;
+  }
+}
+
+/** True when the endpoint parses and uses https:. */
+function isHttpsEndpoint(endpoint: string): boolean {
+  try {
+    const u = new URL(endpoint.includes('://') ? endpoint : `http://${endpoint}`);
+    return u.protocol === 'https:';
   } catch {
     return false;
   }
@@ -514,8 +528,11 @@ export async function postEngineRun(req: EngineHttpRequest): Promise<EngineRunRe
     const key = typeof req.apiKey === 'string' ? req.apiKey.trim() : '';
 
     // Transport-level loopback gate (fail-closed): never send the Bearer key
-    // to a remote host unless the caller explicitly opts in.
-    if (req.allowRemote !== true && !isLoopbackEndpoint(endpoint) && !isOfficialEndpoint(endpoint)) {
+    // to a remote host unless the caller explicitly opts in, and never send
+    // key material over cleartext to any non-loopback host.
+    const loopback = isLoopbackEndpoint(endpoint);
+    const official = isOfficialEndpoint(endpoint);
+    if (req.allowRemote !== true && !loopback && !official) {
       return {
         status: 'error',
         plots: [],
@@ -523,6 +540,17 @@ export async function postEngineRun(req: EngineHttpRequest): Promise<EngineRunRe
         events: [],
         error: ENGINE_REMOTE_DENIED,
         diagnostics: [{ message: ENGINE_REMOTE_DENIED, severity: 'error' }],
+        meta: { transport: 'rest' },
+      };
+    }
+    if (!loopback && !isHttpsEndpoint(endpoint)) {
+      return {
+        status: 'error',
+        plots: [],
+        series: {},
+        events: [],
+        error: ENGINE_REMOTE_HTTPS_REQUIRED,
+        diagnostics: [{ message: ENGINE_REMOTE_HTTPS_REQUIRED, severity: 'error' }],
         meta: { transport: 'rest' },
       };
     }

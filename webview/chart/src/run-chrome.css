@@ -139,7 +139,8 @@
 
 .chart-modal[open] {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  /* head, toolbar, fields, announcer, foot */
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
 }
 
 .chart-modal[hidden] {

@@ -78,7 +78,13 @@ function timeStage<T>(
   // `const` preserves the narrowed `RunProfile` type inside the closures below.
   const cur = current;
   const start = nowMs();
-  const out = fn();
+  let out: T | Promise<T>;
+  try {
+    out = fn();
+  } catch (error) {
+    cur[field] += nowMs() - start;
+    throw error;
+  }
   if (isPromiseLike(out)) {
     return (out as Promise<T>).then(
       (value: T): T => {

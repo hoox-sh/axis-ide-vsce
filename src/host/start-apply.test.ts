@@ -45,6 +45,18 @@ describe('probeHost', () => {
     expect(error).toBeUndefined();
   });
 
+  test('reports a non-2xx response as unreachable', async () => {
+    expect(
+      await probeHost('https://pynescript.online', async () => ({ ok: false, status: 503 }), 50),
+    ).toBe('HTTP 503');
+    expect(
+      await probeHost('https://pynescript.online', async () => ({ status: 404 }), 50),
+    ).toBe('HTTP 404');
+    expect(
+      await probeHost('https://pynescript.online', async () => ({ ok: false }), 50),
+    ).toBe('HTTP error');
+  });
+
   test('returns an Error message and a thrown string', async () => {
     const fromError = await probeHost(
       'https://pynescript.online',

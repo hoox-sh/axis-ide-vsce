@@ -101,6 +101,35 @@ describe('resolveHistoryBars (shared chart/run source)', () => {
     expect(result.bars[0]?.close).toBe(1.5);
   });
 
+  test('a relative CSV is found under a later workspace root', async () => {
+    const csv = 'time,open,high,low,close,volume\n1700000000,1,2,0.5,1.5,9\n';
+    const result = await resolveHistoryBars({
+      doc: { ...DOC, barsPath: 'data/bars.csv' },
+      pathRoots: ['/ws-one', '/ws-two'],
+      readText: async (p) => {
+        if (p === '/ws-two/data/bars.csv') return csv;
+        throw new Error('ENOENT');
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.source).toBe('csv');
+      expect(result.bars[0]?.close).toBe(1.5);
+    }
+  });
+
+  test('returns an error when no workspace root can read the CSV', async () => {
+    const result = await resolveHistoryBars({
+      doc: { ...DOC, barsPath: 'missing.csv' },
+      pathRoots: ['/ws-one', '/ws-two'],
+      readText: async () => {
+        throw new Error('ENOENT');
+      },
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toMatch(/ENOENT|no readable bars file/i);
+  });
+
   test('Sample beats venues even when a venue is saved', async () => {
     const { coinbase, bybit, counts } = seams();
     const result = await resolveHistoryBars({

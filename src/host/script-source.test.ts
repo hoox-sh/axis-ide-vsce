@@ -113,6 +113,19 @@ describe('scriptSourceCandidates', () => {
     const doc = defaultChartDocument();
     expect(scriptSourceCandidates(doc, undefined)).toEqual([]);
   });
+
+  test('ignores a non-Pine sourceFile so a chart cannot read arbitrary files', () => {
+    const doc = {
+      ...defaultChartDocument(),
+      sourceFile: join(dir, 'secrets.txt'),
+      scripts: [{ uri: './secrets.txt' }],
+    };
+    const candidates = scriptSourceCandidates(doc, join(dir, 'chart.axis.json'));
+    expect(candidates).toContain(join(dir, 'chart.pyne'));
+    expect(candidates.some((path) => path.endsWith('secrets.txt'))).toBe(false);
+    expect(scriptSourceCandidates(doc, undefined)).toEqual([]);
+    expect(resolveChartScriptSource(doc, undefined)).toBeUndefined();
+  });
 });
 
 describe('resolveChartScriptSource', () => {

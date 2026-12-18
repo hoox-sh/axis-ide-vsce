@@ -72,9 +72,44 @@ export function pineRanges(text: string): Array<[number, number]> {
 function lineStarts(text: string): number[] {
   const starts = [0];
   for (let i = 0; i < text.length; i++) {
-    if (text.charCodeAt(i) === 0x0a) starts.push(i + 1);
+    const code = text.charCodeAt(i);
+    if (code === 0x0a) {
+      starts.push(i + 1);
+    } else if (code === 0x0d && text.charCodeAt(i + 1) !== 0x0a) {
+      // CR-only line break.
+      starts.push(i + 1);
+    }
   }
   return starts;
+}
+
+/**
+ * Mirror `normalizeSource` (preview/bbcode.ts) while recording the original
+ * index of every normalized character, so parser line/column offsets map back
+ * onto the real document.
+ */
+function normalizeWithMap(input: string): { normalized: string; map: number[] } {
+  let normalized = '';
+  const map: number[] = [];
+  for (let i = 0; i < input.length; i++) {
+    const code = input.charCodeAt(i);
+    if (code === 0x0d) {
+      if (input.charCodeAt(i + 1) === 0x0a) i++;
+      normalized += '\n';
+      map.push(i);
+      continue;
+    }
+    if (code === 0x7f || (code < 0x20 && code !== 0x0a && code !== 0x09)) continue;
+    if (code >= 0x80 && code <= 0x9f) continue;
+    if (code === 0x061c || code === 0x200e || code === 0x200f) continue;
+    if (code >= 0x202a && code <= 0x202e) continue;
+    if (code >= 0x2066 && code <= 0x2069) continue;
+    if (code === 0xfeff) continue;
+    normalized += input[i];
+    map.push(i);
+  }
+  map.push(input.length);
+  return { normalized, map };
 }
 
 /** 1-based line/column (as emitted by the parser) → absolute offset. */
@@ -113,19 +148,30 @@ function tokenRange(text: string, offset: number): [number, number] {
 export function diagnosePost(text: string): PostDiagnostic[] {
   const { warnings } = parseBbcode(text);
   if (warnings.length === 0) return [];
-  const starts = lineStarts(text);
+  const { normalized, map } = normalizeWithMap(text);
+  const normStarts = lineStarts(normalized);
+  const origStarts = lineStarts(text);
   const pine = pineRanges(text);
   const inPine = (offset: number) => pine.some(([a, b]) => offset >= a && offset < b);
   const out: PostDiagnostic[] = [];
   for (const warning of warnings) {
-    const offset = offsetOf(starts, warning.line, warning.column);
+    const normOffset = offsetOf(normStarts, warning.line, warning.column);
+    const offset = map[Math.min(normOffset, map.length - 1)] ?? text.length;
     if (inPine(offset)) continue;
-    const li = Math.min(Math.max(warning.line - 1, 0), starts.length - 1);
+    // Recompute the line from the mapped original offset (CR-only input has
+    // different line starts than the normalized LF text).
+    let li = 0;
+    for (let i = 0; i < origStarts.length; i++) {
+      const start = origStarts[i];
+      if (start === undefined) continue;
+      if (start <= offset) li = i;
+      else break;
+    }
     const [start, end] = tokenRange(text, offset);
     out.push({
       line: li,
-      character: start - starts[li],
-      endCharacter: end - starts[li],
+      character: start - (origStarts[li] ?? 0),
+      endCharacter: end - (origStarts[li] ?? 0),
       severity: severityOf(warning.code),
       message: warning.message,
       code: warning.code,

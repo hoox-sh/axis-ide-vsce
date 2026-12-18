@@ -45,7 +45,7 @@ import {
   overwriteVersion,
   parseVersionDirName,
   parseVersionFileName,
-  slugFromFileName,
+  slugFromPostPath,
   suggestSlug,
 } from './versioning';
 
@@ -174,7 +174,7 @@ async function writeText(root: Uri, rel: string, text: string): Promise<void> {
  */
 async function resolveSlug(doc: { isUntitled: boolean; uri: Uri; getText(): string }): Promise<string | null> {
   if (!doc.isUntitled) {
-    const slug = slugFromFileName(baseName(doc.uri.path));
+    const slug = slugFromPostPath(doc.uri.path || doc.uri.fsPath);
     if (!slug) {
       void window.showErrorMessage('AXIS: the file name does not produce a safe post slug.');
       return null;
@@ -260,7 +260,7 @@ export async function setPostStatus(): Promise<void> {
     void window.showErrorMessage('AXIS: open a folder before setting a post status.');
     return;
   }
-  const slug = slugFromFileName(baseName(doc.uri.path));
+  const slug = slugFromPostPath(doc.uri.path || doc.uri.fsPath);
   if (!slug) {
     void window.showErrorMessage('AXIS: the file name does not produce a safe post slug.');
     return;

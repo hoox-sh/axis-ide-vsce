@@ -75,6 +75,12 @@ const placer = createDrawingPlacer();
 /** Text tool: point chosen on the chart, waiting for the inline label editor. */
 let pendingTextPoint: ChartPoint | null = null;
 let textInputEl: HTMLInputElement | null = null;
+/** Suppress the stage click that follows a blur-commit of the text editor. */
+let suppressStageClick = false;
+/** Pointer-down position on the stage, used to reject pan/drag releases as clicks. */
+let stagePointerStart: { x: number; y: number } | null = null;
+const STAGE_CLICK_SLOP = 4;
+let pyodideWorker: Worker | null = null;
 const hiddenPlots = new Set<string>();
 /** Hide overlays when static lookahead grep fired. Not a live-safe proof. */
 let liveSafe = false;
@@ -234,6 +240,34 @@ function postCommit(api: VsCodeApi, drawing: UserDrawing): void {
   }
 }
 
+function postDeleteDrawing(api: VsCodeApi, id: string): void {
+  if (disposed) return;
+  try {
+    api.postMessage({
+      v: PROTOCOL_VERSION,
+      type: 'drawing.delete',
+      payload: { id },
+      ts: Date.now(),
+    });
+  } catch {
+    // host may be gone
+  }
+}
+
+function postClearDrawings(api: VsCodeApi): void {
+  if (disposed) return;
+  try {
+    api.postMessage({
+      v: PROTOCOL_VERSION,
+      type: 'drawing.clear',
+      payload: {},
+      ts: Date.now(),
+    });
+  } catch {
+    // host may be gone
+  }
+}
+
 /** Commit the pending inline text edit (empty text cancels). */
 function commitTextInput(): void {
   const input = textInputEl;
@@ -292,7 +326,11 @@ function openTextInput(anchorClient: { x: number; y: number }, point: ChartPoint
   input.style.left = `${Math.max(4, anchorClient.x - rect.left - 8)}px`;
   input.style.top = `${Math.max(4, anchorClient.y - rect.top - 12)}px`;
   input.addEventListener('keydown', onTextInputKeydown);
-  input.addEventListener('blur', () => commitTextInput());
+  input.addEventListener('blur', () => {
+    // The click that caused this blur must not open a second text editor.
+    suppressStageClick = true;
+    commitTextInput();
+  });
   input.addEventListener('mousedown', (event) => event.stopPropagation());
   input.addEventListener('click', (event) => event.stopPropagation());
   stage.appendChild(input);
@@ -395,6 +433,16 @@ function renderLayers(): void {
   const panel = document.getElementById('chart-layers');
   const list = document.getElementById('chart-layers-list');
   if (!panel || !list || panel.hidden) return;
+  const signature = state.plots.map((plot) => plot.id).join('\u0001');
+  if (list.dataset.plotSignature === signature && state.plots.length > 0) {
+    // Live updates must not destroy an open Layers panel's checkboxes/focus.
+    for (const box of Array.from(list.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))) {
+      const id = box.dataset.plotId;
+      if (id) box.checked = !hiddenPlots.has(id);
+    }
+    return;
+  }
+  list.dataset.plotSignature = signature;
   list.replaceChildren();
   if (state.plots.length === 0) {
     const empty = document.createElement('li');
@@ -435,6 +483,9 @@ function barIndexForSample(sample: ChartCrosshairSample): number {
 
 /** Data window uses the windowed plot value, matching the line on the chart. */
 function windowedCrosshairSample(sample: ChartCrosshairSample): ChartCrosshairSample {
+  // No bar under the crosshair: keep the sample's null plot values instead of
+  // substituting the last bar's values while the OHLC rows say "Bar —".
+  if (!sample.bar) return sample;
   const index = barIndexForSample(sample);
   return {
     bar: sample.bar,
@@ -483,22 +534,66 @@ function renderDataWindow(sample: ChartCrosshairSample): void {
   table.append(body);
 }
 
-function setChromeOpen(which: 'layers' | 'data' | null): void {
+function setChromeOpen(which: 'layers' | 'data' | 'go-to-date' | null): void {
   const layers = document.getElementById('chart-layers');
   const data = document.getElementById('chart-data-window');
+  const goTo = document.getElementById('chart-go-to-date');
   if (layers) layers.hidden = which !== 'layers';
   if (data) data.hidden = which !== 'data';
+  if (goTo) goTo.hidden = which !== 'go-to-date';
   const layersBtn = document.getElementById('tool-layers');
   const dataBtn = document.getElementById('tool-data');
+  const goToBtn = document.getElementById('tool-go-to-date');
   layersBtn?.setAttribute('aria-pressed', which === 'layers' ? 'true' : 'false');
   dataBtn?.setAttribute('aria-pressed', which === 'data' ? 'true' : 'false');
+  goToBtn?.setAttribute('aria-pressed', which === 'go-to-date' ? 'true' : 'false');
   layersBtn?.classList.toggle('is-active', which === 'layers');
   dataBtn?.classList.toggle('is-active', which === 'data');
+  goToBtn?.classList.toggle('is-active', which === 'go-to-date');
   // Hidden popovers skip their DOM rebuilds; paint the current state on open.
   if (which === 'layers') renderLayers();
   else if (which === 'data') {
     renderDataWindow(painter?.lastSample() ?? { bar: null, plots: [] });
+  } else if (which === 'go-to-date') {
+    const input = document.getElementById('chart-go-to-date-input');
+    if (input instanceof HTMLInputElement && !input.value) {
+      const last = state.bars[state.bars.length - 1];
+      if (last && Number.isFinite(last.time)) {
+        input.value = new Date(last.time * 1000).toISOString().slice(0, 16);
+      }
+    }
+    input?.focus();
   }
+}
+
+/** Scroll the chart to the bar nearest the UTC datetime-local value. */
+function goToDate(): void {
+  const input = document.getElementById('chart-go-to-date-input');
+  if (!(input instanceof HTMLInputElement) || !input.value) return;
+  const raw = input.value;
+  const ms = Date.parse(raw.length === 16 ? `${raw}:00Z` : `${raw}Z`);
+  if (!Number.isFinite(ms)) return;
+  const idx = nearestBarIndex(ms / 1000);
+  if (idx < 0) return;
+  const chart = painter?.getChart();
+  if (chart) {
+    try {
+      const ts = chart.timeScale();
+      const range = ts.getVisibleLogicalRange();
+      const span =
+        range && Number.isFinite(range.from) && Number.isFinite(range.to) && range.to > range.from
+          ? Math.max(10, range.to - range.from)
+          : 100;
+      const half = span / 2;
+      const from = Math.max(0, idx - half);
+      const to = Math.min(Math.max(0, state.bars.length - 1), idx + half);
+      ts.setVisibleLogicalRange({ from, to });
+    } catch {
+      // chart may be between paints
+    }
+  }
+  setChromeOpen(null);
+  document.getElementById('tool-go-to-date')?.focus();
 }
 
 function toggleLegend(): void {
@@ -593,6 +688,8 @@ function syncApplyBusy(): void {
   if (btn instanceof HTMLButtonElement) btn.disabled = busy;
   const run = document.getElementById('chart-inputs-confirm-run');
   if (run instanceof HTMLButtonElement) run.disabled = busy;
+  const reset = document.getElementById('chart-inputs-reset');
+  if (reset instanceof HTMLButtonElement) reset.disabled = busy;
 }
 
 function inputsDialog(): HTMLDialogElement | null {
@@ -654,6 +751,7 @@ function syncInputsMode(): void {
   };
   setHidden('chart-inputs-apply', confirmMode);
   setHidden('chart-inputs-dismiss', confirmMode);
+  setHidden('chart-inputs-reset', confirmMode);
   setHidden('chart-inputs-confirm-cancel', !confirmMode);
   setHidden('chart-inputs-confirm-run', !confirmMode);
   const title = document.getElementById('chart-inputs-title');
@@ -688,7 +786,11 @@ function setInputsMode(mode: 'main' | 'confirm'): void {
   if (!changed) return;
   if (mode === 'confirm') {
     const fields = document.getElementById('chart-inputs-fields');
-    const first = fields?.querySelector<HTMLElement>('[data-confirm="true"] [data-input-index]');
+    const first = fields
+      ? Array.from(fields.querySelectorAll<HTMLElement>('[data-input-index]')).find(
+          (el) => el.closest('[data-confirm="true"]') && !el.closest('[hidden]'),
+        )
+      : undefined;
     (first ?? document.getElementById('chart-inputs-confirm-run'))?.focus();
     return;
   }
@@ -748,6 +850,8 @@ const KNOWN_INPUT_TYPES = new Set([
   'timeframe',
   'symbol',
   'session',
+  'time',
+  'any',
   'color',
   'colour',
   'enum',
@@ -814,6 +918,15 @@ function makeSelect(
   const select = document.createElement('select');
   stampControl(select, def, index, part);
   select.classList.add('chart-inputs__value');
+  // Preserve an out-of-options value instead of letting the browser select the
+  // first option and silently post a different value.
+  if (current && !options.includes(current)) {
+    const node = document.createElement('option');
+    node.value = current;
+    node.textContent = `${current} (not in options)`;
+    node.selected = true;
+    select.append(node);
+  }
   options.forEach((option, i) => {
     const node = document.createElement('option');
     node.value = option;
@@ -971,7 +1084,7 @@ function buildField(def: InputDef, index: number, tooltip?: string): BuiltField 
         }),
       );
     }
-  } else if (type === 'string' || type === 'options') {
+  } else if (type === 'string' || type === 'options' || type === 'any') {
     if (options.length > 0) {
       field.append(makeSelect(def, index, options, inputScalar(def.value)));
     } else {
@@ -1490,10 +1603,14 @@ function renderInputs(): void {
   const fp = defs
     .map((d) =>
       [
+        d.id,
+        d.varName,
         d.title,
+        d.titleProvided,
         d.type,
         inputScalar(d.value),
         (d.options ?? []).join(','),
+        JSON.stringify(d.optionTitles ?? {}),
         d.min ?? '',
         d.max ?? '',
         d.step ?? '',
@@ -1538,6 +1655,79 @@ function syncInputsViewToggles(hasGroups: boolean): void {
   }
 }
 
+/** Write a control's declared default into its DOM control(s). */
+function applyDefaultToField(def: InputDef, index: number, fields: HTMLElement): void {
+  const defaultValue = def.defval ?? def.value;
+  const type = def.type.toLowerCase();
+  const controls = Array.from(fields.querySelectorAll<HTMLElement>(`[data-input-index="${index}"]`));
+  const parts = new Map<string, HTMLElement>();
+  for (const el of controls) parts.set(el.dataset.part ?? 'main', el);
+  const main = parts.get('main') ?? parts.values().next().value;
+  if (!main) return;
+  for (const el of controls) {
+    el.removeAttribute('aria-invalid');
+    el.removeAttribute('aria-describedby');
+    delete el.dataset.touched;
+  }
+  if (type === 'bool' || type === 'boolean') {
+    if (main instanceof HTMLInputElement) main.checked = Boolean(defaultValue);
+    return;
+  }
+  if (type === 'session') {
+    const [start = '', end = ''] = inputScalar(defaultValue).split('-');
+    const s = parts.get('start');
+    const e = parts.get('end');
+    if (s instanceof HTMLInputElement) s.value = start;
+    if (e instanceof HTMLInputElement) e.value = end;
+    return;
+  }
+  if (type === 'time') {
+    const partsValue = timePartsFromValue(defaultValue);
+    const date = parts.get('date');
+    const time = parts.get('time');
+    if (date instanceof HTMLInputElement) date.value = partsValue.date;
+    if (time instanceof HTMLInputElement) time.value = partsValue.time;
+    return;
+  }
+  if (type === 'color' || type === 'colour') {
+    const split = splitHexColor(inputScalar(defaultValue));
+    if (split && main instanceof HTMLInputElement && main.type === 'color') {
+      main.value = split.hex;
+      const alpha = parts.get('alpha');
+      if (alpha instanceof HTMLInputElement) {
+        alpha.value = String(alphaHexToTransparency(split.alpha));
+      }
+      return;
+    }
+    if (main instanceof HTMLInputElement || main instanceof HTMLTextAreaElement) {
+      main.value = inputScalar(defaultValue);
+    }
+    return;
+  }
+  if (main instanceof HTMLSelectElement) {
+    const next = inputScalar(defaultValue);
+    main.value = next;
+    // A declared default that is not in the current option list must not leave
+    // the select silently blank; fall back to the current value.
+    if (main.value !== next) main.value = inputScalar(def.value);
+    return;
+  }
+  if (main instanceof HTMLInputElement || main instanceof HTMLTextAreaElement) {
+    main.value = inputScalar(defaultValue);
+  }
+}
+
+/** Reset the open Inputs form to declared defaults (Apply still runs the script). */
+function resetInputsToDefaults(): void {
+  const fields = document.getElementById('chart-inputs-fields');
+  if (!fields) return;
+  const defs = state.inputs ?? [];
+  defs.forEach((def, index) => {
+    applyDefaultToField(def, index, fields);
+  });
+  refreshValidation();
+}
+
 function collectInputValues(): Array<{ id: string; value: unknown }> {
   const out: Array<{ id: string; value: unknown }> = [];
   const fields = document.getElementById('chart-inputs-fields');
@@ -1557,14 +1747,17 @@ function collectInputValues(): Array<{ id: string; value: unknown }> {
   return out;
 }
 
-function postApplyInputs(): boolean {
+function postApplyInputs(confirmed = false): boolean {
   if (disposed || !apiRef) return false;
   if (refreshValidation({ focusFirstInvalid: true }) > 0) return false;
   try {
     apiRef.postMessage({
       v: PROTOCOL_VERSION,
       type: 'chart.applyInputs',
-      payload: { inputs: collectInputValues() },
+      payload: {
+        inputs: collectInputValues(),
+        ...(confirmed ? { confirmed: true } : {}),
+      },
       ts: Date.now(),
     });
     return true;
@@ -1609,6 +1802,9 @@ function postSelectTrade(barIndex: number): void {
   }
 }
 
+const MAX_ENGINE_TABLE_ROWS = 200;
+const MAX_ENGINE_TABLE_COLS = 50;
+
 function renderEngineTables(): void {
   const host = document.getElementById('chart-engine-tables');
   if (!host) return;
@@ -1623,14 +1819,26 @@ function renderEngineTables(): void {
   for (const t of tables) {
     const tbl = document.createElement('table');
     const cells = t.cells ?? [];
-    const rows = Math.max(t.rows ?? 0, ...cells.map((c) => Number(c.row ?? 0) + 1), 0);
-    const cols = Math.max(t.columns ?? 0, ...cells.map((c) => Number(c.col ?? 0) + 1), 0);
+    const clampRows = (n: number): number =>
+      Number.isFinite(n) ? Math.min(MAX_ENGINE_TABLE_ROWS, Math.max(0, Math.trunc(n))) : 0;
+    const clampCols = (n: number): number =>
+      Number.isFinite(n) ? Math.min(MAX_ENGINE_TABLE_COLS, Math.max(0, Math.trunc(n))) : 0;
+    let rows = clampRows(Number(t.rows ?? 0));
+    let cols = clampCols(Number(t.columns ?? 0));
+    for (const c of cells) {
+      const r = Number(c.row ?? 0);
+      const col = Number(c.col ?? 0);
+      if (Number.isFinite(r) && r >= 0) rows = Math.max(rows, clampRows(r + 1));
+      if (Number.isFinite(col) && col >= 0) cols = Math.max(cols, clampCols(col + 1));
+    }
     const grid: Array<Array<Record<string, unknown> | undefined>> = [];
     for (let r = 0; r < rows; r++) grid.push(Array.from({ length: cols }));
     for (const c of cells) {
       const r = Number(c.row ?? 0);
       const col = Number(c.col ?? 0);
-      if (grid[r]) grid[r][col] = c;
+      if (!Number.isInteger(r) || !Number.isInteger(col)) continue;
+      if (r < 0 || col < 0 || r >= rows || col >= cols) continue;
+      grid[r]![col] = c;
     }
     for (let r = 0; r < rows; r++) {
       const tr = document.createElement('tr');
@@ -2112,6 +2320,14 @@ function initDrawingMenu(): void {
   });
 }
 
+function applyThemeCssVars(raw: unknown): void {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!key.startsWith('--') || typeof value !== 'string') continue;
+    document.documentElement.style.setProperty(key, value);
+  }
+}
+
 function onHostMessage(event: MessageEvent): void {
   if (disposed) return;
   const decoded = decodeHostMessage(event.data);
@@ -2120,6 +2336,13 @@ function onHostMessage(event: MessageEvent): void {
     return;
   }
   const type = decoded.type;
+  if (type === 'chart.theme') {
+    applyThemeCssVars(decoded.payload.cssVars);
+    return;
+  }
+  if (type === 'chart.init') {
+    applyThemeCssVars(decoded.payload.cssVars);
+  }
   const outcome = applyChartHostMessage(state, type, decoded.payload);
   state = outcome.state;
   if (outcome.requestReload && apiRef) {
@@ -2147,15 +2370,27 @@ function onHostMessage(event: MessageEvent): void {
     syncDebugCursorOnly();
     return;
   }
-  if (type !== 'chart.init' && type !== 'chart.full' && type !== 'chart.delta') {
-    // chart.theme / chart.drawing.apply / unknown: no chart state to paint.
+  if (
+    type !== 'chart.init' &&
+    type !== 'chart.full' &&
+    type !== 'chart.delta' &&
+    type !== 'chart.drawing.apply'
+  ) {
+    // Unknown host message: no chart state to paint.
     return;
   }
 
   // Bars-readiness drives the loading overlay: a fresh handshake (chart.init)
   // re-enters loading; any full paint ends it.
-  if (type === 'chart.init') barsReady = false;
-  else if (type === 'chart.full') barsReady = true;
+  if (type === 'chart.init') {
+    barsReady = false;
+    // A fresh document/handshake must not inherit view-only state from the
+    // previous chart (hidden plots, live-safe toggle, typed input edits).
+    hiddenPlots.clear();
+    liveSafe = false;
+    lastInputsFp = '';
+    inputsMode = 'main';
+  } else if (type === 'chart.full') barsReady = true;
   paintView();
   ensureOverlay();
   redrawOverlay();
@@ -2181,6 +2416,11 @@ function onToolbarClick(event: Event): void {
       setChromeOpen(data && !data.hidden ? null : 'data');
       return;
     }
+    if (action === 'go-to-date') {
+      const panel = document.getElementById('chart-go-to-date');
+      setChromeOpen(panel && !panel.hidden ? null : 'go-to-date');
+      return;
+    }
     if (action === 'legend') {
       toggleLegend();
       return;
@@ -2190,6 +2430,25 @@ function onToolbarClick(event: Event): void {
       paintView();
       redrawOverlay();
       refreshChrome();
+      return;
+    }
+    if (action === 'delete-drawing') {
+      const last = state.drawings[state.drawings.length - 1];
+      if (last) {
+        state = { ...state, drawings: state.drawings.filter((d) => d.id !== last.id) };
+        postDeleteDrawing(apiRef, last.id);
+        redrawOverlay();
+      }
+      closeDrawingMenu();
+      return;
+    }
+    if (action === 'clear-drawings') {
+      if (state.drawings.length > 0) {
+        state = { ...state, drawings: [] };
+        postClearDrawings(apiRef);
+        redrawOverlay();
+      }
+      closeDrawingMenu();
       return;
     }
     if (action === 'stop') {
@@ -2364,6 +2623,16 @@ function syncDebugButtons(): void {
 
 function onStageClick(event: MouseEvent): void {
   if (disposed || !apiRef) return;
+  if (suppressStageClick) {
+    suppressStageClick = false;
+    return;
+  }
+  const start = stagePointerStart;
+  stagePointerStart = null;
+  if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > STAGE_CLICK_SLOP) {
+    // Pan/drag release, not a click.
+    return;
+  }
   // The inline text editor owns the pointer while open; blur commits it.
   if (textInputEl) return;
   if (placer.tool === null) {
@@ -2371,7 +2640,7 @@ function onStageClick(event: MouseEvent): void {
     if (
       t instanceof Element &&
       t.closest(
-        '#chart-toolbar, #chart-layers, #chart-data-window, #chart-legend, #chart-inputs, #chart-engine-tables, #chart-debug',
+        '#chart-toolbar, #chart-layers, #chart-data-window, #chart-go-to-date, #chart-legend, #chart-inputs, #chart-engine-tables, #chart-debug',
       )
     ) {
       return;
@@ -2396,7 +2665,7 @@ function onStageClick(event: MouseEvent): void {
   if (
     t instanceof Element &&
     t.closest(
-      '#chart-toolbar, #chart-layers, #chart-data-window, #chart-legend, #chart-inputs, #chart-engine-tables, #chart-debug',
+      '#chart-toolbar, #chart-layers, #chart-data-window, #chart-go-to-date, #chart-legend, #chart-inputs, #chart-engine-tables, #chart-debug',
     )
   ) {
     return;
@@ -2462,6 +2731,12 @@ function main(): void {
         // ignore
       }
       painter = null;
+      try {
+        pyodideWorker?.terminate();
+      } catch {
+        // ignore
+      }
+      pyodideWorker = null;
       apiRef = null;
     },
     { once: true },
@@ -2486,6 +2761,7 @@ function main(): void {
     }
     const layers = document.getElementById('chart-layers');
     const data = document.getElementById('chart-data-window');
+    const goTo = document.getElementById('chart-go-to-date');
     if (layers && !layers.hidden) {
       setChromeOpen(null);
       document.getElementById('tool-layers')?.focus();
@@ -2496,6 +2772,11 @@ function main(): void {
       document.getElementById('tool-data')?.focus();
       return;
     }
+    if (goTo && !goTo.hidden) {
+      setChromeOpen(null);
+      document.getElementById('tool-go-to-date')?.focus();
+      return;
+    }
     if (placer.tool) {
       placer.setTool(null);
       syncToolButton();
@@ -2503,11 +2784,24 @@ function main(): void {
     }
   });
   document.getElementById('chart-layers')?.addEventListener('click', onLayersClick);
+  document.getElementById('chart-go-to-date-apply')?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    goToDate();
+  });
+  document.getElementById('chart-go-to-date-input')?.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      goToDate();
+    }
+  });
   document.getElementById('chart-inputs-close')?.addEventListener('click', () => {
     closeInputsDialog();
   });
   document.getElementById('chart-inputs-dismiss')?.addEventListener('click', () => {
     closeInputsDialog();
+  });
+  document.getElementById('chart-inputs-reset')?.addEventListener('click', () => {
+    resetInputsToDefaults();
   });
   document.getElementById('chart-inputs')?.addEventListener('close', () => {
     // Reopening always starts from the main face.
@@ -2529,11 +2823,11 @@ function main(): void {
       setInputsMode('confirm');
       return;
     }
-    if (postApplyInputs()) closeInputsDialog();
+    if (postApplyInputs(inputsMode === 'confirm')) closeInputsDialog();
   });
   document.getElementById('chart-inputs-confirm-run')?.addEventListener('click', (event) => {
     event.stopPropagation();
-    if (postApplyInputs()) closeInputsDialog();
+    if (postApplyInputs(true)) closeInputsDialog();
   });
   document.getElementById('chart-inputs-confirm-cancel')?.addEventListener('click', (event) => {
     event.stopPropagation();
@@ -2564,13 +2858,29 @@ function main(): void {
   });
   const stage = document.getElementById('chart-stage') ?? document.getElementById('chart-host');
   stage?.addEventListener('click', onStageClick);
+  stage?.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) {
+      stagePointerStart = null;
+      return;
+    }
+    stagePointerStart = { x: event.clientX, y: event.clientY };
+  });
+  stage?.addEventListener('pointercancel', () => {
+    stagePointerStart = null;
+  });
 
   ensurePainter();
   ensureOverlay();
   syncToolButton();
   refreshChrome();
-  bootPyodideWorker();
+  // Always complete the handshake first; a worker/CSP failure must not strand
+  // the chart in its loading state.
   postReady(api);
+  try {
+    pyodideWorker = bootPyodideWorker() ?? null;
+  } catch {
+    pyodideWorker = null;
+  }
 }
 
 main();

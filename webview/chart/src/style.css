@@ -244,6 +244,30 @@ body {
   display: none;
 }
 
+.chart-go-to-date__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chart-go-to-date__input {
+  min-width: 0;
+  flex: 1 1 auto;
+  padding: 2px 4px;
+  border: var(--axis-border-w, 1px) solid
+    var(--axis-border, var(--vscode-widget-border, rgba(128, 128, 128, 0.35)));
+  border-radius: var(--axis-radius-chip, 2px);
+  background: var(--axis-input-bg, var(--vscode-input-background, #0c0e14));
+  color: var(--axis-text, var(--vscode-input-foreground, #bfbdb6));
+  font: inherit;
+  font-size: 12px;
+}
+
+.chart-go-to-date__input:focus-visible {
+  outline: 2px solid var(--axis-accent, var(--vscode-focusBorder, #8b9cff));
+  outline-offset: 1px;
+}
+
 /* Drawing tools flyout — a popover menu anchored to the toolbar trigger.
    Pattern per modern-web-guidance `menu`: popover=auto + focusgroup, items
    are menuitemradio (one tool active at a time). Anchor positioning when

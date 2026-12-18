@@ -133,12 +133,24 @@ export async function resolveHistoryBars(
           const fs = await import('node:fs/promises');
           return fs.readFile(p, 'utf8');
         });
-      const csv = await loadOhlcvCsvFile(resolved.fsPath, read);
-      if (req.signal?.aborted) {
-        return { ok: false, error: 'Aborted', reason: 'aborted' };
+      // Multi-root workspaces: a relative CSV may live under a later folder.
+      const candidates = [resolved.fsPath];
+      for (const root of roots) {
+        const one = resolveBarsFilePath(barsPath, [root]);
+        if (one.ok && !candidates.includes(one.fsPath)) candidates.push(one.fsPath);
       }
-      if (!csv.ok) return { ok: false, error: csv.error };
-      return { ok: true, source: 'csv', bars: csv.bars, useMockBars: false };
+      let lastError = '';
+      for (const candidate of candidates) {
+        const csv = await loadOhlcvCsvFile(candidate, read);
+        if (req.signal?.aborted) {
+          return { ok: false, error: 'Aborted', reason: 'aborted' };
+        }
+        if (csv.ok) {
+          return { ok: true, source: 'csv', bars: csv.bars, useMockBars: false };
+        }
+        lastError = csv.error;
+      }
+      return { ok: false, error: lastError || 'AXIS CSV: no readable bars file' };
     }
 
     const useMockBars = req.useMockBars !== false;

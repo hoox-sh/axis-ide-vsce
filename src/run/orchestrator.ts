@@ -26,6 +26,7 @@ import { type ValidateResult, validateProKey, validateWorkerKey } from '../secre
 import type { ChartNotifyMessage } from './chart-bus';
 import {
   DEFAULT_ENGINE_ENDPOINT,
+  OFFICIAL_ENGINE_HOST,
   type EngineCompileDiagnostic,
   type EngineRunLibrary,
   type EngineRunResult,
@@ -74,7 +75,7 @@ export const UNSUPPORTED_ENGINE_ERROR =
   'AXIS Run supports engine id "server", "local", or "pyodide" (when axis.engine.allowPyodide) in this release (pyne-worker lands later).';
 
 export const PYODIDE_DISABLED_ERROR =
-  'AXIS Pyodide calculator is off. Set axis.engine.allowPyodide to true (Wasm loads from jsDelivr, not the VSIX).';
+  'AXIS Pyodide calculator is off. Set axis.engine.allowPyodide to true (Pyodide 0.29.5 ships in the VSIX; jsDelivr is only a fallback).';
 
 export const LOCAL_ENGINE_DISABLED_ERROR =
   'AXIS local engine is not ready. Install the hoox-pyne backend (pyne-backend) or set axis.engine.mode to server/pyodide.';
@@ -188,6 +189,16 @@ function symbolFromSeriesKey(seriesKey: string): string {
   const parts = String(seriesKey ?? '').split('|');
   const sym = parts.length >= 3 ? parts[2] : '';
   return sym?.trim() ? sym.trim() : 'CHART';
+}
+
+/** True when the endpoint is the official hosted host (Pro key, not Worker). */
+function isOfficialEngineHost(endpoint: string): boolean {
+  try {
+    const url = new URL(endpoint.includes('://') ? endpoint : `https://${endpoint}`);
+    return url.hostname.toLowerCase() === OFFICIAL_ENGINE_HOST;
+  } catch {
+    return false;
+  }
 }
 
 function toRunDiagnostics(items: EngineCompileDiagnostic[]): RunDiagnostic[] {
@@ -397,29 +408,26 @@ export class RunOrchestrator {
       // Open beta: an absent key is not an error — the run goes out with
       // X-AXIS-Client: ide and no Authorization header. A present-but-malformed
       // key is still a user error and must not be silently dropped.
-      // Prefer a Worker key when both are set (self-hosted CF).
+      // Pair the key with the endpoint: hosted uses the Pro key, self-hosted /
+      // loopback prefers the Worker key.
       const workerKey = typeof rawWorker === 'string' ? rawWorker.trim() : '';
       const proKey = typeof rawPro === 'string' ? rawPro.trim() : '';
-      if (workerKey) {
-        const checked: ValidateResult = validateWorkerKey(workerKey);
+      const endpoint = String(deps.endpoint ?? '').trim() || DEFAULT_ENGINE_ENDPOINT;
+      const official = isOfficialEngineHost(endpoint);
+      const preferredKey = official ? proKey : workerKey || proKey;
+      if (preferredKey) {
+        const isWorker = preferredKey === workerKey && !official;
+        const checked: ValidateResult = isWorker
+          ? validateWorkerKey(preferredKey)
+          : validateProKey(preferredKey);
         if (!checked.ok) {
-          const error = WORKER_KEY_ERROR;
-          this.setDiags(deps, req.uri, [{ message: error, severity: 'error' }]);
-          safeLog(deps.output, `run error epoch=${my}: ${error}`);
-          return { ok: false, epoch: my, reason: 'error', error };
-        }
-      } else if (proKey) {
-        const checked: ValidateResult = validateProKey(proKey);
-        if (!checked.ok) {
-          const error = PRO_KEY_ERROR;
+          const error = isWorker ? WORKER_KEY_ERROR : PRO_KEY_ERROR;
           this.setDiags(deps, req.uri, [{ message: error, severity: 'error' }]);
           safeLog(deps.output, `run error epoch=${my}: ${error}`);
           return { ok: false, epoch: my, reason: 'error', error };
         }
       }
-      const apiKey = workerKey || proKey || undefined;
-
-      const endpoint = String(deps.endpoint ?? '').trim() || DEFAULT_ENGINE_ENDPOINT;
+      const apiKey = preferredKey || undefined;
       const post = () =>
         postEngineRun({
           endpoint,

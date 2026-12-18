@@ -37,6 +37,24 @@ import { setLogSink } from '../host/logger';
 import { declarePineInputs } from '../run/pine-inputs';
 
 describe('chart document helpers', () => {
+  test('prototype-sensitive input keys stay own properties', () => {
+    const stored = JSON.parse('{"__proto__":"x","toString":"y"}') as Record<string, unknown>;
+    const migrated = migrateStoredInputs(stored, []);
+    expect(Object.hasOwn(migrated, '__proto__')).toBe(true);
+    expect(migrated['__proto__']).toBe('x');
+    expect(Object.hasOwn(migrated, 'toString')).toBe(true);
+    expect(Object.getPrototypeOf(migrated)).toBe(Object.prototype);
+
+    const translated = translateStoredInputs(stored);
+    expect(Object.hasOwn(translated, '__proto__')).toBe(true);
+    expect(translated['toString']).toBe('y');
+
+    const doc = { ...defaultChartDocument(), unknownTopLevel: [['__proto__', 'z']] };
+    const parsed = JSON.parse(serializeChartDocument(doc)) as Record<string, unknown>;
+    expect(Object.hasOwn(parsed, '__proto__')).toBe(true);
+    expect(parsed['__proto__']).toBe('z');
+  });
+
   test('viewType and schema constants', () => {
     expect(CHART_VIEW_TYPE).toBe('axis.chart');
     expect(CHART_SCHEMA).toBe('axis.chart.v1');

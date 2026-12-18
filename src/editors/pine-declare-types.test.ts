@@ -113,6 +113,7 @@ describe('inferType1 / inferType2', () => {
     expect(inferType2('input.text_area("notes")')).toBe('string');
     expect(inferType2('input.color(#ff0000)')).toBe('color');
     expect(inferType2('input.source(close)')).toBe('float');
+    expect(inferType2('input.time(1700000000000)')).toBe('int');
     expect(inferType2('input(14)')).toBe('float');
     expect(inferType1('input.timeframe("1D")', 'string')).toBe('simple');
   });
@@ -161,8 +162,12 @@ describe('inferType1 / inferType2', () => {
     expect(inferType2('str.tonumber("1.5")')).toBe('float');
     expect(inferType2('str.length("abc")')).toBe('int');
     expect(inferType2('str.contains(note, "A")')).toBe('bool');
+    expect(inferType2('str.startswith(note, "A")')).toBe('bool');
+    expect(inferType2('str.format("{0} and {1}", a, b)')).toBe('string');
     expect(inferType2('syminfo.tickerid')).toBe('string');
+    expect(inferType2('syminfo.mintick')).toBe('float');
     expect(inferType2('timeframe.period')).toBe('string');
+    expect(inferType2('timeframe.multiplier')).toBe('int');
   });
 
   it('int / float literals incl. exponents', () => {
@@ -173,12 +178,18 @@ describe('inferType1 / inferType2', () => {
     expect(inferType2('+2.5e-2')).toBe('float');
     expect(inferType1('1e3', 'float')).toBe('const');
     expect(inferType1('"s"', 'string')).toBe('const');
+    expect(inferType1('"""abc"""', 'string')).toBe('const');
     expect(inferType1('true', 'bool')).toBe('const');
     expect(inferType1('na', null)).toBe('const');
+    // Literal prefixes are not constants when the expression continues.
+    expect(inferType1('"a" + x', 'string')).not.toBe('const');
+    expect(inferType1('true and x', 'bool')).not.toBe('const');
+    expect(inferType1('#fff + x', 'color')).not.toBe('const');
   });
 
   it('bar_index / barssince → int, series for ta.* / OHLCV', () => {
     expect(inferType2('bar_index')).toBe('int');
+    expect(inferType2('bar_index + 0.5')).toBe('float');
     expect(inferType2('barssince(ta.crossover(close, open))')).toBe('int');
     expect(inferType2('close > open')).toBe('bool');
     expect(inferType1('bar_index', 'int')).toBe('series');
@@ -191,6 +202,7 @@ describe('inferType1 / inferType2', () => {
 
   it('ternary prefers the matching / float-promoted branch type', () => {
     expect(inferType2('cond ? 1 : 2')).toBe('int');
+    expect(inferType2('close > open ? 1 : 0')).toBe('int');
     expect(inferType2('cond ? 1 : 1.5')).toBe('float');
     expect(inferType2('cond ? "a" : "b"')).toBe('string');
     expect(inferType2('cond ? true : false')).toBe('bool');
@@ -244,10 +256,17 @@ plot(rsi)
     expect(edits).toEqual([]);
   });
 
-  it('normalizes CRLF line endings', () => {
+  it('normalizes CRLF line endings when it changes the source', () => {
     const { source, changed } = addMissingTypeDeclarations('a = 1\r\nb = 2.5\r\n');
     expect(changed).toBe(2);
     expect(source).toBe('const int a = 1\nconst float b = 2.5\n');
+  });
+
+  it('returns the original CRLF source unchanged when nothing is edited', () => {
+    const src = 'series float x = close\r\nconst int y = 1\r\n';
+    const { source, changed } = addMissingTypeDeclarations(src);
+    expect(changed).toBe(0);
+    expect(source).toBe(src);
   });
 
   it('keeps fully typed lines (type1 + type2)', () => {

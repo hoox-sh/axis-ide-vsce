@@ -1378,6 +1378,11 @@ export function createChartPainter(host: HTMLElement): ChartPainter {
     host.setAttribute('data-axis-crosshair-sync', '1');
     onChartHostResize(chart);
   } catch {
+    try {
+      chart?.remove();
+    } catch {
+      // chart may be partially constructed
+    }
     chart = null;
     series = null;
     host.setAttribute('data-axis-paint', 'stub');
@@ -1623,7 +1628,7 @@ export function createChartPainter(host: HTMLElement): ChartPainter {
             // ignore
           }
         }
-        if (state.bars.length > 0 && seqChanged) {
+        if (state.bars.length > 0 && seqChanged && state.lastUpdate !== 'delta') {
           chart.timeScale().fitContent();
         }
       } catch {

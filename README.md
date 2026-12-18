@@ -20,7 +20,7 @@ A chart for Pine Script™, in the editor.
 [![version](https://img.shields.io/badge/version-0.5.4-5a0fc8?style=flat-square)](https://github.com/hoox-sh/axis-ide-vsce/releases)
 [![VS Code](https://img.shields.io/badge/VS_Code-1.95%2B-0078d4?style=flat-square&logo=visualstudiocode&logoColor=white)](https://code.visualstudio.com/)
 [![Bun](https://img.shields.io/badge/Bun-1.4%2B-000000?style=flat-square&logo=bun&logoColor=white)](https://bun.sh)
-[![tests](https://img.shields.io/badge/tests-1%2C544-22c55e?style=flat-square)](src/)
+[![tests](https://img.shields.io/badge/tests-1%2C626-22c55e?style=flat-square)](src/)
 [![coverage](https://img.shields.io/badge/coverage-100%25-22c55e?style=flat-square)](scripts/check-coverage.mjs)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only-6b7280?style=flat-square)](LICENSE)
 
@@ -61,19 +61,19 @@ Open a `.pine` or `.pyne` file and press Ctrl+Enter (or **AXIS: Run Script**). T
 
 ## Plots & Inputs
 
-Run a study and the line shows up on the candles. `examples/sma.pine` plots an SMA and opens **Inputs** with Length and Source. Apply runs again with those values. The chart can also paint a histogram, an area, a fill, bars, candles, a horizontal line, and shapes when a run returns them. **Info** in the Inputs header adds a declaration line per input (type, default, range, step, options, group); **Groups** shows a numbered gutter overlay for `group=` sections. Both toggles are remembered.
+Run a study and the line shows up on the candles. `examples/sma.pine` plots an SMA and opens **Inputs** with Length and Source. Apply runs again with those values; **Reset** restores every input to its declared default. The chart can also paint a histogram, an area, a fill, bars, candles, a horizontal line, and shapes when a run returns them. **Info** in the Inputs header adds a declaration line per input (type, default, range, step, options, group); **Groups** shows a numbered gutter overlay for `group=` sections. Both toggles are remembered.
 
 ![Close, an SMA, and the Length input](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/plots-and-inputs.png)
 
 ## Strategy results
 
-A strategy gets a short stats line, an equity sparkline, and a trade table. Click a trade to jump to that bar. `examples/strategy.pine` enters long on the first bar. The next indicator run clears the report so it doesn't linger.
+A strategy gets a short stats line, an equity sparkline, and a trade table. Click a trade to jump to that bar. `examples/strategy.pine` enters long on the first bar. The next indicator run clears the report so it doesn't linger. **AXIS: Copy Strategy Trades as CSV** copies the table, and **AXIS: Export Strategy Trades as CSV…** writes it to a file.
 
 ![Strategy stats, equity, and the entry](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/strategy-results.png)
 
 ## Drawings (trendline)
 
-**Trendline** draws a line on the candles and saves it in the sibling `*.axis.json`. Lines, labels, boxes, tables, and fills from the script are drawn when a run returns them. The Draw menu also has Ray, Arrow, Rect, Ellipse, H-Line, V-Line, and Text.
+**Trendline** draws a line on the candles and saves it in the sibling `*.axis.json`. Lines, labels, boxes, tables, and fills from the script are drawn when a run returns them. The Draw menu also has Ray, Arrow, Rect, Ellipse, H-Line, V-Line, and Text, plus **Delete last** and **Clear all** for user drawings. The toolbar **Go to** control scrolls to the nearest bar for a UTC date/time.
 
 ![A trendline saved on the chart](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/drawings.png)
 
@@ -87,7 +87,7 @@ A strategy gets a short stats line, an equity sparkline, and a trade table. Clic
 
 ## Step a bar / debug
 
-**AXIS: Start Bar Debug** opens the debug view on the script and parks on a bar. **AXIS: Step Bar** moves one bar. Variables show the candle and the series, with Pine `na` where a value is missing. This isn't a line-by-line script debugger — use **AXIS: Toggle Bar Breakpoint** to stop on a bar.
+**AXIS: Start Bar Debug** opens the debug view on the script and parks on a bar. **AXIS: Step Bar** moves one bar; **AXIS: Continue to Breakpoint** runs to the next bar breakpoint and **AXIS: Run to Bar…** jumps to a chosen bar. Variables show the candle and the series, with Pine `na` where a value is missing; expand a series to see its `name[0]`, `name[1]`, … history. This isn't a line-by-line script debugger — use **AXIS: Toggle Bar Breakpoint** to stop on a bar.
 
 Hover, diagnostics, and completion live in PYNE, not in AXIS.
 

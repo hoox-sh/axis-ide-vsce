@@ -279,6 +279,20 @@ export function storedInputsMap(doc: AxisChartDocV1): Record<string, unknown> | 
 /** Keys written by the id-keyed format: `input-<index>` or `input-<index>-<varName>`. */
 const ID_KEY_RE = /^input-\d+(-[A-Za-z_][A-Za-z0-9_]*)?$/;
 
+/** Assign an own property without triggering `__proto__` prototype mutation. */
+function setOwn(obj: Record<string, unknown>, key: string, value: unknown): void {
+  if (key === '__proto__') {
+    Object.defineProperty(obj, key, {
+      value,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  } else {
+    obj[key] = value;
+  }
+}
+
 export function isIdKeyedInputKey(key: string): boolean {
   return ID_KEY_RE.test(key);
 }
@@ -317,7 +331,7 @@ export function translateStoredInputs(
       continue;
     }
     titleOwner.set(decl.title, decl.id);
-    out[decl.title] = stored[decl.id];
+    setOwn(out, decl.title, stored[decl.id]);
   }
   for (const [key, value] of Object.entries(stored)) {
     if (consumed.has(key)) continue;
@@ -325,7 +339,7 @@ export function translateStoredInputs(
       warn(`chart inputs: dropping stored value for unknown input id "${key}"`);
       continue;
     }
-    if (!(key in out)) out[key] = value;
+    if (!Object.hasOwn(out, key)) setOwn(out, key, value);
   }
   return out;
 }
@@ -361,12 +375,12 @@ export function migrateStoredInputs(
   const source = stored ?? {};
   for (const decl of decls) {
     if (submitted && Object.hasOwn(submitted, decl.id)) {
-      out[decl.id] = submitted[decl.id];
+      setOwn(out, decl.id, submitted[decl.id]);
       consumed.add(decl.id);
       continue;
     }
     if (Object.hasOwn(source, decl.id)) {
-      out[decl.id] = source[decl.id];
+      setOwn(out, decl.id, source[decl.id]);
       consumed.add(decl.id);
       continue;
     }
@@ -375,7 +389,7 @@ export function migrateStoredInputs(
       Object.hasOwn(source, decl.title) &&
       !consumed.has(decl.title)
     ) {
-      out[decl.id] = source[decl.title];
+      setOwn(out, decl.id, source[decl.title]);
       consumed.add(decl.title);
     }
   }
@@ -385,7 +399,7 @@ export function migrateStoredInputs(
     // Stale id-keyed entry (declaration no longer exists): drop it rather
     // than carry dead keys forward on every apply.
     if (isIdKeyedInputKey(key)) continue;
-    out[key] = value;
+    setOwn(out, key, value);
   }
   return out;
 }
@@ -438,8 +452,8 @@ export function serializeChartDocument(doc: AxisChartDocV1): string {
     sourceFile: doc.sourceFile ?? '',
   };
   for (const [key, value] of doc.unknownTopLevel ?? []) {
-    if (KNOWN_CHART_KEYS.has(key) || key === 'unknownTopLevel' || key in payload) continue;
-    payload[key] = value;
+    if (KNOWN_CHART_KEYS.has(key) || key === 'unknownTopLevel' || Object.hasOwn(payload, key)) continue;
+    setOwn(payload, key, value);
   }
   return `${JSON.stringify(payload, null, 2)}\n`;
 }
