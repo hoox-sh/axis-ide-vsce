@@ -16,6 +16,11 @@ sources:
 okf_lock: generated
 ---
 
+<!--
+Copyright (C) 2026 jango_blockchained
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+
 # Files
 
 * `client.ts` — AXIS_CLIENT_HEADER, AXIS_CLIENT_HEADERS, AXIS_CLIENT_IDE, withAxisClientHeader

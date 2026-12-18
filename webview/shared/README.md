@@ -1,3 +1,8 @@
+<!--
+Copyright (C) 2026 jango_blockchained
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+
 # AXIS shared webview assets (`webview/shared/`)
 
 Only `tokens.css` and this README remain here after the lightweight-core cleanup.

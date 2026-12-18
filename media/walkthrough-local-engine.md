@@ -1,3 +1,8 @@
+<!--
+Copyright (C) 2026 jango_blockchained
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+
 # Full local engine (optional)
 
 Install the managed local backend when the script should stay on this machine. It runs the full PYNE runtime — Numba `compile`, persistent sessions, `optimize`, and batch. The in-editor engine is only a subset.

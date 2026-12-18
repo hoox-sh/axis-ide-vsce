@@ -1,3 +1,8 @@
+<!--
+Copyright (C) 2026 jango_blockchained
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+
 # AXIS / HOOX ecosystem — Copilot knowledge
 
 Compact facts for agents helping inside **AXIS IDE** (`hoox-sh.axis-ide`). Prefer this file over inventing TradingView host APIs, competitor branding, or restored studios.

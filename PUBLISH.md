@@ -1,3 +1,8 @@
+<!--
+Copyright (C) 2026 jango_blockchained
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+
 # Publishing AXIS IDE + Trading Pack
 
 Maintainer guide for dual-publishing **`hoox-sh.axis-ide`** (repository root)

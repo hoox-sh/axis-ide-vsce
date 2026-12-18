@@ -1,3 +1,8 @@
+<!--
+Copyright (C) 2026 jango_blockchained
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+
 # Post Language — Spec
 
 **Status:** Current implementation, verified against working tree incl. palette registration of axis.post.create/chooseLayout. Date: 2026-11-26. Re-verified 2026-11-26 after the §11 follow-ups landed: `list1` completion, `invalid-list-value`, external-change preview refresh, untitled-`post` `saveVersion` (see §11).

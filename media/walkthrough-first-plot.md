@@ -1,3 +1,8 @@
+<!--
+Copyright (C) 2026 jango_blockchained
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+
 # First plot
 
 The default engine is hosted at `pynescript.online`. AXIS sends the script there. No API key. The first hosted run asks once per host before the source leaves the machine. **AXIS: Choose How to Run** can switch to this computer, or to the in-editor Pyodide subset (`uploaded=0`).

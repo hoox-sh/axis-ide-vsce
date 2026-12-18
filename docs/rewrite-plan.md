@@ -1,3 +1,8 @@
+<!--
+Copyright (C) 2026 jango_blockchained
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+
 # README + Docs Rewrite Plan — Lightweight AXIS IDE (oo-spec-1)
 
 **Date**: 2026-11-09

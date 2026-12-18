@@ -24,6 +24,7 @@ bunfig.toml
 # Package root legal files (NOTICE has no extension; keep explicit).
 !NOTICE
 !LICENSE
+!LICENSING.md
 **/.DS_Store
 .pytest_cache/**
 test-fixtures/**
