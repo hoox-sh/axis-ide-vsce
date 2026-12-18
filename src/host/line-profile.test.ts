@@ -38,6 +38,10 @@ describe('normalizeRunProfile', () => {
   test('accepts map and tuple rows and merges duplicate lines', () => {
     const mapProfile = normalizeRunProfile({ line_stats: { '12': { ms: 2, execs: 1 } } });
     expect(mapProfile?.lines[0]?.line).toBe(12);
+    const keyed = normalizeRunProfile({
+      line_stats: { '12': { line: 99, ms: 2, execs: 1 } },
+    });
+    expect(keyed?.lines[0]?.line).toBe(12);
     const tupleProfile = normalizeRunProfile({
       lines: [
         [2, 3, 1],
@@ -218,6 +222,8 @@ describe('runTotalMs', () => {
     expect(runTotalMs(null)).toBeUndefined();
     expect(runTotalMs('ok')).toBeUndefined();
     expect(runTotalMs({ ms: -2 })).toBeUndefined();
+    expect(runTotalMs({ ms: -2, meta: { ms: 30 } })).toBe(30);
+    expect(runTotalMs({ ms: 'bad', totalMs: 9 })).toBe(9);
   });
 
   test('prefers line ms over the envelope total', () => {

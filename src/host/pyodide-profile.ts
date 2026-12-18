@@ -52,6 +52,8 @@ export type PyodideBootFile = {
   name: string;
   /** Reject truncated downloads / HTML error pages. */
   minBytes: number;
+  /** Pinned SHA-256 of the exact file (mirrors scripts/pyodide-assets.json). */
+  sha256: string;
 };
 
 /**
@@ -59,12 +61,36 @@ export type PyodideBootFile = {
  * CDN all use the same names so one list covers all three.
  */
 export const PYODIDE_BOOT_FILES: readonly PyodideBootFile[] = [
-  { name: 'pyodide.mjs', minBytes: 1024 },
-  { name: 'pyodide.js', minBytes: 1024 },
-  { name: 'pyodide-lock.json', minBytes: 1024 },
-  { name: 'pyodide.asm.js', minBytes: 1024 },
-  { name: 'pyodide.asm.wasm', minBytes: 65536 },
-  { name: 'python_stdlib.zip', minBytes: 1024 },
+  {
+    name: 'pyodide.mjs',
+    minBytes: 1024,
+    sha256: '510ca14305230018f50c40fb81be673afd68080e70ce7733fcce6600dd6a1714',
+  },
+  {
+    name: 'pyodide.js',
+    minBytes: 1024,
+    sha256: '7f832a350240263d9946a9c3c877f7bcdab6c37d6dc65f72cd3be5905dca62dd',
+  },
+  {
+    name: 'pyodide-lock.json',
+    minBytes: 1024,
+    sha256: '14d2c2dba101277999e17135e653d8f15389ad1437f53eae213bf0c3cdff723d',
+  },
+  {
+    name: 'pyodide.asm.js',
+    minBytes: 1024,
+    sha256: '356c42f69e1695397e9d8670bd3c2e678248cde76e18bdae1731e848537b47d7',
+  },
+  {
+    name: 'pyodide.asm.wasm',
+    minBytes: 65536,
+    sha256: '54309a5a2cfd757b1f0fdbc9093c92503f7b341500110329d932487183912718',
+  },
+  {
+    name: 'python_stdlib.zip',
+    minBytes: 1024,
+    sha256: '831fd1e535084b972f87c6a35275de3d236efd5166f5e77ce89497710635e73c',
+  },
 ];
 
 /** True when `dir` holds every boot file (bundled VSIX copy or a warm cache). */
@@ -72,11 +98,18 @@ export function isPyodideBundleComplete(
   dir: string,
   exists: (absPath: string) => boolean,
   joinPath: (...parts: string[]) => string,
+  sizeOf?: (absPath: string) => number,
 ): boolean {
   const root = String(dir ?? '').trim();
   if (!root) return false;
   try {
-    return PYODIDE_BOOT_FILES.every((file) => exists(joinPath(root, file.name)));
+    return PYODIDE_BOOT_FILES.every((file) => {
+      const path = joinPath(root, file.name);
+      if (!exists(path)) return false;
+      if (!sizeOf) return true;
+      const size = sizeOf(path);
+      return Number.isFinite(size) && size >= file.minBytes;
+    });
   } catch {
     return false;
   }

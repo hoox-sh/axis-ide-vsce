@@ -214,7 +214,13 @@ import {
   type StartCardId,
   type StartStepState,
 } from './host/start-run';
-import { CONSENT_HOST_KEY, hostedConsentHost, requestHostedConsent } from './host/consent';
+import {
+  CONSENT_HOST_KEY,
+  CSV_CONSENT_PATHS_KEY,
+  hostedConsentHost,
+  requestCsvConsent,
+  requestHostedConsent,
+} from './host/consent';
 import { registerAxisLanguageModelTools } from './lm/register';
 import {
   confirmChoiceAllowsRun,
@@ -237,6 +243,8 @@ export const COMMANDS = {
   pickData: 'axis.pickData',
   debugStart: 'axis.debug.start',
   debugStepBar: 'axis.debug.stepBar',
+  debugContinue: 'axis.debug.continue',
+  debugRunToBar: 'axis.debug.runToBar',
   debugToggleBarBreakpoint: 'axis.debug.toggleBarBreakpoint',
   inspectTrade: 'axis.inspectTrade',
   openWalkthroughFixture: 'axis.openWalkthroughFixture',
@@ -251,6 +259,7 @@ export const COMMANDS = {
   postOpenPreview: 'axis.post.openPreview',
   strategyShow: 'axis.strategy.show',
   strategyCopyCsv: 'axis.strategy.copyCsv',
+  strategyExportCsv: 'axis.strategy.exportCsv',
   logsShow: 'axis.logs.show',
   logsClear: 'axis.logs.clear',
   glyphsShow: 'axis.glyphs.show',
@@ -451,11 +460,16 @@ function readChartPickSettings(): { symbol: string; interval: string; barsPath: 
   return { symbol, interval, barsPath };
 }
 
-async function writeDataPickSettings(settings: readonly DataPickSettingWrite[]): Promise<void> {
-  if (settings.length === 0) return;
-  const target = workspace.workspaceFolders?.length
+/** Workspace target when a folder is open, else user/global. */
+function preferredConfigTarget(): ConfigurationTarget {
+  return workspace.workspaceFolders?.length
     ? ConfigurationTarget.Workspace
     : ConfigurationTarget.Global;
+}
+
+async function writeDataPickSettings(settings: readonly DataPickSettingWrite[]): Promise<void> {
+  if (settings.length === 0) return;
+  const target = preferredConfigTarget();
   for (const write of settings) {
     await workspace.getConfiguration(write.section).update(write.key, write.value, target);
   }
@@ -703,17 +717,37 @@ async function deskSelectCommand(choice: unknown): Promise<void> {
   } catch {
     resolved = 'server';
   }
-  const plan = planDeskSelect(deskSelectArg(choice), {
+  const selectId = deskSelectArg(choice);
+  const plan = planDeskSelect(selectId, {
     localProvisioned: provisioned,
     allowPyodide: settings.allowPyodide === true,
     resolvedEngine: resolved,
   });
   if (plan.writes.length === 0 && !plan.command) return;
-  const target = workspace.workspaceFolders?.length
-    ? ConfigurationTarget.Workspace
-    : ConfigurationTarget.Global;
+  const target = preferredConfigTarget();
   for (const write of plan.writes) {
     await workspace.getConfiguration(write.section).update(write.key, write.value, target);
+  }
+  // A chart's own `barsPath` wins over the Sample/venue settings. Clear it
+  // (and stamp the venue on the doc) so the desk choice actually takes effect.
+  if (selectId === 'sample' || selectId === 'coinbase' || selectId === 'bybit') {
+    const chartUri = activeChartUri() ?? findOpenChartUri();
+    const chartDoc = chartUri ? openChartDocumentData(chartUri) : undefined;
+    if (chartUri && chartDoc) {
+      const nextDoc = applyDataPickToDoc(chartDoc, {
+        barsPath: '',
+        ...(selectId === 'coinbase' || selectId === 'bybit' ? { exchange: selectId } : {}),
+      });
+      try {
+        await workspace.fs.writeFile(
+          chartUri,
+          new TextEncoder().encode(serializeChartDocument(nextDoc)),
+        );
+        applyChartDocumentQuiet(chartUri, nextDoc);
+      } catch (error) {
+        logWarn(`AXIS: could not update chart data source: ${errorMessage(error)}`);
+      }
+    }
   }
   if (plan.command) await commands.executeCommand(plan.command);
   void refreshDesk();
@@ -750,6 +784,14 @@ function findFreeLoopbackPort(): Promise<number> {
   });
 }
 
+/** Child-process environment with AXIS key env vars removed (keys live in SecretStorage). */
+function childProcessEnv(extra?: Record<string, string | undefined>): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  delete env.AXIS_PRO_KEY;
+  delete env.AXIS_WORKER_KEY;
+  return { ...env, ...extra };
+}
+
 /** Build (or rebuild) the sidecar manager from current settings. */
 function ensureLocalEngine(): LocalEngine {
   const settings = readEngineSettings();
@@ -764,7 +806,7 @@ function ensureLocalEngine(): LocalEngine {
     spawn: (command, args, options) => {
       const child = spawnProcess(command, args, {
         ...(options.cwd ? { cwd: options.cwd } : {}),
-        env: { ...process.env, ...options.env },
+        env: childProcessEnv(options.env),
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
       });
@@ -888,7 +930,7 @@ function runProvisionCommand(
   return new Promise((resolve) => {
     const child = spawnProcess(command, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: process.env,
+      env: childProcessEnv(),
       windowsHide: true,
       ...(options?.cwd ? { cwd: options.cwd } : {}),
     });
@@ -1146,8 +1188,9 @@ async function engineSetupCommand(
   }
   report?.('save', 'run');
   const cfg = workspace.getConfiguration('axis.engine');
+  // `local.command` is application-scoped; `mode` follows the workspace when one is open.
   await cfg.update('local.command', result.command, ConfigurationTarget.Global);
-  await cfg.update('mode', 'local', ConfigurationTarget.Global);
+  await cfg.update('mode', 'local', preferredConfigTarget());
   refreshEngineStatusBar();
   void refreshDesk();
   report?.('save', 'ok');
@@ -1175,6 +1218,53 @@ async function rememberConsentHost(host: string): Promise<void> {
   } catch {
     // Best-effort: a failed write only means the next run asks again.
   }
+}
+
+function consentedCsvPaths(): string[] {
+  try {
+    const raw = extensionContext?.globalState.get<unknown>(CSV_CONSENT_PATHS_KEY);
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+  } catch {
+    return [];
+  }
+}
+
+async function rememberCsvPath(path: string): Promise<void> {
+  const normalized = path.trim();
+  if (!normalized || !extensionContext) return;
+  try {
+    const next = [...new Set([...consentedCsvPaths(), normalized])].slice(-20);
+    await extensionContext.globalState.update(CSV_CONSENT_PATHS_KEY, next);
+  } catch {
+    // Best-effort: a failed write only means the next run asks again.
+  }
+}
+
+function chartBarsPathFromJson(chartJson: string | null | undefined): string {
+  if (typeof chartJson !== 'string' || !chartJson.trim()) return '';
+  const parsed = parseChartDocument(chartJson);
+  return parsed.ok ? parsed.doc.barsPath.trim() : '';
+}
+
+async function ensureCsvConsent(
+  barsPath: string,
+  roots: readonly string[],
+  interactive: boolean,
+): Promise<boolean> {
+  const result = await requestCsvConsent({
+    barsPath,
+    roots,
+    consentedPaths: consentedCsvPaths(),
+    interactive,
+    show: (message, detail, labels) =>
+      Promise.resolve(window.showWarningMessage(message, { modal: true, detail }, ...labels)),
+  });
+  if (result.decision !== 'run') return false;
+  if (result.path && !consentedCsvPaths().includes(result.path)) {
+    await rememberCsvPath(result.path);
+  }
+  return true;
 }
 
 /**
@@ -1215,7 +1305,7 @@ async function applyStartChoice(card: StartCardId, panel: StartPanel): Promise<v
     card,
     {
       update: async (section, key, value) => {
-        await workspace.getConfiguration(section).update(key, value, ConfigurationTarget.Global);
+        await workspace.getConfiguration(section).update(key, value, preferredConfigTarget());
       },
       probe: (url) => probeHost(url, fetch, 8000),
       pyodideBundled: context
@@ -1223,6 +1313,7 @@ async function applyStartChoice(card: StartCardId, panel: StartPanel): Promise<v
             joinPath(context.extensionPath, ...PYODIDE_BUNDLE_PARTS),
             existsSync,
             joinPath,
+            (path) => statSync(path).size,
           )
         : false,
       ...(context ? { setupLocal: (report) => engineSetupCommand(context, report) } : {}),
@@ -1292,7 +1383,7 @@ async function profilerToggleCommand(): Promise<void> {
   try {
     await workspace
       .getConfiguration('axis.profiler')
-      .update('enabled', next, ConfigurationTarget.Global);
+      .update('enabled', next, preferredConfigTarget());
   } catch (e) {
     void window.showErrorMessage(`AXIS profiler: ${errorMessage(e)}`);
     return;
@@ -1478,10 +1569,7 @@ function readLibrariesPath(): string {
 }
 
 async function writeLibrariesPath(picked: string): Promise<void> {
-  const target = workspace.workspaceFolders?.length
-    ? ConfigurationTarget.Workspace
-    : ConfigurationTarget.Global;
-  await workspace.getConfiguration('axis.libraries').update('path', picked, target);
+  await workspace.getConfiguration('axis.libraries').update('path', picked, preferredConfigTarget());
 }
 
 function libraryPathKind(p: string): 'file' | 'folder' | 'missing' {
@@ -1651,6 +1739,8 @@ async function runScriptCore(opts: {
   token?: CancellationToken;
   document?: TextDocument;
   inputs?: Record<string, unknown>;
+  /** True only when the webview's confirm-inputs step was accepted. */
+  inputsConfirmed?: boolean;
   /**
    * Chart-bound source (Apply inputs rerun). Presence is authoritative: the
    * focused editor is never consulted, because a custom chart editor has or
@@ -1683,6 +1773,11 @@ async function runScriptCore(opts: {
     // focused Pine editor. An explicit source is authoritative — we never
     // fall back to an unrelated editor when the chart's script is unreadable.
     let explicit = opts.scriptSource ?? pineCandidateFromDocument(opts.document);
+    // A chart-bound candidate must point at a Pine source. Never let a chart
+    // document turn an arbitrary readable file into script source.
+    if (explicit?.path && !isPineFilePath(explicit.path)) {
+      explicit = { text: '' };
+    }
     const active = explicit ? undefined : pineCandidateFromDocument(window.activeTextEditor?.document);
     // A focused chart is a custom editor: activeTextEditor is undefined. Run the
     // chart's own script instead of failing with "no Pine editor".
@@ -1730,7 +1825,16 @@ async function runScriptCore(opts: {
     const output = runOutput;
     // Capture the script editor/version before the run so a profile can be
     // matched to the exact buffer that was sent (chart tabs take focus).
-    const scriptDoc = opts.document ?? window.activeTextEditor?.document;
+    // Chart-bound runs have no activeTextEditor, so find the open script tab
+    // by path to keep line profiling working.
+    const scriptDoc =
+      opts.document ??
+      window.activeTextEditor?.document ??
+      (pinePath
+        ? workspace.textDocuments.find(
+            (doc) => doc.uri.scheme === 'file' && doc.uri.fsPath === pinePath,
+          )
+        : undefined);
     const scriptVersion = scriptDoc?.version;
 
     if (!chartBound && pinePath) {
@@ -1788,6 +1892,28 @@ async function runScriptCore(opts: {
       return { ok: false, mode, focus, reason: 'aborted', error: 'aborted' };
     }
 
+    // An absolute / out-of-workspace CSV path needs a one-time globalState
+    // approval before its bars can be read and sent to an engine.
+    const barsPathForConsent = chartBarsPathFromJson(chartJson);
+    if (barsPathForConsent) {
+      const roots = [
+        pinePath ? joinPath(pinePath, '..') : undefined,
+        ...(workspace.workspaceFolders?.map((folder) => folder.uri.fsPath) ?? []),
+      ].filter((root): root is string => typeof root === 'string' && root.trim().length > 0);
+      const allowed = await ensureCsvConsent(
+        barsPathForConsent,
+        roots,
+        opts.interactive !== false,
+      );
+      if (!allowed) {
+        output.appendLine('AXIS: Run skipped: external CSV read was not approved.');
+        return { ok: false, mode, focus, reason: 'aborted', error: 'aborted' };
+      }
+    }
+    if (deactivated) {
+      return { ok: false, mode, focus, reason: 'aborted', error: 'aborted' };
+    }
+
     const signal = beginCommandAbort();
     myGen = runGuard.bump();
     markedRunning = true;
@@ -1814,6 +1940,7 @@ async function runScriptCore(opts: {
       signal,
       chartDir: pinePath ? joinPath(pinePath, '..') : undefined,
       workspaceRoot: workspace.workspaceFolders?.[0]?.uri.fsPath,
+      workspaceRoots: workspace.workspaceFolders?.map((folder) => folder.uri.fsPath),
       scriptSource: script,
     });
     if (deactivated) {
@@ -1836,10 +1963,10 @@ async function runScriptCore(opts: {
     // acknowledgement before a plain run. The Apply path (chart.applyInputs)
     // already passed confirmation in the webview and sends opts.inputs, so it
     // skips the modal. Anything other than 'Run' aborts before any engine call.
-    if (opts.inputs === undefined) {
+    if (opts.inputs === undefined || opts.inputsConfirmed !== true) {
       const allowed = await allowConfirmedRun(
         script,
-        ctx.inputs,
+        opts.inputs ?? ctx.inputs,
         opts.interactive !== false,
       );
       if (!allowed) {
@@ -1876,14 +2003,8 @@ async function runScriptCore(opts: {
 
     const deps: RunDeps = {
       secrets: {
-        getProKey: async () => {
-          const k = await secretStore.getProKey();
-          return k || (process.env.AXIS_PRO_KEY || undefined);
-        },
-        getWorkerKey: async () => {
-          const k = await secretStore.getWorkerKey();
-          return k || (process.env.AXIS_WORKER_KEY || undefined);
-        },
+        getProKey: async () => secretStore.getProKey(),
+        getWorkerKey: async () => secretStore.getWorkerKey(),
       },
       endpoint,
       allowRemote: settings.allowRemote,
@@ -2008,6 +2129,38 @@ async function runScriptCore(opts: {
   }
 }
 
+/** Prompt for a bar index and seek the active bar-debug session to it. */
+async function debugRunToBarCommand(): Promise<void> {
+  if (!barDebug) return;
+  const session = barDebug.session();
+  const current = session?.currentBar ?? 0;
+  const last = Math.max(0, (session?.barCount ?? 1) - 1);
+  const raw = await window.showInputBox({
+    title: 'Run to Bar',
+    prompt: 'Bar index (0-based)',
+    value: String(Math.min(current + 1, last)),
+    ignoreFocusOut: true,
+    validateInput: (value) => {
+      const text = value.trim();
+      if (!/^\d+$/.test(text)) return 'Enter a non-negative whole number.';
+      const n = Number(text);
+      return Number.isSafeInteger(n) ? null : 'Bar index is too large.';
+    },
+  });
+  if (raw === undefined) return;
+  const target = Number(raw.trim());
+  if (!Number.isSafeInteger(target) || target < 0) return;
+  await barDebug.runToBar(target);
+}
+
+/** Normalize `command:axis.inspectTrade?[3]` / numeric / string args. */
+function parseBarIndexArg(raw: unknown): number | undefined {
+  const value = Array.isArray(raw) && raw.length === 1 ? raw[0] : raw;
+  if (typeof value === 'number' && Number.isFinite(value)) return Math.trunc(value);
+  if (typeof value === 'string' && /^\d+$/.test(value.trim())) return Number(value.trim());
+  return undefined;
+}
+
 /** Trust-the-trade: seek last/selected trade bar and return a scrubbed inspect payload. */
 async function inspectTradeCommand(barIndexArg?: unknown): Promise<Record<string, unknown>> {
   const lasts = listLastChartFulls();
@@ -2016,10 +2169,11 @@ async function inspectTradeCommand(barIndexArg?: unknown): Promise<Record<string
   const lookahead = latest?.payload.lookahead;
   const adapterRaw = workspace.getConfiguration('axis.debug').get<string>('adapter', 'inline');
   const adapter = adapterRaw === 'executable' ? 'executable' : 'inline';
+  const requestedBar = parseBarIndexArg(barIndexArg);
 
-  if (typeof barIndexArg === 'number' && Number.isFinite(barIndexArg)) {
-    rememberSelectedBar(Math.trunc(barIndexArg), { strategy });
-    await barDebug?.seekToBar(Math.trunc(barIndexArg));
+  if (requestedBar !== undefined) {
+    rememberSelectedBar(requestedBar, { strategy });
+    await barDebug?.seekToBar(requestedBar);
   } else {
     const last = lastSelectedTrade();
     if (!last) {
@@ -2140,6 +2294,44 @@ async function copyStrategyCsvCommand(): Promise<void> {
   } catch (error) {
     logWarn(`AXIS: clipboard write failed: ${String(error)}`);
     void window.showErrorMessage('AXIS: could not write the trades CSV to the clipboard.');
+  }
+}
+
+/** Write the latest strategy trades to a user-chosen CSV file. */
+async function exportStrategyCsvCommand(): Promise<void> {
+  const { strategy } = getLatestRunResults();
+  const trades = strategy?.trades ?? [];
+  if (trades.length === 0) {
+    void window.showInformationMessage(
+      'AXIS: no strategy trades to export yet — run a strategy first.',
+    );
+    return;
+  }
+  const folder = workspace.workspaceFolders?.[0];
+  const defaultUri = folder ? Uri.joinPath(folder.uri, 'strategy-trades.csv') : undefined;
+  let target: Uri | undefined;
+  try {
+    target = await window.showSaveDialog({
+      title: 'Export Strategy Trades as CSV',
+      defaultUri,
+      filters: { CSV: ['csv'] },
+      saveLabel: 'Export',
+    });
+  } catch (error) {
+    logWarn(`AXIS: save dialog failed: ${String(error)}`);
+    void window.showErrorMessage('AXIS: could not open the save dialog.');
+    return;
+  }
+  if (!target) return;
+  const csv = strategyTradesCsv(trades);
+  try {
+    await workspace.fs.writeFile(target, new TextEncoder().encode(csv));
+    void window.showInformationMessage(
+      `AXIS: exported ${trades.length} trade${trades.length === 1 ? '' : 's'} to ${target.fsPath}.`,
+    );
+  } catch (error) {
+    logWarn(`AXIS: strategy CSV export failed: ${String(error)}`);
+    void window.showErrorMessage('AXIS: could not write the trades CSV.');
   }
 }
 
@@ -2695,7 +2887,7 @@ export function activate(context: ExtensionContext): void {
       onStopRun: () => {
         stopRunCommand();
       },
-      onApplyInputs: (titleMap, chartDoc) => {
+      onApplyInputs: (titleMap, chartDoc, confirmed) => {
         // Chart-bound rerun: the chart editor is focused, so the active-editor
         // path would find no Pine document. Resolve this chart's script and
         // serialize THIS chart so bars/seriesKey come from the same document.
@@ -2710,6 +2902,7 @@ export function activate(context: ExtensionContext): void {
           focus: false,
           showErrors: true,
           inputs: titleMap,
+          inputsConfirmed: confirmed,
           scriptSource: chartScriptCandidate(chartDoc),
           chartJson,
         });
@@ -2726,6 +2919,7 @@ export function activate(context: ExtensionContext): void {
       onDidSaveChart: () => {
         void refreshDesk();
       },
+      ensureCsvConsent: (barsPath, roots) => ensureCsvConsent(barsPath, roots, true),
       profiler,
     }),
   );
@@ -2746,8 +2940,18 @@ export function activate(context: ExtensionContext): void {
     ),
     commands.registerCommand(COMMANDS.debugStart, () => {
       const doc = window.activeTextEditor?.document;
-      const pinePath =
+      let pinePath =
         doc && doc.uri.scheme === 'file' && isPineFilePath(doc.uri.fsPath) ? doc.uri.fsPath : '';
+      if (!pinePath) {
+        // A focused chart is a custom editor (no activeTextEditor); resolve
+        // its coupled Pine source so the stack frame names the right script.
+        const chartUri = activeChartUri();
+        const chartDoc = chartUri ? openChartDocumentData(chartUri) : undefined;
+        if (chartUri && chartDoc) {
+          const source = resolveChartScriptSource(chartDoc, chartUri.fsPath);
+          if (source && isPineFilePath(source.path)) pinePath = source.path;
+        }
+      }
       if (pinePath) {
         const last = lastBarDebugLaunch();
         rememberBarDebugLaunch({
@@ -2760,12 +2964,14 @@ export function activate(context: ExtensionContext): void {
       return barDebug?.start();
     }),
     commands.registerCommand(COMMANDS.debugStepBar, () => barDebug?.stepBar()),
+    commands.registerCommand(COMMANDS.debugContinue, () => barDebug?.continueRun()),
+    commands.registerCommand(COMMANDS.debugRunToBar, () => debugRunToBarCommand()),
     commands.registerCommand(COMMANDS.debugToggleBarBreakpoint, () => {
       const session = barDebug?.session();
-      if (!session) return false;
-      // Route through the handle so executable adapter mode shows the info
-      // message instead of toggling the orphaned in-process session.
-      return barDebug?.toggleBarBreakpoint(session.currentBar) ?? false;
+      // Route through the handle even when no in-process session exists so
+      // executable adapter mode shows the info message instead of silently
+      // returning false.
+      return barDebug?.toggleBarBreakpoint(session?.currentBar ?? 0) ?? false;
     }),
     commands.registerCommand(COMMANDS.openWalkthroughFixture, () =>
       openWalkthroughFixture(context.extensionPath),
@@ -2795,6 +3001,7 @@ export function activate(context: ExtensionContext): void {
     commands.registerCommand(COMMANDS.addTypeDeclarations, () => addTypeDeclarationsCommand()),
     commands.registerCommand(COMMANDS.logsClear, () => clearRunResultLogs()),
     commands.registerCommand(COMMANDS.strategyCopyCsv, () => copyStrategyCsvCommand()),
+    commands.registerCommand(COMMANDS.strategyExportCsv, () => exportStrategyCsvCommand()),
   );
 
   // AXIS IDE statusbar item (HOOX logo) with a click popup.

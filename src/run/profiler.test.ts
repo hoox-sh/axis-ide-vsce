@@ -101,6 +101,19 @@ describe('Profiler', () => {
     expect(prof.engineMs).toBeGreaterThanOrEqual(0);
   });
 
+  test('timeEngine records elapsed when fn throws synchronously', () => {
+    const p = new Profiler(() => true);
+    p.startRun(1, 'run-1');
+    expect(() =>
+      p.timeEngine(() => {
+        throw new Error('sync boom');
+      }),
+    ).toThrow('sync boom');
+    const prof = p.endRun()!;
+    expect(typeof prof.engineMs).toBe('number');
+    expect(prof.engineMs).toBeGreaterThanOrEqual(0);
+  });
+
   test('timePaint/timeDelta/timeStep record ms', async () => {
     const p = new Profiler(() => true);
     p.startRun(1, 'run-1');

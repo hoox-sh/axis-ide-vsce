@@ -2,7 +2,7 @@
   "name": "axis-ide",
   "displayName": "AXIS IDE",
   "description": "AXIS charts for Pine Script and PYNE: run a script beside the editor, paint plots and strategy results, and step bars. Part of the HOOX stack. Depends on PYNE. Unofficial — not affiliated with TradingView, Inc.",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "packageManager": "bun@1.4.4",
   "publisher": "hoox-sh",
   "license": "AGPL-3.0-only",
@@ -70,6 +70,8 @@
     "onCommand:axis.pickData",
     "onCommand:axis.debug.start",
     "onCommand:axis.debug.stepBar",
+    "onCommand:axis.debug.continue",
+    "onCommand:axis.debug.runToBar",
     "onCommand:axis.debug.toggleBarBreakpoint",
     "onCommand:axis.inspectTrade",
     "onCommand:axis.openWalkthroughFixture",
@@ -90,6 +92,7 @@
     "onCommand:axis.post.openPreview",
     "onCommand:axis.strategy.show",
     "onCommand:axis.strategy.copyCsv",
+    "onCommand:axis.strategy.exportCsv",
     "onCommand:axis.logs.show",
     "onCommand:axis.logs.clear",
     "onCommand:axis.glyphs.show",
@@ -239,6 +242,12 @@
         "icon": "$(key)"
       },
       {
+        "command": "axis.secrets.setWorkerKey",
+        "title": "Set Worker API Key",
+        "category": "AXIS",
+        "icon": "$(key)"
+      },
+      {
         "command": "axis.secrets.clear",
         "title": "Clear Stored Secrets",
         "category": "AXIS",
@@ -273,6 +282,18 @@
         "title": "Step Bar",
         "category": "AXIS",
         "icon": "$(debug-step-over)"
+      },
+      {
+        "command": "axis.debug.continue",
+        "title": "Continue to Breakpoint",
+        "category": "AXIS",
+        "icon": "$(debug-continue)"
+      },
+      {
+        "command": "axis.debug.runToBar",
+        "title": "Run to Bar…",
+        "category": "AXIS",
+        "icon": "$(debug-step-into)"
       },
       {
         "command": "axis.debug.toggleBarBreakpoint",
@@ -355,6 +376,12 @@
         "title": "Copy Strategy Trades as CSV",
         "category": "AXIS",
         "icon": "$(copy)"
+      },
+      {
+        "command": "axis.strategy.exportCsv",
+        "title": "Export Strategy Trades as CSV…",
+        "category": "AXIS",
+        "icon": "$(save-as)"
       },
       {
         "command": "axis.logs.show",
@@ -545,6 +572,11 @@
           "command": "axis.strategy.copyCsv",
           "when": "view == axis.strategy",
           "group": "navigation@1"
+        },
+        {
+          "command": "axis.strategy.exportCsv",
+          "when": "view == axis.strategy",
+          "group": "navigation@2"
         }
       ],
       "explorer/context": [
@@ -574,6 +606,12 @@
         },
         {
           "command": "axis.debug.stepBar"
+        },
+        {
+          "command": "axis.debug.continue"
+        },
+        {
+          "command": "axis.debug.runToBar"
         },
         {
           "command": "axis.debug.toggleBarBreakpoint"
@@ -618,6 +656,9 @@
         },
         {
           "command": "axis.strategy.copyCsv"
+        },
+        {
+          "command": "axis.strategy.exportCsv"
         },
         {
           "command": "axis.logs.show"
@@ -1081,12 +1122,13 @@
           "axis.engine.endpoint": {
             "type": "string",
             "default": "https://pynescript.online",
-            "markdownDescription": "PYNE Pro / engine base URL (no `/run` suffix). Defaults to the hosted `pynescript.online` endpoint, which is keyless (`X-AXIS-Client: ide`). The official host is always allowed; other remote URLs require `#axis.engine.allowRemoteEndpoint#`."
+            "markdownDescription": "PYNE Pro / engine base URL (no `/run` suffix). Defaults to the hosted `pynescript.online` endpoint, which is keyless (`X-AXIS-Client: ide`). The official host is always allowed; other remote URLs require `#axis.engine.allowRemoteEndpoint#`. Non-loopback endpoints must use `https:` so key material is never sent in cleartext."
           },
           "axis.engine.local.command": {
             "type": "string",
             "default": "pyne-backend",
-            "markdownDescription": "Command for the managed local engine. Defaults to the `pyne-backend` console script from the `hoox-pyne-backend` wheel. For a checkout, use `python3` with args `-m backend`."
+            "scope": "application",
+            "markdownDescription": "Command for the managed local engine. Defaults to the `pyne-backend` console script from the `hoox-pyne-backend` wheel. For a checkout, use `python3` with args `-m backend`. Application scope only — a workspace cannot override the spawned command."
           },
           "axis.engine.local.args": {
             "type": "array",
@@ -1094,22 +1136,26 @@
               "type": "string"
             },
             "default": [],
-            "markdownDescription": "Arguments passed to `#axis.engine.local.command#`. Example for a checkout: `[\"-m\", \"backend\"]`."
+            "scope": "application",
+            "markdownDescription": "Arguments passed to `#axis.engine.local.command#`. Example for a checkout: `[\"-m\", \"backend\"]`. Application scope only."
           },
           "axis.engine.local.cwd": {
             "type": "string",
             "default": "",
-            "markdownDescription": "Working directory for the local engine (repo checkout). Empty runs from the extension host cwd."
+            "scope": "application",
+            "markdownDescription": "Working directory for the local engine (repo checkout). Empty runs from the extension host cwd. Application scope only."
           },
           "axis.engine.local.python": {
             "type": "string",
             "default": "python3",
-            "markdownDescription": "Python 3.10–3.13 executable used by **AXIS: Install Local Engine** to create the extension-owned venv under `globalStorage/pyne-engine`. Ignored once `axis.engine.local.command` points at an installed backend."
+            "scope": "application",
+            "markdownDescription": "Python 3.10–3.13 executable used by **AXIS: Install Local Engine** to create the extension-owned venv under `globalStorage/pyne-engine`. Ignored once `axis.engine.local.command` points at an installed backend. Application scope only."
           },
           "axis.engine.local.package": {
             "type": "string",
             "default": "hoox-pyne-backend",
-            "markdownDescription": "pip package spec installed by **AXIS: Install Local Engine**. Use a local path, wheel, or private-index spec when `hoox-pyne-backend` is not on the default index (for example `/path/to/pynescript/packages/backend`)."
+            "scope": "application",
+            "markdownDescription": "pip package spec installed by **AXIS: Install Local Engine**. Use a local path, wheel, or private-index spec when `hoox-pyne-backend` is not on the default index (for example `/path/to/pynescript/packages/backend`). Application scope only."
           },
           "axis.engine.local.allowDownload": {
             "type": "boolean",
@@ -1130,7 +1176,8 @@
           "axis.engine.pyodideWheelUrl": {
             "type": "string",
             "default": "",
-            "markdownDescription": "Optional `https://` or `file://` URL (or filesystem path) of a trusted `hoox-pyne` / pynescript `py3-none-any` wheel for Pyodide micropip. Empty uses `media/pyodide/` then sibling `pynescript/dist`. Wasm is never this setting."
+            "scope": "application",
+            "markdownDescription": "Optional `https://` or `file://` URL (or filesystem path) of a trusted `hoox-pyne` / pynescript `py3-none-any` wheel for Pyodide micropip. Empty uses `media/pyodide/` then sibling `pynescript/dist`. Wasm is never this setting. Application scope only — a workspace cannot substitute the wheel."
           },
           "axis.chart.historyBars": {
             "type": "number",

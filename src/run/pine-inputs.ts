@@ -119,12 +119,67 @@ const OPTIONS_POSITIONAL: readonly string[] = [
   'active',
 ];
 
+/**
+ * Strip Pine comments without touching string literals. Keeps newlines so
+ * line-oriented declaration parsing stays aligned. Handles escaped quotes and
+ * escaped backslashes correctly (e.g. `"C:\\"` ends at the closing quote).
+ */
 function stripNoise(script: string): string {
-  return String(script ?? '')
-    .replace(/\r\n/g, '\n')
-    .replace(/\/\/@version\s*=\s*\d+/g, '')
-    .replace(/\/\/[^\n]*/g, '')
-    .replace(/\/\*[\s\S]*?\*\//g, '');
+  const src = String(script ?? '').replace(/\r\n/g, '\n');
+  let out = '';
+  let quote: string | null = null;
+  let lineComment = false;
+  let blockComment = false;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (c === undefined) break;
+    const next = src[i + 1];
+    if (lineComment) {
+      if (c === '\n') {
+        lineComment = false;
+        out += '\n';
+      }
+      continue;
+    }
+    if (blockComment) {
+      if (c === '*' && next === '/') {
+        blockComment = false;
+        i += 1;
+        continue;
+      }
+      if (c === '\n') out += '\n';
+      continue;
+    }
+    if (quote) {
+      out += c;
+      if (c === '\\') {
+        if (next !== undefined) {
+          out += next;
+          i += 1;
+        }
+        continue;
+      }
+      if (c === quote) quote = null;
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      quote = c;
+      out += c;
+      continue;
+    }
+    if (c === '/' && next === '/') {
+      lineComment = true;
+      i += 1;
+      continue;
+    }
+    if (c === '/' && next === '*') {
+      blockComment = true;
+      i += 1;
+      continue;
+    }
+    out += c;
+  }
+  return out;
 }
 
 function unquote(raw: string): string {
@@ -140,10 +195,19 @@ function isQuoted(raw: string): boolean {
 function matchingParen(src: string, openIndex: number): number {
   let depth = 0;
   let quote: string | null = null;
+  let escaped = false;
   for (let i = openIndex; i < src.length; i++) {
     const c = src[i];
     if (quote) {
-      if (c === quote && src[i - 1] !== '\\') quote = null;
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (c === '\\') {
+        escaped = true;
+        continue;
+      }
+      if (c === quote) quote = null;
       continue;
     }
     if (c === '"' || c === "'") {
@@ -165,11 +229,20 @@ function splitArgs(inner: string): string[] {
   let depth = 0;
   let bracket = 0;
   let quote: string | null = null;
+  let escaped = false;
   for (let i = 0; i < inner.length; i++) {
     const c = inner[i];
     if (quote) {
       cur += c;
-      if (c === quote && inner[i - 1] !== '\\') quote = null;
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (c === '\\') {
+        escaped = true;
+        continue;
+      }
+      if (c === quote) quote = null;
       continue;
     }
     if (c === '"' || c === "'") {
@@ -397,8 +470,10 @@ function parseOptionsList(raw: string): string[] | undefined {
   if (!list) return undefined;
   const out: string[] = [];
   for (const part of splitArgs(list[1] ?? '')) {
-    const text = unquote(part.trim());
-    if (text) out.push(text);
+    const trimmed = part.trim();
+    const text = unquote(trimmed);
+    // Preserve an explicit empty-string option (options=["", "a"]).
+    if (text || isQuoted(trimmed)) out.push(text);
   }
   return out.length > 0 ? out : undefined;
 }
@@ -438,7 +513,8 @@ function parseInputCall(
   if (close < 0) return null;
   const rawArgs = splitArgs(text.slice(open + 1, close));
   const entries = rawArgs.map((arg) => {
-    const named = /^([A-Za-z_]\w*)\s*=\s*(.+)$/.exec(arg);
+    // `==` is a comparison expression, not a named argument.
+    const named = /^([A-Za-z_]\w*)\s*=(?!=)\s*(.+)$/.exec(arg);
     return named ? { key: named[1]!, raw: named[2]!.trim() } : { key: null, raw: arg };
   });
   const positionals = entries.filter((entry) => entry.key === null).map((entry) => entry.raw);
@@ -620,7 +696,7 @@ function coerceOverride(decl: PineInputDecl, value: unknown): Scalar | undefined
 function applyOverrides(decls: PineInputDecl[], overrides?: Record<string, unknown>): void {
   if (!overrides) return;
   for (const decl of decls) {
-    if (!(decl.title in overrides)) continue;
+    if (!Object.hasOwn(overrides, decl.title)) continue;
     const next = coerceOverride(decl, overrides[decl.title]);
     if (next === undefined) continue;
     decl.value = next;

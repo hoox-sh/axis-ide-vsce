@@ -83,6 +83,8 @@ const SAMPLES: { [K in MessageType]: PayloadByType[K] } = {
   },
   [VIEW_TO_HOST.DrawingSetTool]: { tool: 'trendline' },
   [VIEW_TO_HOST.DrawingCommit]: { id: 'd1', points: [[0, 1]] },
+  [VIEW_TO_HOST.DrawingDelete]: { id: 'd1' },
+  [VIEW_TO_HOST.DrawingClear]: {},
   [VIEW_TO_HOST.ChartRequestReload]: {},
   [VIEW_TO_HOST.ChartApplyInputs]: { inputs: [{ id: 'input-0-length', value: 14 }] },
   [VIEW_TO_HOST.ResultsFocus]: { runId: 'r1' },
@@ -114,7 +116,7 @@ describe('axis.webview.v1 protocol', () => {
   test('ALL_MESSAGE_TYPES matches frozen design §6 golden list', () => {
     expect([...ALL_MESSAGE_TYPES].sort()).toEqual([...SECTION_6_MESSAGE_TYPES].sort());
     expect(new Set(ALL_MESSAGE_TYPES).size).toBe(ALL_MESSAGE_TYPES.length);
-    expect(ALL_MESSAGE_TYPES.length).toBe(24);
+    expect(ALL_MESSAGE_TYPES.length).toBe(26);
   });
 
   test('round-trip encode→decode for every message type', () => {
@@ -154,6 +156,30 @@ describe('axis.webview.v1 protocol', () => {
     expect(env.id).toBeUndefined();
     expect(env.ts).toBeGreaterThanOrEqual(before);
     expect(env.ts).toBeLessThanOrEqual(after);
+  });
+
+  test('chart.applyInputs carries an optional boolean confirmed flag', () => {
+    const yes = decode(
+      encode(VIEW_TO_HOST.ChartApplyInputs, {
+        inputs: [{ id: 'input-0', value: 1 }],
+        confirmed: true,
+      }),
+    );
+    expect(yes.ok).toBe(true);
+    if (yes.ok) {
+      expect(yes.envelope.payload).toEqual({
+        inputs: [{ id: 'input-0', value: 1 }],
+        confirmed: true,
+      });
+    }
+    const bad = decode({
+      v: PROTOCOL_VERSION,
+      type: VIEW_TO_HOST.ChartApplyInputs,
+      payload: { inputs: [], confirmed: 'yes' },
+      ts: 1,
+    });
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.error.message).toContain('confirmed');
   });
 
   test('chart.applyInputs accepts an empty array and cleans entries', () => {
@@ -742,6 +768,12 @@ describe('decode reject paths', () => {
       { type: VIEW_TO_HOST.DrawingSetTool, payload: { tool: 1 }, tip: 'tool' },
       { type: VIEW_TO_HOST.DrawingCommit, payload: null, tip: 'object' },
       { type: VIEW_TO_HOST.DrawingCommit, payload: [], tip: 'object' },
+      { type: VIEW_TO_HOST.DrawingDelete, payload: null, tip: 'object' },
+      { type: VIEW_TO_HOST.DrawingDelete, payload: {}, tip: 'id' },
+      { type: VIEW_TO_HOST.DrawingDelete, payload: { id: '   ' }, tip: 'id' },
+      { type: VIEW_TO_HOST.DrawingDelete, payload: { id: 'x'.repeat(201) }, tip: '200' },
+      { type: VIEW_TO_HOST.DrawingClear, payload: null, tip: 'object' },
+      { type: VIEW_TO_HOST.DrawingClear, payload: { extra: true }, tip: 'empty' },
       { type: VIEW_TO_HOST.ChartRequestReload, payload: null, tip: 'object' },
       { type: VIEW_TO_HOST.ChartRequestReload, payload: [], tip: 'object' },
       { type: VIEW_TO_HOST.ChartRequestReload, payload: { x: 1 }, tip: 'empty' },
@@ -787,10 +819,14 @@ describe('decode reject paths', () => {
       },
       { type: HOST_TO_VIEW.ChartDebugCursor, payload: null, tip: 'object' },
       { type: HOST_TO_VIEW.ChartDebugCursor, payload: {}, tip: 'barIndex' },
+      { type: HOST_TO_VIEW.ChartDebugCursor, payload: { barIndex: -1 }, tip: 'barIndex' },
+      { type: HOST_TO_VIEW.ChartDebugCursor, payload: { barIndex: 1.5 }, tip: 'barIndex' },
       { type: VIEW_TO_HOST.ChartBarBreakpoint, payload: null, tip: 'object' },
       { type: VIEW_TO_HOST.ChartBarBreakpoint, payload: { barIndex: 'x' }, tip: 'barIndex' },
+      { type: VIEW_TO_HOST.ChartBarBreakpoint, payload: { barIndex: -1 }, tip: 'barIndex' },
       { type: VIEW_TO_HOST.ChartSelectTrade, payload: null, tip: 'object' },
       { type: VIEW_TO_HOST.ChartSelectTrade, payload: { barIndex: 'x' }, tip: 'barIndex' },
+      { type: VIEW_TO_HOST.ChartSelectTrade, payload: { barIndex: 1.5 }, tip: 'barIndex' },
       { type: VIEW_TO_HOST.ResultsFocus, payload: null, tip: 'object' },
       { type: VIEW_TO_HOST.ResultsFocus, payload: { runId: 1 }, tip: 'runId' },
       { type: VIEW_TO_HOST.ResultsReady, payload: null, tip: 'object' },

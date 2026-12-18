@@ -215,10 +215,22 @@ function sameBarFillEcho(
  * echo on the event's own bar marks a fill. `close_all` is a placement-side
  * marker; the executed close arrives as a separate `close` fill event.
  */
+function idPrefixes(id: string): string[] {
+  if (!id) return [];
+  const parts = id.split(':');
+  const out: string[] = [];
+  for (let i = 1; i < parts.length; i++) out.push(parts.slice(0, i).join(':'));
+  return out;
+}
+
 function markFillIndices(events: Record<string, unknown>[], lastBar?: number): Set<number> {
   const fills = new Set<number>();
-  const hasFillEcho = events.some((event) => event != null && isFillEcho(event));
-  if (!hasFillEcho) {
+  const echoes: Array<{ index: number; event: Record<string, unknown> }> = [];
+  for (let i = 0; i < events.length; i++) {
+    const event = events[i];
+    if (event && isFillEcho(event)) echoes.push({ index: i, event });
+  }
+  if (echoes.length === 0) {
     for (let i = 0; i < events.length; i++) {
       const event = events[i];
       if (!event) continue;
@@ -229,6 +241,55 @@ function markFillIndices(events: Record<string, unknown>[], lastBar?: number): S
     }
     return fills;
   }
+  // Index fill echoes once so matching an exit does not rescan every later event.
+  const byExactId = new Map<string, Array<{ index: number; event: Record<string, unknown> }>>();
+  const byIdPrefix = new Map<string, Array<{ index: number; event: Record<string, unknown> }>>();
+  const byFillComment = new Map<
+    string,
+    Array<{ index: number; event: Record<string, unknown> }>
+  >();
+  for (const echo of echoes) {
+    const id = eventId(echo.event);
+    if (id) {
+      const exact = byExactId.get(id);
+      if (exact) exact.push(echo);
+      else byExactId.set(id, [echo]);
+      for (const prefix of idPrefixes(id)) {
+        const list = byIdPrefix.get(prefix);
+        if (list) list.push(echo);
+        else byIdPrefix.set(prefix, [echo]);
+      }
+    }
+    const comment = typeof echo.event.comment === 'string' ? echo.event.comment.trim().toLowerCase() : '';
+    if (comment) {
+      const list = byFillComment.get(comment);
+      if (list) list.push(echo);
+      else byFillComment.set(comment, [echo]);
+    }
+  }
+  const candidatesFor = (exit: Record<string, unknown>): Array<{ index: number; event: Record<string, unknown> }> => {
+    const out: Array<{ index: number; event: Record<string, unknown> }> = [];
+    const seen = new Set<number>();
+    const add = (list: Array<{ index: number; event: Record<string, unknown> }> | undefined): void => {
+      if (!list) return;
+      for (const entry of list) {
+        if (seen.has(entry.index)) continue;
+        seen.add(entry.index);
+        out.push(entry);
+      }
+    };
+    const exitId = eventId(exit);
+    if (exitId) {
+      add(byExactId.get(exitId));
+      add(byIdPrefix.get(exitId));
+      for (const prefix of idPrefixes(exitId)) add(byExactId.get(prefix));
+    } else {
+      add(byExactId.get('close:close'));
+    }
+    const exitComment = typeof exit.comment === 'string' ? exit.comment.trim() : '';
+    if (exitComment) add(byFillComment.get(`fill:${exitComment}`.toLowerCase()));
+    return out;
+  };
   for (let i = 0; i < events.length; i++) {
     const event = events[i];
     if (!event) continue;
@@ -241,11 +302,13 @@ function markFillIndices(events: Record<string, unknown>[], lastBar?: number): S
     if (kind !== 'exit' && kind !== 'close') continue;
     let owns = false;
     let onOwnBar = false;
-    for (let j = i + 1; j < events.length; j++) {
-      const later = events[j];
-      if (later && echoBelongsToExit(later, event)) {
-        owns = true;
-        if (sameBar(later, event)) onOwnBar = true;
+    for (const candidate of candidatesFor(event)) {
+      if (candidate.index <= i) continue;
+      if (!echoBelongsToExit(candidate.event, event)) continue;
+      owns = true;
+      if (sameBar(candidate.event, event)) {
+        onOwnBar = true;
+        break;
       }
     }
     if (!owns) {
@@ -350,6 +413,7 @@ export function extractStrategy(raw: Record<string, unknown>): StrategyReport | 
     const rawCount = num(raw.count);
     const lastBar = rawCount !== null && rawCount > 0 ? Math.floor(rawCount) - 1 : undefined;
     const fillIndices = markFillIndices(events, lastBar);
+    const hasFillEcho = events.some((event) => event != null && isFillEcho(event));
     const trades: StrategyTrade[] = [];
     for (let i = 0; i < events.length; i++) {
       if (!fillIndices.has(i)) continue;
@@ -372,7 +436,7 @@ export function extractStrategy(raw: Record<string, unknown>): StrategyReport | 
       if (time !== undefined) trade.time = time;
       const barIndex = num(entry.bar_index) ?? num(entry.barIndex);
       if (barIndex !== null) trade.barIndex = barIndex;
-      const echo = sameBarFillEcho(events, i, entry);
+      const echo = hasFillEcho ? sameBarFillEcho(events, i, entry) : undefined;
       const price = priceFromEvent(entry, echo);
       if (price !== undefined) trade.price = price;
       const comment = typeof entry.comment === 'string' ? entry.comment : '';

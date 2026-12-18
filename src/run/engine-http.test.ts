@@ -21,9 +21,12 @@ import type { OhlcvBar } from '../host/mock-bars';
 import {
   DEFAULT_ENGINE_ENDPOINT,
   ENGINE_REMOTE_DENIED,
+  ENGINE_REMOTE_HTTPS_REQUIRED,
   MISSING_ENDPOINT_ERROR,
   barsForPine,
   buildRunBody,
+  combineAbortSignals,
+  combineAbortSignalsWithCleanup,
   mapEngineResponse,
   mapToWorkerTimeframe,
   postEngineRun,
@@ -540,6 +543,65 @@ describe('postEngineRun', () => {
     expect(result.error).toBe(ENGINE_REMOTE_DENIED);
   });
 
+  test('cleartext remote endpoint is rejected before fetch even with allowRemote', async () => {
+    let called = false;
+    const fetchImpl: FetchLike = async () => {
+      called = true;
+      return { ok: true, status: 200, text: async () => '{}' };
+    };
+    const result = await postEngineRun({
+      endpoint: 'http://api.example.test',
+      script: 'x',
+      bars: SAMPLE_BARS,
+      mode: 'auto',
+      apiKey: 'pyn_abcdefghijklmnopqrstuvwxyz0123456789',
+      allowRemote: true,
+      fetchImpl,
+    });
+    expect(called).toBe(false);
+    expect(result.status).toBe('error');
+    expect(result.error).toBe(ENGINE_REMOTE_HTTPS_REQUIRED);
+  });
+
+  test('cleartext official endpoint is rejected before fetch', async () => {
+    let called = false;
+    const fetchImpl: FetchLike = async () => {
+      called = true;
+      return { ok: true, status: 200, text: async () => '{}' };
+    };
+    const result = await postEngineRun({
+      endpoint: 'http://pynescript.online',
+      script: 'x',
+      bars: SAMPLE_BARS,
+      mode: 'auto',
+      apiKey: 'pyn_abcdefghijklmnopqrstuvwxyz0123456789',
+      fetchImpl,
+    });
+    expect(called).toBe(false);
+    expect(result.status).toBe('error');
+    expect(result.error).toBe(ENGINE_REMOTE_HTTPS_REQUIRED);
+  });
+
+  test('malformed remote URL with allowRemote is rejected as cleartext', async () => {
+    let called = false;
+    const fetchImpl: FetchLike = async () => {
+      called = true;
+      return { ok: true, status: 200, text: async () => '{}' };
+    };
+    const result = await postEngineRun({
+      endpoint: 'http://[',
+      script: 'x',
+      bars: SAMPLE_BARS,
+      mode: 'auto',
+      apiKey: 'pyn_abcdefghijklmnopqrstuvwxyz0123456789',
+      allowRemote: true,
+      fetchImpl,
+    });
+    expect(called).toBe(false);
+    expect(result.status).toBe('error');
+    expect(result.error).toBe(ENGINE_REMOTE_HTTPS_REQUIRED);
+  });
+
   test('malformed endpoint URL is rejected by the loopback gate', async () => {
     let called = false;
     const fetchImpl: FetchLike = async () => {
@@ -931,5 +993,50 @@ describe('postEngineRun', () => {
 
   test('barsForPine returns [] for non-array', () => {
     expect(barsForPine(null as unknown as OhlcvBar[])).toEqual([]);
+  });
+
+  test('mapEngineResponse caps oversized plots, events, drawings, and series arrays', () => {
+    const series: Record<string, unknown> = { huge: new Array(10_005).fill(1) };
+    for (let i = 0; i < 2100; i++) series[`s${i}`] = [1, 2];
+    const mapped = mapEngineResponse({
+      status: 'success',
+      plots: new Array(5005).fill(1),
+      events: new Array(10_005).fill({ kind: 'entry' }),
+      drawings: new Array(2005).fill({ type: 'line' }),
+      series,
+    });
+    expect(Array.isArray(mapped.plots) && mapped.plots.length).toBe(5000);
+    expect(mapped.events.length).toBe(10_000);
+    expect(Array.isArray(mapped.drawings) && mapped.drawings.length).toBe(2000);
+    expect(Object.keys(mapped.series).length).toBe(2000);
+    expect((mapped.series.s0 as unknown[]).length).toBe(2);
+    expect((mapped.series.huge as unknown[]).length).toBe(10_000);
+  });
+
+  test('combineAbortSignalsWithCleanup propagates and releases listeners', () => {
+    const a = new AbortController();
+    const b = new AbortController();
+    const combined = combineAbortSignalsWithCleanup(a.signal, b.signal);
+    expect(combined.signal?.aborted).toBe(false);
+    b.abort();
+    expect(combined.signal?.aborted).toBe(true);
+    combined.cleanup();
+
+    const c = new AbortController();
+    const d = new AbortController();
+    const second = combineAbortSignalsWithCleanup(c.signal, d.signal);
+    second.cleanup();
+    c.abort();
+    expect(second.signal?.aborted).toBe(false);
+    second.cleanup();
+
+    expect(combineAbortSignals()).toBeUndefined();
+    expect(combineAbortSignals(c.signal)).toBe(c.signal);
+    const already = new AbortController();
+    already.abort();
+    expect(combineAbortSignals(already.signal, d.signal)?.aborted).toBe(true);
+    expect(combineAbortSignalsWithCleanup().signal).toBeUndefined();
+    expect(combineAbortSignalsWithCleanup(c.signal).signal).toBe(c.signal);
+    expect(combineAbortSignalsWithCleanup(already.signal, d.signal).signal?.aborted).toBe(true);
   });
 });

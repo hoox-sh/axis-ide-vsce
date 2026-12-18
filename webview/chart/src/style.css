@@ -244,6 +244,30 @@ body {
   display: none;
 }
 
+.chart-go-to-date__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chart-go-to-date__input {
+  min-width: 0;
+  flex: 1 1 auto;
+  padding: 2px 4px;
+  border: var(--axis-border-w, 1px) solid
+    var(--axis-border, var(--vscode-widget-border, rgba(128, 128, 128, 0.35)));
+  border-radius: var(--axis-radius-chip, 2px);
+  background: var(--axis-input-bg, var(--vscode-input-background, #0c0e14));
+  color: var(--axis-text, var(--vscode-input-foreground, #bfbdb6));
+  font: inherit;
+  font-size: 12px;
+}
+
+.chart-go-to-date__input:focus-visible {
+  outline: 2px solid var(--axis-accent, var(--vscode-focusBorder, #8b9cff));
+  outline-offset: 1px;
+}
+
 /* Drawing tools flyout — a popover menu anchored to the toolbar trigger.
    Pattern per modern-web-guidance `menu`: popover=auto + focusgroup, items
    are menuitemradio (one tool active at a time). Anchor positioning when
@@ -373,6 +397,45 @@ body {
   content: '✓';
   margin-left: auto;
   font-size: 11px;
+}
+
+.chart-drawing-menu__style {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0;
+  padding: 6px 10px;
+  border-top: 1px solid var(--axis-border, var(--vscode-panel-border, #1c2230));
+  border-bottom: 1px solid var(--axis-border, var(--vscode-panel-border, #1c2230));
+}
+
+.chart-drawing-menu__style-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--axis-dim, var(--vscode-descriptionForeground, #9aa3b2));
+}
+
+.chart-drawing-menu__style-row input[type='color'] {
+  width: 34px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--axis-border, var(--vscode-panel-border, #1c2230));
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.chart-drawing-menu__style-row select {
+  min-width: 52px;
+  height: 22px;
+  border: 1px solid var(--axis-border, var(--vscode-panel-border, #1c2230));
+  border-radius: 3px;
+  background: var(--axis-bg-elev, var(--vscode-editorWidget-background, #0a0b10));
+  color: inherit;
+  font: inherit;
 }
 
 .chart-drawing-menu__trigger[aria-expanded='true'] {
@@ -563,6 +626,37 @@ body {
 .drawing-overlay__draft {
   fill: var(--vscode-charts-orange, #ce9178);
   stroke: none;
+}
+
+.drawing-overlay__measure-box {
+  fill: color-mix(in oklch, var(--axis-accent, #8b9cff) 12%, transparent);
+  stroke: var(--axis-accent, #8b9cff);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.drawing-overlay__measure-line {
+  stroke: var(--axis-accent, #8b9cff);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.drawing-overlay__measure-label-bg {
+  fill: color-mix(in oklch, var(--axis-bg-elev, #0a0b10) 92%, transparent);
+  stroke: var(--axis-accent, #8b9cff);
+  stroke-width: 1;
+}
+
+.drawing-overlay__measure-label {
+  fill: var(--axis-text, var(--vscode-editor-foreground, #e8eaee));
+  font-family: var(--axis-font, var(--vscode-font-family, system-ui, sans-serif));
+  font-size: 11px;
+  paint-order: stroke fill;
+  stroke: var(--axis-bg, var(--vscode-editor-background, #030304));
+  stroke-width: 2.5px;
 }
 
 @keyframes axis-run-pulse {

@@ -61,7 +61,7 @@ import {
 } from './chart-document';
 import { applyChartInputs } from './apply-inputs';
 import { resolveChartScriptSource } from '../host/script-source';
-import { appendDrawingToDoc } from './chart-drawings';
+import { appendDrawingToDoc, clearDrawingsFromDoc, removeDrawingFromDoc } from './chart-drawings';
 import {
   ALLOW_PYODIDE_DEFAULT,
   isPyodideAllowed,
@@ -239,7 +239,8 @@ export class AxisChartDocument implements CustomDocument {
     const document = new AxisChartDocument(uri, parsed.doc);
     openChartDocuments.set(uri.toString(), document);
     document.onDidDispose(() => {
-      openChartDocuments.delete(uri.toString());
+      // Delete the *current* URI: Save As retargets the document.
+      openChartDocuments.delete(document.uri.toString());
     });
     return document;
   }
@@ -509,6 +510,7 @@ async function paintHistoryAfterHandshake(
   signal: AbortSignal,
   isDisposed: () => boolean,
   profiler?: Profiler,
+  ensureCsvConsent?: (barsPath: string, roots: readonly string[]) => Promise<boolean>,
 ): Promise<void> {
   const settings = readChartHostSettings();
   const doc = document.documentData;
@@ -528,6 +530,23 @@ async function paintHistoryAfterHandshake(
   }
   for (const folder of workspace.workspaceFolders ?? []) {
     if (folder.uri.scheme === 'file') roots.push(folder.uri.fsPath);
+  }
+
+  if (barsPath && ensureCsvConsent) {
+    const allowed = await ensureCsvConsent(barsPath, roots);
+    if (isDisposed() || signal.aborted) return;
+    if (!allowed) {
+      const message = 'AXIS CSV: external CSV read was not approved.';
+      logError(message);
+      try {
+        void webview.postMessage(
+          encode(HOST_TO_VIEW.HostError, { code: 'HISTORY_FETCH', message }),
+        );
+      } catch {
+        // disposing
+      }
+      return;
+    }
   }
 
   const resolved = await resolveHistoryBars({
@@ -583,6 +602,7 @@ function postHandshake(
     signal?: AbortSignal;
     isDisposed?: () => boolean;
     profiler?: Profiler;
+    ensureCsvConsent?: (barsPath: string, roots: readonly string[]) => Promise<boolean>;
   },
 ): void {
   try {
@@ -607,6 +627,7 @@ function postHandshake(
         opts.signal,
         opts.isDisposed,
         opts?.profiler,
+        opts.ensureCsvConsent,
       );
     }
   } catch {
@@ -636,12 +657,19 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
   private readonly busSub: { dispose(): void };
   private readonly onRequestReload: (() => void) | undefined;
   private readonly onApplyInputs:
-    | ((inputs: Record<string, unknown>, document: AxisChartDocument) => void)
+    | ((
+        inputs: Record<string, unknown>,
+        document: AxisChartDocument,
+        confirmed: boolean,
+      ) => void)
     | undefined;
   private readonly onStopRun: (() => void) | undefined;
   private readonly onBarBreakpoint: ((barIndex: number) => void) | undefined;
   private readonly onSelectTrade: ((barIndex: number) => void) | undefined;
   private readonly onDidSaveChart: ((document: AxisChartDocument) => void) | undefined;
+  private readonly ensureCsvConsent:
+    | ((barsPath: string, roots: readonly string[]) => Promise<boolean>)
+    | undefined;
   private readonly profiler: Profiler | undefined;
 
   constructor(
@@ -654,6 +682,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
     this.onBarBreakpoint = opts?.onBarBreakpoint;
     this.onSelectTrade = opts?.onSelectTrade;
     this.onDidSaveChart = opts?.onDidSaveChart;
+    this.ensureCsvConsent = opts?.ensureCsvConsent;
     this.profiler = opts?.profiler;
     this.busSub = subscribeChartNotify((message) => {
       for (const [panel, meta] of [...this.openPanels]) {
@@ -778,6 +807,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
         signal,
         isDisposed: () => !this.openPanels.has(panel),
         profiler: this.profiler,
+        ensureCsvConsent: this.ensureCsvConsent,
       });
     }
   }
@@ -891,6 +921,28 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
         }
         return;
       }
+      if (result.kind === 'deleteDrawing') {
+        if (disposed) return;
+        try {
+          const next = removeDrawingFromDoc(document.documentData, result.id);
+          if (next) document.update(next);
+        } catch (e) {
+          const message = errorMessage(e);
+          logError(`drawing.delete failed: ${message}`);
+        }
+        return;
+      }
+      if (result.kind === 'clearDrawings') {
+        if (disposed) return;
+        try {
+          const next = clearDrawingsFromDoc(document.documentData);
+          if (next) document.update(next);
+        } catch (e) {
+          const message = errorMessage(e);
+          logError(`drawing.clear failed: ${message}`);
+        }
+        return;
+      }
       if (result.kind === 'applyInputs') {
         if (disposed) return;
         try {
@@ -903,7 +955,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
               logWarn,
             },
           );
-          if (applied.ok) this.onApplyInputs?.(applied.titleMap, document);
+          if (applied.ok) this.onApplyInputs?.(applied.titleMap, document, result.confirmed);
         } catch (e) {
           const message = errorMessage(e);
           logError(`chart.applyInputs failed: ${message}`);
@@ -961,6 +1013,7 @@ class AxisChartEditorProvider implements CustomEditorProvider<AxisChartDocument>
               signal,
               () => disposed || !this.openPanels.has(webviewPanel),
               this.profiler,
+              this.ensureCsvConsent,
             );
           }
         } catch {
@@ -1079,7 +1132,11 @@ export type ChartEditorProviderOptions = {
   /** Optional extra hook after a `chart.requestReload` resume post. */
   onRequestReload?: () => void;
   /** Persist `scripts[].inputs` then re-run with title→value overrides (no Inputs studio). */
-  onApplyInputs?: (inputs: Record<string, unknown>, document: AxisChartDocument) => void;
+  onApplyInputs?: (
+    inputs: Record<string, unknown>,
+    document: AxisChartDocument,
+    confirmed: boolean,
+  ) => void;
   /** Chart Stop control. Caller must use the existing `axis.stopRun` abort, not a second path. */
   onStopRun?: () => void;
   /** Chart-bar breakpoint from webview click (DAP, not a studio). */
@@ -1090,6 +1147,8 @@ export type ChartEditorProviderOptions = {
   onDidSaveChart?: (document: AxisChartDocument) => void;
   /** Shared run profiler for timing chart paint / delta posts. */
   profiler?: Profiler;
+  /** Confirm reading an absolute/out-of-workspace CSV before chart history paint. */
+  ensureCsvConsent?: (barsPath: string, roots: readonly string[]) => Promise<boolean>;
 };
 
 export function registerChartEditorProvider(

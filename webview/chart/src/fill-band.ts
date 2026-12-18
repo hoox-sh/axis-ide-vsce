@@ -264,6 +264,7 @@ class FillBandPaneView implements IPrimitivePaneView {
       const rings: ProjectedRing[] = [];
       for (const ring of segment.rings) {
         const points: ProjectedRing = [];
+        let unmappable = false;
         for (const point of ring) {
           let x: number | null = null;
           let y: number | null = null;
@@ -274,10 +275,15 @@ class FillBandPaneView implements IPrimitivePaneView {
             x = null;
             y = null;
           }
-          if (x === null || y === null || !Number.isFinite(x) || !Number.isFinite(y)) continue;
+          if (x === null || y === null || !Number.isFinite(x) || !Number.isFinite(y)) {
+            // Dropping one corner would turn a ring into a distorted polygon;
+            // skip the whole ring instead.
+            unmappable = true;
+            break;
+          }
           points.push({ x, y });
         }
-        if (points.length >= 3) rings.push(points);
+        if (!unmappable && points.length >= 3) rings.push(points);
       }
       if (rings.length > 0) next.push({ color: segment.color, rings });
     }

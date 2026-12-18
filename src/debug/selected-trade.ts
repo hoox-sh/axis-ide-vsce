@@ -123,10 +123,12 @@ export function matchTradeAtBar(
 }
 
 export function rememberSelectedTrade(next: SelectedTrade): void {
+  const barIndex = finiteNumber(next.barIndex);
+  if (barIndex === undefined) return;
   last = {
-    barIndex: Math.trunc(next.barIndex),
-    selectedAt: next.selectedAt,
-    trade: next.trade,
+    barIndex: Math.trunc(barIndex),
+    selectedAt: finiteNumber(next.selectedAt) ?? Date.now(),
+    trade: scrubTradeSummary(next.trade),
   };
 }
 
@@ -173,8 +175,18 @@ export function seriesSnapshotAtBar(
     const col = series[key];
     if (!Array.isArray(col)) continue;
     const raw = col[i];
-    snapshot[scrubSecrets(key).slice(0, 64)] =
-      typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
+    const safeKey = scrubSecrets(key).slice(0, 64);
+    const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
+    if (safeKey === '__proto__') {
+      Object.defineProperty(snapshot, safeKey, {
+        value,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+    } else {
+      snapshot[safeKey] = value;
+    }
   }
   return { snapshot, truncated };
 }

@@ -268,6 +268,38 @@ describe('Pine input parity — P0-A', () => {
     expect(declared).toHaveLength(1);
     expect(declared[0]?.title).toBe('X');
   });
+
+  test('comments inside strings are preserved; real block/line comments are stripped', () => {
+    const script = [
+      'url = input.string("https://example.com", "URL", confirm=true)',
+      'slash = input.string("a/*b*/c", "Slash")',
+      '/* block',
+      ' comment */',
+      'x = input.int(1, "X") // trailing',
+    ].join('\n');
+    const declared = declarePineInputs(script);
+    expect(declared.find((d) => d.title === 'URL')).toMatchObject({
+      type: 'string',
+      value: 'https://example.com',
+      confirm: true,
+    });
+    expect(declared.find((d) => d.title === 'Slash')?.value).toBe('a/*b*/c');
+    expect(declared.find((d) => d.title === 'X')?.value).toBe(1);
+  });
+
+  test('escaped quotes/backslashes and == expressions do not break argument parsing', () => {
+    const script = [
+      'a = input.string("a\\\\", "A")',
+      'b = input.string("say \\"hi\\"", "B")',
+      'c = input.bool(a == b, "C")',
+      'd = input.string("", "D", options=["", "x"])',
+    ].join('\n');
+    const declared = declarePineInputs(script);
+    expect(declared.find((d) => d.title === 'A')).toBeDefined();
+    expect(declared.find((d) => d.title === 'B')?.value).toContain('hi');
+    expect(declared.find((d) => d.title === 'C')).toMatchObject({ type: 'bool' });
+    expect(declared.find((d) => d.title === 'D')?.options).toEqual(['', 'x']);
+  });
 });
 
 describe('declarePineInputs', () => {

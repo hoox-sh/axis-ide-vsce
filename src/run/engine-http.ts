@@ -47,22 +47,42 @@ export type FetchLike = (
 /** Absolute deadline for a Pro `/run` HTTP round-trip (supersede abort still wins). */
 export const ENGINE_RUN_TIMEOUT_MS = 30_000;
 
+export type CombinedAbort = {
+  signal: AbortSignal | undefined;
+  /** Remove listener registrations from the input signals. Idempotent. */
+  cleanup: () => void;
+};
+
 /**
  * Combine 0..n abort signals into one; undefined when none provided.
  * The caller's supersede/deactivate abort is preserved, and a timeout can be
  * layered on top so a stalled socket never hangs a run indefinitely.
+ * Call `cleanup()` when the request settles so long-lived caller signals do
+ * not accumulate listeners across runs.
  */
-export function combineAbortSignals(
+export function combineAbortSignalsWithCleanup(
   ...signals: Array<AbortSignal | undefined>
-): AbortSignal | undefined {
+): CombinedAbort {
   const present = signals.filter((s): s is AbortSignal => s != null);
-  if (present.length === 0) return undefined;
-  if (present.length === 1) return present[0];
-  if (present.some((s) => s.aborted)) return AbortSignal.abort();
+  if (present.length === 0) return { signal: undefined, cleanup: () => {} };
+  if (present.length === 1) return { signal: present[0], cleanup: () => {} };
+  if (present.some((s) => s.aborted)) return { signal: AbortSignal.abort(), cleanup: () => {} };
   const controller = new AbortController();
   const onAbort = (): void => controller.abort();
   for (const s of present) s.addEventListener('abort', onAbort, { once: true });
-  return controller.signal;
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      for (const s of present) s.removeEventListener('abort', onAbort);
+    },
+  };
+}
+
+/** Compatibility wrapper; prefer {@link combineAbortSignalsWithCleanup} for long-lived inputs. */
+export function combineAbortSignals(
+  ...signals: Array<AbortSignal | undefined>
+): AbortSignal | undefined {
+  return combineAbortSignalsWithCleanup(...signals).signal;
 }
 
 export interface EngineHttpRequest {
@@ -173,6 +193,10 @@ export const OFFICIAL_ENGINE_HOST = 'pynescript.online';
 /** Kept in sync with `REMOTE_ENDPOINT_DENIED` in `./endpoint` (no import → avoid cycle). */
 export const ENGINE_REMOTE_DENIED =
   'AXIS engine endpoint must be loopback (127.0.0.1 / localhost / ::1) or the official pynescript.online host unless axis.engine.allowRemoteEndpoint is enabled.';
+
+/** Kept in sync with `REMOTE_ENDPOINT_HTTPS_REQUIRED` in `./endpoint`. */
+export const ENGINE_REMOTE_HTTPS_REQUIRED =
+  'AXIS remote engine endpoint must use https:. Loopback endpoints may use http:.';
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
@@ -289,6 +313,16 @@ function isOfficialEndpoint(endpoint: string): boolean {
   }
 }
 
+/** True when the endpoint parses and uses https:. */
+function isHttpsEndpoint(endpoint: string): boolean {
+  try {
+    const u = new URL(endpoint.includes('://') ? endpoint : `http://${endpoint}`);
+    return u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 /** Chart bars store unix seconds; Pine `time` expects milliseconds. */
 export function barsForPine(bars: OhlcvBar[]): Array<Record<string, number>> {
   if (!Array.isArray(bars)) return [];
@@ -313,15 +347,27 @@ function trimEndpoint(endpoint: string): string {
     .replace(/\/+$/, '');
 }
 
+const MAX_SERIES_KEYS = 2000;
+const MAX_SERIES_POINTS = 10_000;
+
 function coerceSeriesMap(raw: unknown): Record<string, unknown> {
   if (!isPlainObject(raw)) return {};
   const out: Record<string, unknown> = {};
+  let keys = 0;
   for (const [key, value] of Object.entries(raw)) {
     if (!key || key.startsWith('_')) continue;
-    if (Array.isArray(value)) out[key] = value;
+    if (Array.isArray(value)) {
+      if (keys >= MAX_SERIES_KEYS) break;
+      out[key] = value.slice(0, MAX_SERIES_POINTS);
+      keys += 1;
+    }
   }
   return out;
 }
+
+const MAX_ENGINE_PLOTS = 5000;
+const MAX_ENGINE_EVENTS = 10_000;
+const MAX_ENGINE_DRAWINGS = 2000;
 
 const MAX_LOG_LINES = 200;
 const MAX_LOG_CHARS = 2000;
@@ -426,9 +472,11 @@ export function mapEngineResponse(
       status === 'error' ? message : undefined,
     );
 
-    const plots = Array.isArray(raw.plots) ? raw.plots : raw.plots ?? [];
+    const plots = Array.isArray(raw.plots)
+      ? raw.plots.slice(0, MAX_ENGINE_PLOTS)
+      : raw.plots ?? [];
     const series = coerceSeriesMap(raw.series);
-    const events = Array.isArray(raw.events) ? raw.events : [];
+    const events = Array.isArray(raw.events) ? raw.events.slice(0, MAX_ENGINE_EVENTS) : [];
     const code = typeof raw.code === 'string' ? raw.code : undefined;
     const logs = coerceLogs(raw);
     const profile = readProfile(raw);
@@ -449,7 +497,7 @@ export function mapEngineResponse(
       result.error = message || code || `HTTP ${httpStatus ?? 'error'}`;
       if (code) result.code = code;
     }
-    if (Array.isArray(raw.drawings)) result.drawings = raw.drawings;
+    if (Array.isArray(raw.drawings)) result.drawings = raw.drawings.slice(0, MAX_ENGINE_DRAWINGS);
     return attachRunEnvelope(result, raw);
   } catch (e) {
     const msg = errorMessage(e);
@@ -497,6 +545,7 @@ function forceHttpError(
 export async function postEngineRun(req: EngineHttpRequest): Promise<EngineRunResult> {
   const t0 = Date.now();
   let deadline: AbortSignal | undefined;
+  let combined: CombinedAbort | undefined;
   try {
     const endpoint = trimEndpoint(req.endpoint);
     if (!endpoint) {
@@ -514,8 +563,11 @@ export async function postEngineRun(req: EngineHttpRequest): Promise<EngineRunRe
     const key = typeof req.apiKey === 'string' ? req.apiKey.trim() : '';
 
     // Transport-level loopback gate (fail-closed): never send the Bearer key
-    // to a remote host unless the caller explicitly opts in.
-    if (req.allowRemote !== true && !isLoopbackEndpoint(endpoint) && !isOfficialEndpoint(endpoint)) {
+    // to a remote host unless the caller explicitly opts in, and never send
+    // key material over cleartext to any non-loopback host.
+    const loopback = isLoopbackEndpoint(endpoint);
+    const official = isOfficialEndpoint(endpoint);
+    if (req.allowRemote !== true && !loopback && !official) {
       return {
         status: 'error',
         plots: [],
@@ -523,6 +575,17 @@ export async function postEngineRun(req: EngineHttpRequest): Promise<EngineRunRe
         events: [],
         error: ENGINE_REMOTE_DENIED,
         diagnostics: [{ message: ENGINE_REMOTE_DENIED, severity: 'error' }],
+        meta: { transport: 'rest' },
+      };
+    }
+    if (!loopback && !isHttpsEndpoint(endpoint)) {
+      return {
+        status: 'error',
+        plots: [],
+        series: {},
+        events: [],
+        error: ENGINE_REMOTE_HTTPS_REQUIRED,
+        diagnostics: [{ message: ENGINE_REMOTE_HTTPS_REQUIRED, severity: 'error' }],
         meta: { transport: 'rest' },
       };
     }
@@ -540,7 +603,8 @@ export async function postEngineRun(req: EngineHttpRequest): Promise<EngineRunRe
         ? req.timeoutMs
         : ENGINE_RUN_TIMEOUT_MS;
     deadline = AbortSignal.timeout(timeoutMs);
-    const signal = combineAbortSignals(req.signal, deadline);
+    combined = combineAbortSignalsWithCleanup(req.signal, deadline);
+    const signal = combined.signal;
 
     const postOnce = async (
       payload: Record<string, unknown>,
@@ -606,5 +670,7 @@ export async function postEngineRun(req: EngineHttpRequest): Promise<EngineRunRe
       diagnostics: [{ message: error, severity: 'error' }],
       meta: { ms, transport: 'rest' },
     };
+  } finally {
+    combined?.cleanup();
   }
 }

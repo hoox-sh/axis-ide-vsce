@@ -98,6 +98,9 @@ export function pickChartInitFields(payload: Record<string, unknown>): {
   panes: unknown;
   drawings?: unknown;
   plugins?: unknown;
+  inputs?: unknown;
+  timeframe?: unknown;
+  timeframeOptions?: unknown;
 } {
   const out: {
     theme: unknown;
@@ -106,6 +109,9 @@ export function pickChartInitFields(payload: Record<string, unknown>): {
     panes: unknown;
     drawings?: unknown;
     plugins?: unknown;
+    inputs?: unknown;
+    timeframe?: unknown;
+    timeframeOptions?: unknown;
   } = {
     theme: payload.theme,
     cssVars: payload.cssVars,
@@ -114,5 +120,8 @@ export function pickChartInitFields(payload: Record<string, unknown>): {
   };
   if ('drawings' in payload) out.drawings = payload.drawings;
   if ('plugins' in payload) out.plugins = payload.plugins;
+  if ('inputs' in payload) out.inputs = payload.inputs;
+  if ('timeframe' in payload) out.timeframe = payload.timeframe;
+  if ('timeframeOptions' in payload) out.timeframeOptions = payload.timeframeOptions;
   return out;
 }

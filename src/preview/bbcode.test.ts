@@ -19,6 +19,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   MAX_INPUT_BYTES,
+  MAX_TAGS,
   normalizeSource,
   parseBbcode,
   truncateUtf8,
@@ -198,6 +199,25 @@ describe('verified tags parse to the expected AST', () => {
     ]);
   });
 
+  test('nested quote/list content does not duplicate tokenizer warnings', () => {
+    // One warning per uppercase tag ([B] and [/B]), not two per tag.
+    const quote = parseBbcode('[quote][B]x[/B][/quote]');
+    expect(quote.warnings.filter((w) => w.code === 'tag-case')).toHaveLength(2);
+    const list = parseBbcode('[list]\n[*] [B]x[/B]\n[/list]');
+    expect(list.warnings.filter((w) => w.code === 'tag-case')).toHaveLength(2);
+  });
+
+  test('[pine] raw content emits no warnings and consumes no tag budget', () => {
+    const clean = parseBbcode('[pine][UNCLOSED [tag] [B]x[/B][/pine][b]ok[/b]');
+    expect(clean.warnings).toEqual([]);
+    const many = parseBbcode(`[pine]${'[x]'.repeat(MAX_TAGS + 10)}[/pine]`);
+    expect(many.warnings).toEqual([]);
+    const pine = many.blocks.find((b) => b.type === 'pine');
+    expect(pine && pine.type === 'pine' ? pine.content : '').toBe(
+      '[x]'.repeat(MAX_TAGS + 10),
+    );
+  });
+
   test('$ inside [pine] is not a symbol', () => {
     const b = firstBlock('[pine]x = $SPY[/pine]');
     expect(b).toEqual({ type: 'pine', content: 'x = $SPY' });
@@ -245,6 +265,13 @@ describe('nesting and inline markup', () => {
       expect(quote.children.map((c) => c.type)).toEqual(['paragraph', 'paragraph', 'paragraph']);
     }
     expect(warnings.some((w) => w.code === 'nested-quote')).toBe(true);
+  });
+
+  test('nested [list] text inside [pine] does not trigger nested-list flattening', () => {
+    const { warnings } = parseBbcode(
+      '[list]\n[*] a\n[pine]s = "[list]x[/list]"\n[/pine]\n[/list]',
+    );
+    expect(warnings.some((w) => w.code === 'nested-list')).toBe(false);
   });
 
   test('nested list flattens inner items into the outer list', () => {

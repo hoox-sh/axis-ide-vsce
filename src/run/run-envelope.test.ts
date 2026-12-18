@@ -91,6 +91,98 @@ describe('run envelope extras', () => {
     ).toEqual([]);
   });
 
+  test('fill echoes match id prefixes and fill comments', () => {
+    const s = extractStrategy({
+      script_type: 'strategy',
+      events: [
+        {
+          kind: 'exit',
+          id: 'ex:1',
+          direction: 'long',
+          qty: 1,
+          bar_index: 0,
+          ohlc: [1, 1, 1, 1],
+          comment: 'out',
+        },
+        {
+          kind: 'order',
+          id: 'ex:1:fill',
+          direction: 'short',
+          bar_index: 0,
+          comment: 'fill',
+        },
+        {
+          kind: 'close',
+          id: '',
+          direction: 'long',
+          qty: 1,
+          bar_index: 1,
+          ohlc: [2, 2, 2, 2],
+          comment: 'take',
+        },
+        {
+          kind: 'order',
+          id: 'weird',
+          direction: 'short',
+          bar_index: 1,
+          comment: 'fill:take',
+        },
+      ],
+    });
+    expect(s?.trades.map((t) => t.kind)).toEqual(['exit', 'close']);
+  });
+
+  test('same-bar fill echo lookup stops at a later bar and handles end-of-list', () => {
+    const laterBar = extractStrategy({
+      script_type: 'strategy',
+      events: [
+        {
+          kind: 'entry',
+          id: 'e1',
+          direction: 'long',
+          qty: 1,
+          bar_index: 0,
+          ohlc: [1, 1, 1, 1],
+        },
+        { kind: 'order', id: 'e1:fill', direction: 'long', bar_index: 2, comment: 'fill' },
+      ],
+    });
+    expect(laterBar?.trades.map((t) => t.id)).toEqual(['e1']);
+
+    const outOfOrder = extractStrategy({
+      script_type: 'strategy',
+      events: [
+        {
+          kind: 'entry',
+          id: 'e3',
+          direction: 'long',
+          qty: 1,
+          bar_index: 2,
+          ohlc: [3, 3, 3, 3],
+        },
+        { kind: 'order', id: 'e3:fill', direction: 'long', bar_index: 1, comment: 'fill' },
+        { kind: 'order', id: 'e3:fill', direction: 'long', bar_index: 2, comment: 'fill' },
+      ],
+    });
+    expect(outOfOrder?.trades[0]?.price).toBe(3);
+
+    const atEnd = extractStrategy({
+      script_type: 'strategy',
+      events: [
+        { kind: 'order', id: 'x:fill', direction: 'long', bar_index: 0, comment: 'fill' },
+        {
+          kind: 'entry',
+          id: 'e2',
+          direction: 'long',
+          qty: 1,
+          bar_index: 1,
+          ohlc: [2, 2, 2, 2],
+        },
+      ],
+    });
+    expect(atEnd?.trades.map((t) => t.id)).toEqual(['e2']);
+  });
+
   test('extractStrategy never throws on hostile events', () => {
     const raw: Record<string, unknown> = { events: [] };
     Object.defineProperty(raw, 'events', {

@@ -26,6 +26,7 @@ import {
   parseVersionFileName,
   postFileStem,
   slugFromFileName,
+  slugFromPostPath,
   suggestSlug,
 } from './versioning';
 
@@ -70,6 +71,24 @@ describe('slugFromFileName', () => {
     expect(slugFromFileName('!!!.post')).toBeNull();
     expect(slugFromFileName(`${'a'.repeat(81)}.post`)).toBeNull();
     expect(slugFromFileName(`${'a'.repeat(80)}.post`)).toBe('a'.repeat(80));
+  });
+
+  test('version suffixes do not become part of the slug', () => {
+    expect(slugFromFileName('my-post.v1.tvpost')).toBe('my-post');
+    expect(slugFromFileName('my-post.v12.post')).toBe('my-post');
+  });
+});
+
+describe('slugFromPostPath', () => {
+  test('recognizes per-post layout paths', () => {
+    expect(slugFromPostPath('posts/my-post/v2/post.tvpost')).toBe('my-post');
+    expect(slugFromPostPath('C:\\work\\posts\\my-post\\v1\\post.tvpost')).toBe('my-post');
+    expect(slugFromPostPath('posts/My Post/v1/post.tvpost')).toBeNull();
+  });
+
+  test('falls back to the file base name for flat layouts', () => {
+    expect(slugFromPostPath('my-post.v1.tvpost')).toBe('my-post');
+    expect(slugFromPostPath('dir/plain.post')).toBe('plain');
   });
 });
 

@@ -54,6 +54,9 @@ function writeMessage(stdout: NodeJS.WriteStream, message: unknown): void {
   stdout.write(Buffer.concat([head, body]));
 }
 
+/** Reject absurd DAP frames instead of buffering unbounded stdin. */
+export const MAX_DAP_FRAME_BYTES = 8 * 1024 * 1024;
+
 /**
  * Run the DAP transport over the given stdio streams. `session.handle` drives
  * every request and `writeMessage` emits each response/event back to stdout.
@@ -86,7 +89,14 @@ export function runAdapter(
           buffer = buffer.subarray(end + 4);
           continue;
         }
-        contentLength = Number(m[1]);
+        const length = Number(m[1]);
+        if (!Number.isSafeInteger(length) || length < 0 || length > MAX_DAP_FRAME_BYTES) {
+          // Unusable frame length: drop the buffer and resync on the next frame.
+          buffer = Buffer.alloc(0);
+          contentLength = null;
+          return;
+        }
+        contentLength = length;
         buffer = buffer.subarray(end + 4);
       }
       if (buffer.length < contentLength) return;

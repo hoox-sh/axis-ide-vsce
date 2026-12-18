@@ -35,7 +35,10 @@ const showInfo = (...args: unknown[]) => {
 const startDebuggingCalls: unknown[] = [];
 const customRequests: string[] = [];
 let activeDebugSession:
-  | { type: string; customRequest: (command: string) => Promise<unknown> }
+  | {
+      type: string;
+      customRequest: (command: string, args?: unknown) => Promise<unknown>;
+    }
   | undefined;
 let lastFactory: { createDebugAdapterDescriptor: () => { kind: string; args?: string[] } } | undefined;
 const startDebugging = (...args: unknown[]) => {
@@ -108,6 +111,8 @@ describe('registerAxisBarDebugger (both adapter modes)', () => {
     adapterModeOverride = 'executable';
     const handle = registerAxisBarDebugger(context());
     expect(typeof handle.stepBar).toBe('function');
+    expect(typeof handle.continueRun).toBe('function');
+    expect(typeof handle.runToBar).toBe('function');
     expect(typeof handle.toggleBarBreakpoint).toBe('function');
     expect(typeof handle.seekToBar).toBe('function');
     expect(typeof handle.dispose).toBe('function');
@@ -200,7 +205,10 @@ describe('registerAxisBarDebugger (both adapter modes)', () => {
     };
     try {
       expect(() => handle.stepBar()).not.toThrow();
-      expect(handleCalls).toBeGreaterThan(0);
+      // Inline Step with no bars now explains what to do instead of creating
+      // an empty in-process session and silently doing nothing.
+      expect(handleCalls).toBe(0);
+      expect(showInfoCalls).toContainEqual([NO_BARS]);
     } finally {
       proto.handle = original;
     }
@@ -227,7 +235,7 @@ describe('registerAxisBarDebugger (both adapter modes)', () => {
     ]);
   });
 
-  test('inline mode stepBar calls ensureLive().handle() without throwing', () => {
+  test('inline mode stepBar with no bars explains and does not create a session', () => {
     adapterModeOverride = 'inline';
     showInfoCalls.length = 0;
     let handleCalls = 0;
@@ -242,11 +250,78 @@ describe('registerAxisBarDebugger (both adapter modes)', () => {
     try {
       const handle = registerAxisBarDebugger(context());
       expect(() => handle.stepBar()).not.toThrow();
-      expect(handleCalls).toBeGreaterThan(0);
-      expect(showInfoCalls.length).toBe(0);
+      expect(handleCalls).toBe(0);
+      expect(showInfoCalls).toEqual([[NO_BARS]]);
     } finally {
       proto.handle = original;
     }
+  });
+
+  test('inline mode stepBar advances a launched session and continueRun issues continue', () => {
+    adapterModeOverride = 'inline';
+    rememberBarDebugLaunch({
+      bars: [{ close: 1 }, { close: 2 }, { close: 3 }],
+      stopOnEntry: true,
+    });
+    const handle = registerAxisBarDebugger(context());
+    // Launch through the factory-created inline adapter (same live session).
+    const descriptor = lastFactory?.createDebugAdapterDescriptor() as unknown as {
+      kind: string;
+    };
+    expect(descriptor.kind).toBe('inline');
+    handle.start();
+    // The mock startDebugging does not feed launch through the adapter, so
+    // seed the live session directly the way DAP launch would.
+    const session = handle.session();
+    expect(session).toBeDefined();
+    session?.handle({
+      seq: 1,
+      type: 'request',
+      command: 'launch',
+      arguments: { bars: [{ close: 1 }, { close: 2 }, { close: 3 }] },
+    });
+    handle.stepBar();
+    expect(session?.currentBar).toBe(1);
+    handle.continueRun();
+    expect(session?.currentBar).toBe(2);
+  });
+
+  test('executable continue/runToBar use the active DAP session; missing session informs', async () => {
+    adapterModeOverride = 'executable';
+    rememberBarDebugLaunch({ bars: [{ close: 1 }, { close: 2 }], stopOnEntry: true });
+    activeDebugSession = {
+      type: 'axis-bar',
+      customRequest: (command: string, args?: unknown) => {
+        customRequests.push(args === undefined ? command : `${command}:${JSON.stringify(args)}`);
+        return Promise.resolve({});
+      },
+    };
+    const handle = registerAxisBarDebugger(context());
+    handle.continueRun();
+    await handle.runToBar(1);
+    expect(customRequests).toEqual(['continue', 'axis.runToBar:{"barIndex":1}']);
+    activeDebugSession = undefined;
+    showInfoCalls.length = 0;
+    await handle.runToBar(1);
+    expect(showInfoCalls).toContainEqual(['AXIS: Start Bar Debug first to run to a bar.']);
+  });
+
+  test('inline runToBar seeks the live session and clamps', async () => {
+    adapterModeOverride = 'inline';
+    rememberBarDebugLaunch({
+      bars: [{ close: 1 }, { close: 2 }, { close: 3 }],
+      stopOnEntry: true,
+    });
+    const handle = registerAxisBarDebugger(context());
+    lastFactory?.createDebugAdapterDescriptor();
+    handle.session()?.handle({
+      seq: 1,
+      type: 'request',
+      command: 'launch',
+      arguments: { bars: [{ close: 1 }, { close: 2 }, { close: 3 }] },
+    });
+    await handle.runToBar(99);
+    expect(handle.session()?.currentBar).toBe(2);
   });
 
   test('inline mode seekToBar calls sess.seekToBar() without throwing', async () => {

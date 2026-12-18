@@ -28,6 +28,7 @@ import { dirname } from 'node:path';
 import type { AxisChartDocV1 } from '../editors/chart-document';
 import {
   chartSourceFromScripts,
+  isPineFilePath,
   resolveChartSourcePath,
   siblingPineCandidates,
 } from './open-chart';
@@ -71,18 +72,21 @@ export function scriptSourceCandidates(
   chartPath: string | undefined,
 ): string[] {
   const candidates: string[] = [];
-  const baseDir = doc.sourceFile?.trim() ? dirname(doc.sourceFile) : undefined;
+  const sourceFile = doc.sourceFile?.trim() ?? '';
+  const safeSourceFile = sourceFile && isPineFilePath(sourceFile) ? sourceFile : '';
+  const baseDir = safeSourceFile ? dirname(safeSourceFile) : undefined;
   if (chartPath) {
     const linked = resolveChartSourcePath(chartPath, doc.scripts, baseDir);
     if (linked) candidates.push(linked);
-  } else if (doc.sourceFile?.trim()) {
-    const linked = chartSourceFromScripts(doc.scripts, doc.sourceFile, baseDir);
+  } else if (safeSourceFile) {
+    const linked = chartSourceFromScripts(doc.scripts, safeSourceFile, baseDir);
     if (linked) candidates.push(linked);
   }
-  if (doc.sourceFile?.trim()) candidates.push(doc.sourceFile);
+  if (safeSourceFile) candidates.push(safeSourceFile);
   if (chartPath) candidates.push(...siblingPineCandidates(chartPath));
   const seen = new Set<string>();
   return candidates.filter((path) => {
+    if (!isPineFilePath(path)) return false;
     if (seen.has(path)) return false;
     seen.add(path);
     return true;

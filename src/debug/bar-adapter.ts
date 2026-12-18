@@ -29,6 +29,10 @@ export const AXIS_BAR_DAP_TYPE = 'axis-bar';
 export const AXIS_BAR_THREAD_ID = 1;
 const BAR_SCOPE_REF = 1000;
 const SERIES_SCOPE_REF = 2000;
+/** Child variablesReference base for one series' history (`SERIES_HISTORY_BASE + index`). */
+const SERIES_HISTORY_BASE = 3000;
+/** Cap history rows so a 20,000-bar run cannot flood the Variables view. */
+const SERIES_HISTORY_MAX = 200;
 
 export type DapRequest = {
   seq: number;
@@ -161,6 +165,7 @@ export class AxisBarDebugSession {
     if (cmd === 'next' || cmd === 'stepIn' || cmd === 'stepOut') return this.step(req, 1);
     if (cmd === 'stepBack') return this.step(req, -1);
     if (cmd === 'continue') return this.continueRun(req);
+    if (cmd === 'axis.runToBar') return this.runToBar(req);
     if (cmd === 'pause') return this.pause(req);
     if (cmd === 'disconnect' || cmd === 'terminate') {
       return [
@@ -341,11 +346,33 @@ export class AxisBarDebugSession {
       });
     }
     if (ref === SERIES_SCOPE_REF) {
-      const vars = Object.entries(this.series).map(([name, col]) => {
+      const vars = Object.entries(this.series).map(([name, col], index) => {
         const v = Array.isArray(col) ? col[this.barIndex] : null;
-        return { name, value: formatPineValue(v ?? null), variablesReference: 0 };
+        const hasHistory = Array.isArray(col) && this.barIndex > 0;
+        return {
+          name,
+          value: formatPineValue(v ?? null),
+          variablesReference: hasHistory ? SERIES_HISTORY_BASE + index : 0,
+        };
       });
       return this.ok(req, { variables: vars });
+    }
+    if (ref >= SERIES_HISTORY_BASE) {
+      const entry = Object.entries(this.series)[ref - SERIES_HISTORY_BASE];
+      if (!entry) return this.ok(req, { variables: [] });
+      const [name, col] = entry;
+      if (!Array.isArray(col)) return this.ok(req, { variables: [] });
+      const rows: Array<{ name: string; value: string; variablesReference: number }> = [];
+      const maxOffset = Math.min(this.barIndex, SERIES_HISTORY_MAX - 1);
+      for (let offset = 0; offset <= maxOffset; offset++) {
+        const value = col[this.barIndex - offset];
+        rows.push({
+          name: `${name}[${offset}]`,
+          value: formatPineValue(value ?? null),
+          variablesReference: 0,
+        });
+      }
+      return this.ok(req, { variables: rows });
     }
     return this.ok(req, { variables: [] });
   }
@@ -380,6 +407,20 @@ export class AxisBarDebugSession {
       return [...this.ok(req, { allThreadsContinued: true }), this.stopped('breakpoint')];
     }
     return [...this.ok(req, { allThreadsContinued: true }), this.stopped('end')];
+  }
+
+  /** Jump to an explicit bar (PyneIDE's Run to Bar) and stop there. */
+  private runToBar(req: DapRequest): DapMessage[] {
+    const args = isPlainObject(req.arguments) ? req.arguments : {};
+    const target = finiteInt(args.barIndex);
+    if (target === undefined) return this.fail(req, 'axis.runToBar requires a finite barIndex');
+    const count = this.bars.length;
+    if (count <= 0) return [...this.ok(req, {}), this.stopped('entry')];
+    const run = (): void => {
+      this.barIndex = clampBar(target, count);
+    };
+    if (this.profiler) this.profiler.timeStep(run); else run();
+    return [...this.ok(req, {}), this.stopped('goto')];
   }
 
   private pause(req: DapRequest): DapMessage[] {

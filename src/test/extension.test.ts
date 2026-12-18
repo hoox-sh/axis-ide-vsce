@@ -76,12 +76,15 @@ const EXPECTED_COMMANDS = [
   'axis.runScript',
   'axis.runScriptSilent',
   'axis.secrets.setProKey',
+  'axis.secrets.setWorkerKey',
   'axis.secrets.clear',
   'axis.stopRun',
   'axis.showRunOutput',
   'axis.pickData',
   'axis.debug.start',
   'axis.debug.stepBar',
+  'axis.debug.continue',
+  'axis.debug.runToBar',
   'axis.debug.toggleBarBreakpoint',
   'axis.inspectTrade',
   'axis.openWalkthroughFixture',
@@ -99,6 +102,7 @@ const EXPECTED_COMMANDS = [
   'axis.post.openPreview',
   'axis.strategy.show',
   'axis.strategy.copyCsv',
+  'axis.strategy.exportCsv',
   'axis.logs.show',
   'axis.logs.clear',
   'axis.glyphs.show',
@@ -112,14 +116,11 @@ const EXPECTED_COMMANDS = [
 /**
  * Activation events that are not derivable from a contributes entry and are
  * intentionally kept explicit:
- * - `axis.secrets.setWorkerKey` is registered but not palette-contributed;
- *   the `onCommand` event keeps it activatable for LM-tool callers.
  * - `onWebviewPanelSerializer:axis.post.preview` lets the serializer
  *   registered in `src/preview/preview-panel.ts` run after a window reload,
  *   so a stale preview tab closes cleanly instead of showing an error page.
  */
 const KEPT_ACTIVATION_ONLY = [
-  'onCommand:axis.secrets.setWorkerKey',
   'onWebviewPanelSerializer:axis.post.preview',
 ] as const;
 const EXPECTED_SETTINGS = [
@@ -723,11 +724,10 @@ suite('AXIS IDE Extension Activation', () => {
     for (const id of EXPECTED_COMMANDS) {
       assert.ok(commands.includes(id), `Command not registered: ${id}`);
     }
-    // Palette contribution removed, but the command stays registered for
-    // programmatic / LM-tool callers.
+    // Worker key command is contributed and registered for palette / LM callers.
     assert.ok(
       commands.includes('axis.secrets.setWorkerKey'),
-      'axis.secrets.setWorkerKey must stay registered (palette entry removed, command kept)',
+      'axis.secrets.setWorkerKey must stay registered',
     );
 
     // Activation is instrumented for the Extension Host profiler.

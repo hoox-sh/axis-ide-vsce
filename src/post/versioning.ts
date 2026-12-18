@@ -77,12 +77,31 @@ export function postFileStem(name: string): string | null {
  */
 export function slugFromFileName(baseName: string): string | null {
   const stem = postFileStem(baseName) ?? baseName;
-  const slug = stem
+  // `my-post.v1.tvpost` belongs to the same post as `my-post.tvpost`; do not
+  // turn the version suffix into part of the slug.
+  const withoutVersion = stem.replace(/\.v[1-9][0-9]*$/i, '');
+  const slug = withoutVersion
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
   if (!slug || slug.length === 0 || slug.length > MAX_SLUG_LENGTH) return null;
   return slug;
+}
+
+/**
+ * Derive a slug from a full post path. Recognizes the per-post layout
+ * `posts/<slug>/v<N>/post.tvpost`; otherwise falls back to the file base name.
+ */
+export function slugFromPostPath(path: string): string | null {
+  const normalized = String(path ?? '').replace(/\\/g, '/');
+  const perPost = /(?:^|\/)posts\/([^/]+)\/v[1-9][0-9]*\/post\.tvpost$/i.exec(normalized);
+  if (perPost?.[1]) {
+    const slug = perPost[1].toLowerCase();
+    return isSafeSlug(slug) ? slug : null;
+  }
+  const slash = normalized.lastIndexOf('/');
+  const base = slash >= 0 ? normalized.slice(slash + 1) : normalized;
+  return slugFromFileName(base);
 }
 
 /** Parse `<slug>.v<N>.tvpost` (N ≥ 1). Returns N or null. */

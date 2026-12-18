@@ -68,7 +68,17 @@ export async function probeHost(
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    await fetchImpl(url, { method: 'GET', signal: ctrl.signal });
+    const res = await fetchImpl(url, { method: 'GET', signal: ctrl.signal });
+    if (res && typeof res === 'object') {
+      const ok = (res as { ok?: unknown }).ok;
+      const status = (res as { status?: unknown }).status;
+      if (ok === false) {
+        return `HTTP ${typeof status === 'number' ? status : 'error'}`;
+      }
+      if (typeof status === 'number' && (status < 200 || status >= 300)) {
+        return `HTTP ${status}`;
+      }
+    }
     return undefined;
   } catch (error) {
     return errorMessage(error);

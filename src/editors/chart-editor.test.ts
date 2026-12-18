@@ -277,6 +277,67 @@ describe('chart editor host fixes', () => {
     }
   });
 
+  test('external CSV history paint waits for consent and posts host.error when denied', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'axis-csv-consent-'));
+    const ext = mkdtempSync(join(tmpdir(), 'axis-csv-consent-ext-'));
+    try {
+      mkdirSync(join(ext, 'dist', 'webview', 'chart'), { recursive: true });
+      writeFileSync(join(ext, 'dist', 'webview', 'chart', 'main.js'), '');
+      const path = join(dir, 'chart.axis.json');
+      files.set(
+        path,
+        text(
+          JSON.stringify({
+            schema: 'axis.chart.v1',
+            symbol: 'BTC/USDT',
+            barsPath: '/tmp/axis-outside-bars.csv',
+          }),
+        ),
+      );
+      windowStub.activeColorTheme = { kind: 2 };
+      windowStub.showErrorMessage = () => {};
+      let provider: RegisteredChartEditor | undefined;
+      windowStub.registerCustomEditorProvider = (_id, next) => {
+        provider = next as RegisteredChartEditor;
+        return { dispose() {} };
+      };
+      const asked: Array<{ barsPath: string; roots: readonly string[] }> = [];
+      const reg = editor.registerChartEditorProvider(
+        { extensionUri: Uri.file(ext) } as never,
+        {
+          ensureCsvConsent: async (barsPath, roots) => {
+            asked.push({ barsPath, roots });
+            return false;
+          },
+        },
+      );
+      const doc = await editor.AxisChartDocument.create(Uri.file(path), undefined);
+      const sink = messageSink();
+      if (!provider) throw new Error('provider was not registered');
+      await provider.resolveCustomEditor(doc, sink.panel, token);
+      sink.send(encode(VIEW_TO_HOST.WebviewReady, { view: 'chart', capabilities: [] }));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(asked[0]?.barsPath).toBe('/tmp/axis-outside-bars.csv');
+      expect(asked[0]?.roots).toContain(dir);
+      expect(
+        sink.posts.some((message) => {
+          const m = message as { type?: string; payload?: { code?: string; message?: string } };
+          return (
+            m.type === 'host.error' &&
+            m.payload?.code === 'HISTORY_FETCH' &&
+            /not approved/i.test(m.payload?.message ?? '')
+          );
+        }),
+      ).toBe(true);
+      sink.dispose();
+      reg.dispose();
+      doc.dispose();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(ext, { recursive: true, force: true });
+    }
+  });
+
   test('a viewport from chart A windows the next run of A and not chart B', async () => {
     resetChartViewportForTests();
     const dir = mkdtempSync(join(tmpdir(), 'axis-vp-'));
@@ -358,16 +419,18 @@ function messageSink(): {
       html: string;
       cspSource: string;
       asWebviewUri: (uri: { toString(): string }) => { toString(): string };
-      postMessage: () => void;
+      postMessage: (message: unknown) => void;
       onDidReceiveMessage: (cb: (raw: unknown) => void) => { dispose(): void };
     };
     onDidDispose: (cb: () => void) => { dispose(): void };
   };
+  posts: unknown[];
   send: (raw: unknown) => void;
   dispose: () => void;
 } {
   let handler: ((raw: unknown) => void) | undefined;
   const disposeFns: Array<() => void> = [];
+  const posts: unknown[] = [];
   return {
     panel: {
       webview: {
@@ -375,7 +438,9 @@ function messageSink(): {
         html: '',
         cspSource: 'csp',
         asWebviewUri: (uri) => uri,
-        postMessage: () => {},
+        postMessage: (message) => {
+          posts.push(message);
+        },
         onDidReceiveMessage: (cb) => {
           handler = cb;
           return { dispose: () => { handler = undefined; } };
@@ -386,6 +451,7 @@ function messageSink(): {
         return { dispose() {} };
       },
     },
+    posts,
     send: (raw) => {
       if (!handler) throw new Error('chart webview has no message handler');
       handler(raw);

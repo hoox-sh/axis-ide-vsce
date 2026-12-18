@@ -48,7 +48,24 @@ export function bootPyodideWorker(
     return undefined;
   }
   const blob = new Blob([pyodideWorkerSource(indexUrl)], { type: 'text/javascript' });
-  const worker = new Worker(URL.createObjectURL(blob));
-  worker.postMessage({ type: 'load', indexUrl });
-  return worker;
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const worker = new Worker(objectUrl);
+    worker.addEventListener('error', () => {
+      try {
+        URL.revokeObjectURL(objectUrl);
+      } catch {
+        // URL may already be gone
+      }
+    });
+    worker.postMessage({ type: 'load', indexUrl });
+    return worker;
+  } catch (error) {
+    try {
+      URL.revokeObjectURL(objectUrl);
+    } catch {
+      // URL may already be gone
+    }
+    throw error;
+  }
 }

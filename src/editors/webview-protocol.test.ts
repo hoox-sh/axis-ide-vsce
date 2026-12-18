@@ -34,6 +34,9 @@ describe('chart webview host-message decode', () => {
         seriesKey: 'a|b|c|1m',
         panes: [{ id: 'price', kind: 'price' }],
         plugins: { source: 'binance-rest' },
+        inputs: [{ id: 'input-0', value: 14 }],
+        timeframe: '1h',
+        timeframeOptions: ['1h', '4h'],
         extra: 'drop-me',
       },
       ts: 1,
@@ -45,6 +48,9 @@ describe('chart webview host-message decode', () => {
       expect(fields.seriesKey).toBe('a|b|c|1m');
       expect(fields.cssVars).toEqual({ '--x': '1' });
       expect(fields.plugins).toEqual({ source: 'binance-rest' });
+      expect(fields.inputs).toEqual([{ id: 'input-0', value: 14 }]);
+      expect(fields.timeframe).toBe('1h');
+      expect(fields.timeframeOptions).toEqual(['1h', '4h']);
       expect((fields as { extra?: unknown }).extra).toBeUndefined();
     }
   });

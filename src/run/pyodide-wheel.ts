@@ -68,7 +68,9 @@ function trimSlash(value: string): string {
 }
 
 function isRemoteUrl(value: string): boolean {
-  return /^https?:\/\//i.test(value);
+  // Remote wheels must be HTTPS; cleartext http:// falls through to the
+  // trusted vendored wheel instead of being installed.
+  return /^https:\/\//i.test(value);
 }
 
 function isFileUrl(value: string): boolean {

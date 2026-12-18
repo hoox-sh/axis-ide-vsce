@@ -113,7 +113,8 @@ function readLineRows(body: unknown): unknown[] {
     if (candidate && typeof candidate === 'object') {
       return Object.entries(candidate as Record<string, unknown>).map(([line, value]) => {
         if (value && typeof value === 'object' && !Array.isArray(value)) {
-          return { line: Number(line), ...(value as object) };
+          // The map key is authoritative; an inner `line` field must not move it.
+          return { ...(value as object), line: Number(line) };
         }
         return { line: Number(line), ms: value };
       });
@@ -289,15 +290,19 @@ export function runTotalMs(raw: unknown): number | undefined {
     rec.meta && typeof rec.meta === 'object' && !Array.isArray(rec.meta)
       ? (rec.meta as Record<string, unknown>)
       : undefined;
-  const n = finiteNumber(
-    rec.ms ??
-      rec.totalMs ??
-      rec.total_ms ??
-      meta?.ms ??
-      meta?.totalMs ??
-      meta?.total_ms,
-  );
-  return n != null && n >= 0 ? n : undefined;
+  const candidates = [
+    rec.ms,
+    rec.totalMs,
+    rec.total_ms,
+    meta?.ms,
+    meta?.totalMs,
+    meta?.total_ms,
+  ];
+  for (const candidate of candidates) {
+    const n = finiteNumber(candidate);
+    if (n != null && n >= 0) return n;
+  }
+  return undefined;
 }
 
 /** Compact chip label: `12.3%`, `<0.1%`, or `0%`. */

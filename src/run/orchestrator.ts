@@ -26,6 +26,7 @@ import { type ValidateResult, validateProKey, validateWorkerKey } from '../secre
 import type { ChartNotifyMessage } from './chart-bus';
 import {
   DEFAULT_ENGINE_ENDPOINT,
+  OFFICIAL_ENGINE_HOST,
   type EngineCompileDiagnostic,
   type EngineRunLibrary,
   type EngineRunResult,
@@ -74,7 +75,7 @@ export const UNSUPPORTED_ENGINE_ERROR =
   'AXIS Run supports engine id "server", "local", or "pyodide" (when axis.engine.allowPyodide) in this release (pyne-worker lands later).';
 
 export const PYODIDE_DISABLED_ERROR =
-  'AXIS Pyodide calculator is off. Set axis.engine.allowPyodide to true (Wasm loads from jsDelivr, not the VSIX).';
+  'AXIS Pyodide calculator is off. Set axis.engine.allowPyodide to true (Pyodide 0.29.5 ships in the VSIX; jsDelivr is only a fallback).';
 
 export const LOCAL_ENGINE_DISABLED_ERROR =
   'AXIS local engine is not ready. Install the hoox-pyne backend (pyne-backend) or set axis.engine.mode to server/pyodide.';
@@ -190,6 +191,16 @@ function symbolFromSeriesKey(seriesKey: string): string {
   return sym?.trim() ? sym.trim() : 'CHART';
 }
 
+/** True when the endpoint is the official hosted host (Pro key, not Worker). */
+function isOfficialEngineHost(endpoint: string): boolean {
+  try {
+    const url = new URL(endpoint.includes('://') ? endpoint : `https://${endpoint}`);
+    return url.hostname.toLowerCase() === OFFICIAL_ENGINE_HOST;
+  } catch {
+    return false;
+  }
+}
+
 function toRunDiagnostics(items: EngineCompileDiagnostic[]): RunDiagnostic[] {
   return items.map((d) => ({
     message: scrubSecrets(d.message),
@@ -199,20 +210,29 @@ function toRunDiagnostics(items: EngineCompileDiagnostic[]): RunDiagnostic[] {
   }));
 }
 
-function combineSignals(a?: AbortSignal, b?: AbortSignal): AbortSignal | undefined {
-  if (!a && !b) return undefined;
-  if (a && !b) return a;
-  if (!a && b) return b;
+function combineSignals(
+  a?: AbortSignal,
+  b?: AbortSignal,
+): { signal: AbortSignal | undefined; cleanup: () => void } {
+  if (!a && !b) return { signal: undefined, cleanup: () => {} };
+  if (a && !b) return { signal: a, cleanup: () => {} };
+  if (!a && b) return { signal: b, cleanup: () => {} };
   if (a!.aborted || b!.aborted) {
     const c = new AbortController();
     c.abort();
-    return c.signal;
+    return { signal: c.signal, cleanup: () => {} };
   }
   const c = new AbortController();
   const onAbort = (): void => c.abort();
   a!.addEventListener('abort', onAbort, { once: true });
   b!.addEventListener('abort', onAbort, { once: true });
-  return c.signal;
+  return {
+    signal: c.signal,
+    cleanup: () => {
+      a!.removeEventListener('abort', onAbort);
+      b!.removeEventListener('abort', onAbort);
+    },
+  };
 }
 
 function safeLog(output: RunOutput, line: string): void {
@@ -295,7 +315,8 @@ export class RunOrchestrator {
     this.inflight?.abort();
     const localAbort = new AbortController();
     this.inflight = localAbort;
-    const signal = combineSignals(req.signal, localAbort.signal);
+    const combined = combineSignals(req.signal, localAbort.signal);
+    const signal = combined.signal;
 
     const my = ++this.epoch;
     const started = Date.now();
@@ -397,29 +418,26 @@ export class RunOrchestrator {
       // Open beta: an absent key is not an error — the run goes out with
       // X-AXIS-Client: ide and no Authorization header. A present-but-malformed
       // key is still a user error and must not be silently dropped.
-      // Prefer a Worker key when both are set (self-hosted CF).
+      // Pair the key with the endpoint: hosted uses the Pro key, self-hosted /
+      // loopback prefers the Worker key.
       const workerKey = typeof rawWorker === 'string' ? rawWorker.trim() : '';
       const proKey = typeof rawPro === 'string' ? rawPro.trim() : '';
-      if (workerKey) {
-        const checked: ValidateResult = validateWorkerKey(workerKey);
+      const endpoint = String(deps.endpoint ?? '').trim() || DEFAULT_ENGINE_ENDPOINT;
+      const official = isOfficialEngineHost(endpoint);
+      const preferredKey = official ? proKey : workerKey || proKey;
+      if (preferredKey) {
+        const isWorker = preferredKey === workerKey && !official;
+        const checked: ValidateResult = isWorker
+          ? validateWorkerKey(preferredKey)
+          : validateProKey(preferredKey);
         if (!checked.ok) {
-          const error = WORKER_KEY_ERROR;
-          this.setDiags(deps, req.uri, [{ message: error, severity: 'error' }]);
-          safeLog(deps.output, `run error epoch=${my}: ${error}`);
-          return { ok: false, epoch: my, reason: 'error', error };
-        }
-      } else if (proKey) {
-        const checked: ValidateResult = validateProKey(proKey);
-        if (!checked.ok) {
-          const error = PRO_KEY_ERROR;
+          const error = isWorker ? WORKER_KEY_ERROR : PRO_KEY_ERROR;
           this.setDiags(deps, req.uri, [{ message: error, severity: 'error' }]);
           safeLog(deps.output, `run error epoch=${my}: ${error}`);
           return { ok: false, epoch: my, reason: 'error', error };
         }
       }
-      const apiKey = workerKey || proKey || undefined;
-
-      const endpoint = String(deps.endpoint ?? '').trim() || DEFAULT_ENGINE_ENDPOINT;
+      const apiKey = preferredKey || undefined;
       const post = () =>
         postEngineRun({
           endpoint,
@@ -452,8 +470,9 @@ export class RunOrchestrator {
       return { ok: false, epoch: my, reason: 'error', error };
     } finally {
       if (this.inflight === localAbort) this.inflight = undefined;
-      // Abort the local controller so combineSignals' listener registrations
-      // release promptly instead of lingering until the next run / deactivate.
+      // Release the caller-signal listener and abort the local controller so
+      // nothing lingers until the next run / deactivate.
+      combined.cleanup();
       // `AbortController.abort()` is specified to never throw.
       localAbort.abort();
       profiler?.endRun();

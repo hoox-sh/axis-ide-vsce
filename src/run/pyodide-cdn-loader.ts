@@ -27,6 +27,7 @@
  * be a local directory; `micropip` wheels still come from the CDN.
  */
 
+import { createHash } from 'node:crypto';
 import {
   PYODIDE_BOOT_FILES,
   PYODIDE_CDN_INDEX,
@@ -58,7 +59,24 @@ export type PyodideLoadDeps = {
   exists?: (path: string) => Promise<boolean> | boolean;
   /** Optional progress line (host wires this to the AXIS Run output channel). */
   log?: (message: string) => void;
+  /** Test seam for boot-file integrity; defaults to {@link verifyPyodideBootBytes}. */
+  verifyAsset?: (file: PyodideBootFile, bytes: Uint8Array) => string | null;
 };
+
+/** Verify a downloaded boot file's size and pinned SHA-256. Returns an error or null. */
+export function verifyPyodideBootBytes(
+  file: PyodideBootFile,
+  bytes: Uint8Array,
+): string | null {
+  if (bytes.byteLength < file.minBytes) {
+    return `Pyodide ${file.name} too small (${bytes.byteLength} bytes)`;
+  }
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  if (digest !== file.sha256) {
+    return `Pyodide ${file.name} SHA-256 mismatch (got ${digest}, expected ${file.sha256})`;
+  }
+  return null;
+}
 
 export type PyodideBootOptions = {
   /** Writable dir for downloaded boot files and micropip wheels (`globalStorage`). */
@@ -109,6 +127,10 @@ async function ensureAsset(
   const bytes = new Uint8Array(await res.arrayBuffer());
   if (bytes.byteLength < file.minBytes) {
     throw new Error(`Pyodide ${file.name} too small (${bytes.byteLength} bytes) at ${url}`);
+  }
+  const problem = deps.verifyAsset ? deps.verifyAsset(file, bytes) : verifyPyodideBootBytes(file, bytes);
+  if (problem) {
+    throw new Error(`${problem} at ${url}`);
   }
   await deps.writeFile(dest, bytes);
   deps.log?.(`pyodide: fetched ${file.name} (${bytes.byteLength} bytes) from ${url}`);

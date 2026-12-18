@@ -64,6 +64,8 @@ export const VIEW_TO_HOST = {
   ChartViewport: 'chart.viewport',
   DrawingSetTool: 'drawing.setTool',
   DrawingCommit: 'drawing.commit',
+  DrawingDelete: 'drawing.delete',
+  DrawingClear: 'drawing.clear',
   ChartRequestReload: 'chart.requestReload',
   ChartApplyInputs: 'chart.applyInputs',
   ChartBarBreakpoint: 'chart.barBreakpoint',
@@ -105,6 +107,8 @@ export const SECTION_6_MESSAGE_TYPES: readonly MessageType[] = [
   VIEW_TO_HOST.ChartViewport,
   VIEW_TO_HOST.DrawingSetTool,
   VIEW_TO_HOST.DrawingCommit,
+  VIEW_TO_HOST.DrawingDelete,
+  VIEW_TO_HOST.DrawingClear,
   VIEW_TO_HOST.ChartRequestReload,
   VIEW_TO_HOST.ChartApplyInputs,
   HOST_TO_VIEW.ResultsSet,
@@ -248,6 +252,14 @@ export interface DrawingSetToolPayload {
 /** User drawing commit — plain object only (arrays rejected at encode/decode). */
 export type DrawingCommitPayload = Record<string, unknown>;
 
+/** Remove one persisted user drawing by id. */
+export interface DrawingDeletePayload {
+  id: string;
+}
+
+/** Remove every persisted user drawing on the chart. */
+export type DrawingClearPayload = Record<string, never>;
+
 export type ChartRequestReloadPayload = Record<string, never>;
 
 /**
@@ -258,6 +270,8 @@ export type ChartRequestReloadPayload = Record<string, never>;
  */
 export interface ChartApplyInputsPayload {
   inputs: Array<{ id: string; value: unknown }>;
+  /** True only after the webview showed and accepted the confirm-inputs step. */
+  confirmed?: boolean;
 }
 
 export interface ResultsSetPayload {
@@ -340,6 +354,8 @@ export type PayloadByType = {
   [VIEW_TO_HOST.ChartViewport]: ChartViewportPayload;
   [VIEW_TO_HOST.DrawingSetTool]: DrawingSetToolPayload;
   [VIEW_TO_HOST.DrawingCommit]: DrawingCommitPayload;
+  [VIEW_TO_HOST.DrawingDelete]: DrawingDeletePayload;
+  [VIEW_TO_HOST.DrawingClear]: DrawingClearPayload;
   [VIEW_TO_HOST.ChartRequestReload]: ChartRequestReloadPayload;
   [VIEW_TO_HOST.ChartApplyInputs]: ChartApplyInputsPayload;
   [VIEW_TO_HOST.ResultsFocus]: ResultsFocusPayload;

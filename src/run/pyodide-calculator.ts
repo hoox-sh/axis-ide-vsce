@@ -160,9 +160,20 @@ export function createPyodideCalculator(opts: {
     }
     const py = runtime;
     if (!py) throw new Error('Pyodide runtime missing after load');
+    const timeout = opts.loadTimeoutMs ?? PYODIDE_LOAD_TIMEOUT_MS;
     try {
-      if (opts.install) await opts.install(py);
-      const smoke = py.runPython(PYODIDE_RUNTIME_SMOKE);
+      if (opts.install) {
+        await withTimeout(
+          opts.install(py),
+          timeout,
+          `Pyodide wheel install timed out after ${timeout}ms`,
+        );
+      }
+      const smoke = await withTimeout(
+        Promise.resolve().then(() => py.runPython(PYODIDE_RUNTIME_SMOKE)),
+        timeout,
+        `Pyodide Runtime smoke timed out after ${timeout}ms`,
+      );
       if (!pyodideRuntimeSmokeOk(smoke)) {
         throw new Error(PYODIDE_PINE_WHEEL_NEXT);
       }

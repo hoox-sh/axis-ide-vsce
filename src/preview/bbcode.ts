@@ -248,7 +248,7 @@ function textToken(raw: string, start: number, end: number): Token {
   return { kind: 'text', name: '', raw, start, end };
 }
 
-function tokenize(ctx: Ctx, src: string, base: number): Token[] {
+function tokenize(ctx: Ctx, src: string, base: number, quiet = false): Token[] {
   const tokens: Token[] = [];
   let i = 0;
   let textStart = 0;
@@ -263,7 +263,7 @@ function tokenize(ctx: Ctx, src: string, base: number): Token[] {
     const tag = matchTagAt(src, i);
     if (tag) {
       if (ctx.tagBudget <= 0) {
-        if (!ctx.tagLimitWarned) {
+        if (!ctx.tagLimitWarned && !quiet) {
           ctx.tagLimitWarned = true;
           warn(ctx, 'tag-limit', `More than ${MAX_TAGS} tags; the rest is rendered as text`, base + i);
         }
@@ -275,7 +275,7 @@ function tokenize(ctx: Ctx, src: string, base: number): Token[] {
       }
       ctx.tagBudget -= 1;
       flushText(i);
-      if (tag.tagCase) {
+      if (tag.tagCase && !quiet) {
         warn(ctx, 'tag-case', `Tag [${tag.kind === 'close' ? '/' : ''}${tag.name}] should be lowercase`, base + i);
       }
       tokens.push({
@@ -286,6 +286,29 @@ function tokenize(ctx: Ctx, src: string, base: number): Token[] {
         start: base + i,
         end: base + tag.end,
       });
+      if (tag.kind === 'open' && tag.name === 'pine') {
+        // `[pine]` content is raw: skip to its closing tag without tokenizing,
+        // warning on, or budget-counting anything inside.
+        const rest = src.slice(tag.end);
+        const closeAt = rest.toLowerCase().indexOf('[/pine]');
+        if (closeAt >= 0) {
+          const closeStart = tag.end + closeAt;
+          const closeEnd = closeStart + '[/pine]'.length;
+          tokens.push({
+            kind: 'close',
+            name: 'pine',
+            raw: src.slice(closeStart, closeEnd),
+            start: base + closeStart,
+            end: base + closeEnd,
+          });
+          i = closeEnd;
+          textStart = i;
+        } else {
+          i = src.length;
+          textStart = i;
+        }
+        continue;
+      }
       i = tag.end;
       textStart = i;
       continue;
@@ -295,7 +318,7 @@ function tokenize(ctx: Ctx, src: string, base: number): Token[] {
       const nl = src.indexOf('\n', i);
       const end = nl === -1 ? src.length : nl;
       tokens.push(textToken(src.slice(i, end), base + i, base + end));
-      warn(ctx, 'unclosed-tag', 'Tag is missing its closing "]"', base + i);
+      if (!quiet) warn(ctx, 'unclosed-tag', 'Tag is missing its closing "]"', base + i);
       i = end;
       textStart = i;
       continue;
@@ -575,7 +598,10 @@ function parseInlineString(
   base: number,
   until: string[],
 ): { nodes: InlineNode[]; closedBy: string | null } {
-  const tokens = tokenize(ctx, text, base);
+  // Top-level tokenization already emitted tag warnings; nested parsing must
+  // not duplicate them or consume the outer tag budget.
+  const quietCtx: Ctx = { ...ctx, tagBudget: MAX_TAGS, tagLimitWarned: true };
+  const tokens = tokenize(quietCtx, text, base, true);
   const result = parseInlineTokens(ctx, tokens, 0, until, { symbols: until.length === 0, label: false });
   return { nodes: result.nodes, closedBy: result.closedBy };
 }
@@ -633,12 +659,29 @@ function makeQuote(
   if (!closeTok) {
     warn(ctx, 'unclosed-tag', '[quote] is missing its closing [/quote]', openTok.start);
   }
-  const children = parseFragment(ctx, inner, innerBase, quoteDepth + 1);
+  const children = parseFragment(ctx, inner, innerBase, quoteDepth + 1, true);
   if (quoteDepth >= 1) {
     warn(ctx, 'nested-quote', 'Nested [quote] is flattened into the outer quote', openTok.start);
     return children;
   }
   return [{ type: 'quote', children }];
+}
+
+/**
+ * Remove nested list wrappers outside `[pine]` raw blocks. A `[list]` written
+ * inside a pine script is literal code, not a nested BBCode list.
+ */
+function stripNestedListTags(content: string): { content: string; nestedCount: number } {
+  let nestedCount = 0;
+  const stripped = content.replace(
+    /\[pine\][\s\S]*?(?:\[\/pine\]|$)|\[\/?list[^\]]*\]/gi,
+    (match) => {
+      if (/^\[pine\]/i.test(match)) return match;
+      nestedCount += 1;
+      return /^\[\/?list(?:=\s*1|=[A-Za-z*])?\s*\]$/i.test(match) ? '' : match;
+    },
+  );
+  return { content: stripped, nestedCount };
 }
 
 function makeList(
@@ -652,13 +695,11 @@ function makeList(
   if (!closeTok) {
     warn(ctx, 'unclosed-tag', '[list] is missing its closing [/list]', openTok.start);
   }
+  const stripped = stripNestedListTags(inner);
   let content = inner;
-  const nested = /\[list(=|\]|\s)/i.test(content) ? (content.match(/\[list(=|\]|\s)/gi) ?? []).length : 0;
-  const nestedClose = (content.match(/\[\/list\]/gi) ?? []).length;
-  const nestedCount = Math.max(nested, nestedClose);
-  if (nestedCount > 0) {
+  if (stripped.nestedCount > 0) {
     warn(ctx, 'nested-list', 'Nested [list] is flattened into the outer list', openTok.start);
-    content = content.replace(/\[\/?list(=\s*1|=[A-Za-z*])?\s*\]/gi, '');
+    content = stripped.content;
   }
 
   // Split into lines, tracking absolute offsets for warnings.
@@ -721,8 +762,17 @@ function joinItem(parts: { text: string; offset: number }[]): { text: string; of
   return { text, offset };
 }
 
-function parseFragment(ctx: Ctx, src: string, base: number, quoteDepth: number): BlockNode[] {
-  const tokens = tokenize(ctx, src, base);
+function parseFragment(
+  ctx: Ctx,
+  src: string,
+  base: number,
+  quoteDepth: number,
+  quietTokenize = false,
+): BlockNode[] {
+  const tokenCtx: Ctx = quietTokenize
+    ? { ...ctx, tagBudget: MAX_TAGS, tagLimitWarned: true }
+    : ctx;
+  const tokens = tokenize(tokenCtx, src, base, quietTokenize);
   const blocks: BlockNode[] = [];
   let para: Token[] = [];
 

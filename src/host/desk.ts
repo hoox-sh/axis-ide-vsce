@@ -117,6 +117,8 @@ export const DESK_ACTIONS: readonly DeskActionGroup[] = [
     actions: [
       { label: 'Start Bar Debug', command: 'axis.debug.start' },
       { label: 'Step Bar', command: 'axis.debug.stepBar' },
+      { label: 'Continue', command: 'axis.debug.continue' },
+      { label: 'Run to Bar', command: 'axis.debug.runToBar' },
       { label: 'Inspect Trade', command: 'axis.inspectTrade' },
       { label: 'Bar Breakpoint', command: 'axis.debug.toggleBarBreakpoint' },
       { label: 'Run Output', command: 'axis.showRunOutput' },

@@ -117,13 +117,13 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
           <path d="m 1148.68,892.158 91.71,-0.025 84.61,84.679 -0.01,91.668 c -30.37,0.36 -61.52,0.06 -91.94,0.09 l -84.38,-84.377 z"/>
         </g>
       </svg>
-      <!-- Drawing tools: one trigger, opens a popover menu of the eight tools.
+      <!-- Drawing tools: one trigger, opens a popover menu of the eight drawing tools plus Measure.
            Menu pattern per modern-web-guidance guide id "menu": popover=auto + command
            invoker, focusgroup (with role fallback in JS), aria-expanded/aria-controls on
            the trigger, menuitemradio items (one tool active at a time). -->
       <button type="button" id="tool-drawing-menu" class="chart-toolbar__btn chart-drawing-menu__trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="chart-drawing-tools" title="Drawing tools" aria-label="Drawing tools" commandfor="chart-drawing-tools" command="toggle-popover">${axisIconLabel('trendline', 'Draw', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
       <div id="chart-drawing-tools" class="chart-drawing-menu" popover="auto">
-        <div class="chart-drawing-menu__menu" focusgroup="menu nomemory" aria-labelledby="tool-drawing-menu">
+        <div class="chart-drawing-menu__menu" role="menu" focusgroup="menu nomemory" aria-labelledby="tool-drawing-menu">
           <div role="group" aria-label="Drawing tool">
             <button type="button" id="tool-trendline" class="chart-drawing-menu__item" data-tool="trendline" role="menuitemradio" aria-checked="false" title="Trendline (two clicks)" aria-label="Trendline">${axisIconLabel('trendline', 'Trendline', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>
             <button type="button" id="tool-ray" class="chart-drawing-menu__item" data-tool="ray" role="menuitemradio" aria-checked="false" title="Ray (two clicks, extends past second point)" aria-label="Ray">${axisIconLabel('ray', 'Ray', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>
@@ -133,11 +133,21 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
             <button type="button" id="tool-arrow" class="chart-drawing-menu__item" data-tool="arrow" role="menuitemradio" aria-checked="false" title="Arrow (two clicks)" aria-label="Arrow">${axisIconLabel('arrow', 'Arrow', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>
             <button type="button" id="tool-ellipse" class="chart-drawing-menu__item" data-tool="ellipse" role="menuitemradio" aria-checked="false" title="Ellipse (two clicks)" aria-label="Ellipse">${axisIconLabel('ellipse', 'Ellipse', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>
             <button type="button" id="tool-text" class="chart-drawing-menu__item" data-tool="text" role="menuitemradio" aria-checked="false" title="Text label (one click)" aria-label="Text label">${axisIconLabel('text', 'Text', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>
+            <button type="button" id="tool-measure" class="chart-drawing-menu__item" data-tool="measure" role="menuitemradio" aria-checked="false" title="Measure (two clicks, non-persistent)" aria-label="Measure">${axisIconLabel('measure', 'Measure', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>
+          </div>
+          <div role="group" aria-label="Drawing style" class="chart-drawing-menu__style">
+            <label class="chart-drawing-menu__style-row" for="drawing-color"><span>Color</span><input type="color" id="drawing-color" value="#ce9178" aria-label="Drawing color"></label>
+            <label class="chart-drawing-menu__style-row" for="drawing-width"><span>Width</span><select id="drawing-width" aria-label="Drawing width"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option></select></label>
+          </div>
+          <div role="group" aria-label="Drawing actions">
+            <button type="button" id="tool-delete-drawing" class="chart-drawing-menu__item" data-chrome="delete-drawing" title="Delete the last user drawing" aria-label="Delete last drawing">${axisIconLabel('stop', 'Delete last', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>
+            <button type="button" id="tool-clear-drawings" class="chart-drawing-menu__item" data-chrome="clear-drawings" title="Clear all user drawings" aria-label="Clear all drawings">${axisIconLabel('clear', 'Clear all', { size: 14, iconClass: 'chart-drawing-menu__icon' })}</button>
           </div>
         </div>
       </div>
       <button type="button" id="tool-layers" class="chart-toolbar__btn" data-chrome="layers" aria-pressed="false" title="Layers" aria-label="Layers">${axisIconLabel('layers', 'Layers', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
       <button type="button" id="tool-data" class="chart-toolbar__btn" data-chrome="data" aria-pressed="false" title="Data window" aria-label="Data window">${axisIconLabel('data', 'Data', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
+      <button type="button" id="tool-go-to-date" class="chart-toolbar__btn" data-chrome="go-to-date" aria-pressed="false" title="Go to date (UTC)" aria-label="Go to date">${axisIconLabel('start', 'Go to', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
       <button type="button" id="tool-legend" class="chart-toolbar__btn" data-chrome="legend" aria-pressed="true" title="Legend" aria-label="Legend">${axisIconLabel('legend', 'Legend', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
       <button type="button" id="tool-live-safe" class="chart-toolbar__btn" data-chrome="live-safe" aria-pressed="false" hidden title="Hide plots when static lookahead grep fired (not a live-safe proof)" aria-label="Live-safe">${axisIconLabel('live-safe', 'Live-safe', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
       <div id="chart-hud" class="chart-plugins">
@@ -177,6 +187,14 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
       <p class="chart-popover__title">Data window</p>
       <table id="chart-data-table" class="chart-data-window__table"></table>
     </div>
+    <div id="chart-go-to-date" class="chart-popover" hidden>
+      <p class="chart-popover__title">Go to date (UTC)</p>
+      <div class="chart-go-to-date__row">
+        <label class="visually-hidden" for="chart-go-to-date-input">Date and time in UTC</label>
+        <input id="chart-go-to-date-input" class="chart-go-to-date__input" type="datetime-local" step="60" />
+        <button type="button" id="chart-go-to-date-apply" class="chart-toolbar__btn" title="Scroll to the nearest bar" aria-label="Go to date">Go</button>
+      </div>
+    </div>
     <div id="chart-stage" class="chart-stage">
       <div id="chart-host" class="chart-host" data-axis-chart-host="1" role="presentation">
         <p class="chart-host__placeholder">AXIS chart host</p>
@@ -215,6 +233,7 @@ export function buildChartWebviewHtml(opts: ChartHtmlOptions): string {
       <div id="chart-inputs-fields" class="chart-inputs__fields"></div>
       <p id="chart-inputs-errors" class="chart-inputs__announcer" aria-live="polite"></p>
       <footer class="chart-modal__foot">
+        <button type="button" id="chart-inputs-reset" class="chart-toolbar__btn chart-modal__btn chart-modal__btn--ghost" title="Reset every input to its declared default" aria-label="Reset inputs to defaults">Reset</button>
         <button type="button" id="chart-inputs-dismiss" class="chart-toolbar__btn chart-modal__btn chart-modal__btn--ghost" title="Cancel and close">Cancel</button>
         <button type="button" id="chart-inputs-apply" class="chart-toolbar__btn chart-modal__btn chart-modal__btn--primary" title="Apply these values and run" aria-label="Apply these values and run">${axisIconLabel('apply', 'Apply', { size: 14, iconClass: 'chart-toolbar__icon' })}</button>
         <button type="button" id="chart-inputs-confirm-cancel" class="chart-toolbar__btn chart-modal__btn chart-modal__btn--ghost" title="Back to inputs" aria-label="Back to inputs" hidden>Back</button>

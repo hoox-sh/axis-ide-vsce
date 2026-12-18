@@ -18,7 +18,7 @@
 
 import { describe, expect, test } from 'bun:test';
 import { PassThrough } from 'node:stream';
-import { runAdapter } from './adapter';
+import { MAX_DAP_FRAME_BYTES, runAdapter } from './adapter';
 import { AXIS_BAR_DAP_TYPE } from './bar-adapter';
 
 function isObj(value: unknown): value is Record<string, unknown> {
@@ -151,6 +151,16 @@ describe('axis-bar DAP adapter stdio transport (type axis-bar)', () => {
     const commands = parsed.filter(isResponse).map((r) => r.command);
     expect(commands).toContain('initialize');
     expect(commands).toContain('launch');
+  });
+
+  test('oversized Content-Length frame is dropped and the next frame still parses', () => {
+    const { stdin, chunks } = spawnAdapter();
+    stdin.write(
+      Buffer.from(`Content-Length: ${MAX_DAP_FRAME_BYTES + 1}\r\n\r\n`, 'ascii'),
+    );
+    stdin.write(dapFrame({ seq: 9, type: 'request', command: 'threads' }));
+    const commands = parseFrames(chunks).filter(isResponse).map((r) => r.command);
+    expect(commands).toContain('threads');
   });
 
   test('non-request messages and malformed JSON are ignored', () => {

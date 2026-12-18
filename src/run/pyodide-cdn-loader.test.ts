@@ -24,7 +24,11 @@ import {
   PYODIDE_BOOT_FILES,
   PYODIDE_CDN_INDEX,
 } from '../host/pyodide-profile';
-import { loadPyodideRuntime, type PyodideLoadDeps } from './pyodide-cdn-loader';
+import {
+  loadPyodideRuntime,
+  verifyPyodideBootBytes,
+  type PyodideLoadDeps,
+} from './pyodide-cdn-loader';
 
 const CACHE = '/tmp/pyodide-cache';
 const BUNDLE = '/opt/axis/vendor/pyodide/0.29.5';
@@ -64,6 +68,7 @@ function deps(overrides?: Partial<PyodideLoadDeps>): PyodideLoadDeps {
     }),
     joinPath: (...parts) => parts.join('/'),
     toFileUrl: (fsPath) => `file://${fsPath}`,
+    verifyAsset: () => null,
     ...overrides,
   };
 }
@@ -310,7 +315,7 @@ describe('pyodide runtime loader', () => {
     expect(booted).not.toContain('\\\\');
   });
 
-  test('pinned manifest matches the boot file list and version', () => {
+  test('pinned manifest matches the boot file list, sizes, and hashes', () => {
     const manifest = JSON.parse(
       readFileSync(join(import.meta.dir, '..', '..', 'scripts', 'pyodide-assets.json'), 'utf8'),
     ) as { version: string; files: Array<{ name: string; bytes: number; sha256: string }> };
@@ -318,7 +323,30 @@ describe('pyodide runtime loader', () => {
     expect(manifest.files.map((f) => f.name)).toEqual(PYODIDE_BOOT_FILES.map((f) => f.name));
     for (const [i, file] of manifest.files.entries()) {
       expect(file.bytes).toBeGreaterThanOrEqual(PYODIDE_BOOT_FILES[i].minBytes);
-      expect(file.sha256).toMatch(/^[a-f0-9]{64}$/);
+      expect(file.sha256).toBe(PYODIDE_BOOT_FILES[i].sha256);
     }
+  });
+
+  test('rejects a downloaded boot file when integrity verification fails', async () => {
+    await expect(
+      loadPyodideRuntime(
+        { cacheDir: '/tmp/x' },
+        deps({ verifyAsset: () => 'bad hash' }),
+      ),
+    ).rejects.toThrow(/bad hash/);
+  });
+
+  test('verifyPyodideBootBytes checks size and pinned SHA-256', () => {
+    const abc = new TextEncoder().encode('abc');
+    const file = {
+      name: 'abc.bin',
+      minBytes: 1,
+      sha256: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    };
+    expect(verifyPyodideBootBytes(file, abc)).toBeNull();
+    expect(verifyPyodideBootBytes(file, new TextEncoder().encode('abd'))).toContain(
+      'SHA-256 mismatch',
+    );
+    expect(verifyPyodideBootBytes({ ...file, minBytes: 10 }, abc)).toContain('too small');
   });
 });

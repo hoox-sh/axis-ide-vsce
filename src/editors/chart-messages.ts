@@ -45,8 +45,14 @@ export type ChartMessageHandle =
     }
   | { kind: 'setTool'; tool: string }
   | { kind: 'commit'; drawing: CommittedTrendlineDrawing }
+  | { kind: 'deleteDrawing'; id: string }
+  | { kind: 'clearDrawings' }
   | { kind: 'requestReload' }
-  | { kind: 'applyInputs'; inputs: Array<{ id: string; value: unknown }> }
+  | {
+      kind: 'applyInputs';
+      inputs: Array<{ id: string; value: unknown }>;
+      confirmed: boolean;
+    }
   | { kind: 'viewport'; from: number; to: number }
   | { kind: 'barBreakpoint'; barIndex: number }
   | { kind: 'selectTrade'; barIndex: number };
@@ -137,11 +143,18 @@ export function handleChartWebviewMessage(
           error: {
             code: 'BAD_PAYLOAD',
             message:
-              'drawing.commit requires id, a known tool (trendline|ray|rect|hline|vline), and its points ({time,price})',
+              'drawing.commit requires id, a known tool (trendline|ray|arrow|rect|ellipse|hline|vline|text), and its points ({time,price})',
           },
         };
       }
       return { kind: 'commit', drawing };
+    }
+    if (decoded.envelope.type === VIEW_TO_HOST.DrawingDelete) {
+      const payload = decoded.envelope.payload as { id: string };
+      return { kind: 'deleteDrawing', id: payload.id };
+    }
+    if (decoded.envelope.type === VIEW_TO_HOST.DrawingClear) {
+      return { kind: 'clearDrawings' };
     }
     if (decoded.envelope.type === VIEW_TO_HOST.ChartRequestReload) {
       return { kind: 'requestReload' };
@@ -149,8 +162,13 @@ export function handleChartWebviewMessage(
     if (decoded.envelope.type === VIEW_TO_HOST.ChartApplyInputs) {
       const payload = decoded.envelope.payload as {
         inputs: Array<{ id: string; value: unknown }>;
+        confirmed?: boolean;
       };
-      return { kind: 'applyInputs', inputs: payload.inputs };
+      return {
+        kind: 'applyInputs',
+        inputs: payload.inputs,
+        confirmed: payload.confirmed === true,
+      };
     }
     if (decoded.envelope.type === VIEW_TO_HOST.ChartViewport) {
       const payload = decoded.envelope.payload as { from: number; to: number };
