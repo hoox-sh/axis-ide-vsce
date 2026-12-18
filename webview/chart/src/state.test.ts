@@ -21,7 +21,9 @@ import {
   inputWidget,
   isInvalidDeclaration,
   normalizeInputs,
+  normalizePlotLines,
   normalizeTimeframeOptions,
+  plotDisplayHidesChart,
   splitHexColor,
   transparencyToAlphaHex,
   validateInput,
@@ -658,6 +660,53 @@ describe('normalizeTimeframeOptions', () => {
   test('caps nothing but enforces token shape', () => {
     expect(normalizeTimeframeOptions(['x'.repeat(33)])).toEqual([]);
     expect(normalizeTimeframeOptions(['x'.repeat(32)])).toEqual(['x'.repeat(32)]);
+  });
+});
+
+describe('plot display filtering', () => {
+  test('plotDisplayHidesChart follows Pine display bitfields and tokens', () => {
+    expect(plotDisplayHidesChart(undefined)).toBe(false);
+    expect(plotDisplayHidesChart(0)).toBe(true);
+    expect(plotDisplayHidesChart('none')).toBe(true);
+    expect(plotDisplayHidesChart('display.none')).toBe(true);
+    expect(plotDisplayHidesChart(1)).toBe(false);
+    expect(plotDisplayHidesChart(4)).toBe(false);
+    expect(plotDisplayHidesChart(15)).toBe(false);
+    expect(plotDisplayHidesChart('all')).toBe(false);
+    expect(plotDisplayHidesChart('pane')).toBe(false);
+    expect(plotDisplayHidesChart('price_scale')).toBe(false);
+    expect(plotDisplayHidesChart('pane + data_window')).toBe(false);
+    expect(plotDisplayHidesChart(2)).toBe(true);
+    expect(plotDisplayHidesChart(8)).toBe(true);
+    expect(plotDisplayHidesChart('data_window')).toBe(true);
+    expect(plotDisplayHidesChart('status_line')).toBe(true);
+    expect(plotDisplayHidesChart('weird')).toBe(false);
+  });
+
+  test('normalizePlotLines skips plots hidden from the chart pane', () => {
+    const plots = normalizePlotLines(
+      undefined,
+      {
+        close: [1, 2],
+        sma2: [1.5, 2],
+        equity: [100, 110],
+        data: [3, 4],
+        status: [5, 6],
+        scale: [7, 8],
+      },
+      {
+        close: { kind: 'plot' },
+        sma2: { kind: 'plot' },
+        equity: { kind: 'plot', display: 0 },
+        data: { kind: 'plot', display: 2 },
+        status: { kind: 'plot', display: 8 },
+        scale: { kind: 'plot', display: 4 },
+      },
+    );
+    expect(plots.map((plot) => plot.id)).toEqual(['close', 'sma2', 'scale']);
+    expect(
+      normalizePlotLines([1, 2, 3], undefined, { plot: { display: 'none' } }),
+    ).toEqual([]);
   });
 });
 

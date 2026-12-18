@@ -4,6 +4,11 @@ All notable changes to **AXIS IDE** (`hoox-sh.axis-ide`) and the **AXIS Trading
 Pack** (`hoox-sh.axis-pack`, formerly `hoox-sh.axis`). This repository was
 extracted from the AXIS monorepo with its commit history preserved.
 
+## [0.5.4] — 2026-12-18
+
+- **README rework to the HOOX/PYNE/AXIS presentation standard.** The README is restructured to the shared family layout (HOOX banner, fixed badge row, ecosystem links, license footer) and ships a regenerated screenshot set: 12 new 1920x1080 captures (`axis-desk-flow`, `chart-data-window`, `chart-draw-tools`, `choose-engine`, `colors`, `glyphs`, `logs`, `pick-data-bars`, `post-preview`, `profiler`, `statusbar`, `theme-light`) plus refreshed existing shots and a new `hero.gif`. `PUBLISH.md` documents the current set and capture harness; the capture harness (`src/test/captureScreenshots.ts`, `src/test/capture.ts`), the bar-debug adapter (`src/debug/bar-adapter.ts`), and the chart pane state model (`webview/chart/src/state.ts`) carry the supporting fixes.
+- **pack: 0.4.1 (README refresh).** `pack/README.md` is brought in line with the family presentation (version line, badge, install instructions) for the 0.4.1 Trading Pack release.
+
 ## [0.5.3] — 2026-12-17
 
 - **Strategy report fill extraction fixes.** `src/run/run-envelope.ts` (`extractStrategy`) now reads the engine's event log correctly on four cases the live-run audit surfaced: `strategy.close_all` placement markers and null-comment placement events are no longer counted as fills; long→short reversal closes are kept (a reversal close shares an id with the new entry's fill echo, which is now distinguished by direction); an unfilled close placement on the final bar no longer becomes a phantom trade; and bracket `strategy.exit` stop/limit fills are priced at the engine pending-order trigger price clamped by the bar open on a gap instead of the bar open (market fills remain at the next bar open). Regression tests cover each case in `src/run/run-envelope.test.ts`.

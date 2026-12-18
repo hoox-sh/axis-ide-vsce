@@ -40,21 +40,48 @@ Neither `vsce publish` nor `ovsx publish` exposes a `--dry-run` flag. Treat
 
 ### README screenshots (before a release)
 
-The nine README screenshots are **generated**, not hand-captured:
+The README screenshots and hero GIF are **generated**, not hand-captured.
+The shot list, alt text, and README placements are the approved manifest at
+`.oo/plans/screenshot-shot-list-2026-12-16.md` (local planning dir, not tracked):
 
 ```bash
 bun run screenshots
-# → media/screenshots/*.png at 1600x900, validated (size + color count +
-#   variance gates); a failing frame never replaces a good file
+# → media/screenshots/*.png at 1920x1080 (18 required + optional shots)
+#   and media/hero.gif at 1280x720; a failing frame never replaces a good file
 ```
 
-The run drives the real VS Code 1.102 (PYNE installed, wiped test user-data):
-an offline Pyodide run of `examples/sma.pine` and `examples/strategy.pine`,
-the Inputs dialog, the Strategy Report, a committed trendline, the Pick Data
-quick pick, and a parked bar-debug session. Regenerate **before every release**
-so the README shows the shipping UI, and commit the result with the release.
-The README embeds them through raw GitHub URLs, so they render on the
-Marketplace listing without shipping in the VSIX.
+Required set (18): `theme-pine`, `chart-beside-script`, `run-output`,
+`choose-engine`, `plots-and-inputs`, `strategy-results`, `drawings`,
+`pick-data`, `pick-data-bars`, `bar-debug`, `profiler`, `axis-desk`,
+`axis-desk-flow`, `logs`, `glyphs`, `colors`, `post-preview`, `statusbar`.
+Optional shots when captured: `theme-light`, `chart-draw-tools`,
+`chart-data-window` (`local-engine` is optional and not captured).
+
+The run installs the built extension so the real HOOX AXIS dark (or Light)
+theme loads, drives the real VS Code 1.102 with PYNE installed and a wiped
+test user-data, and captures offline Pyodide runs of `examples/sma.pine` and
+`examples/strategy.pine`, the Inputs dialog, the Strategy Report, a committed
+trendline, the Pick Data symbol and Bars steps, the Choose How to Run panel,
+a parked bar-debug session, the per-line profiler, both AXIS side-panel Flow
+states, the bottom-panel Logs / Glyphs / Colors views, the Post preview, and
+the status-bar AXIS menu.
+
+Validation gates (all must pass; the harness exits non-zero on any failure):
+
+- **Dimension**: every PNG is exactly 1920x1080; `media/hero.gif` is 1280x720
+  with 24+ frames, 3–5 s duration, and under 2 MB.
+- **Theme**: HOOX AXIS dark palette and token colors (HOOX AXIS Light for
+  `theme-light.png`), asserted against the theme files; no stale Dark+
+  overrides.
+- **Desk**: 300px ± 6px sidebar whenever the AXIS desk is visible, with no
+  clipped or mid-word-wrapped labels and no horizontal overflow.
+- **No popups**: zero visible notification toasts; no QuickPick, modal, or
+  hover unless the shot allows it; no stale tabs or debug/profiler state.
+- **Distinctness**: no duplicate image hashes across the set.
+
+Regenerate **before every release** so the README shows the shipping UI, and
+commit the result with the release. The README embeds them through raw GitHub
+URLs, so they render on the Marketplace listing without shipping in the VSIX.
 
 ### IDE (`hoox-sh.axis-ide`)
 

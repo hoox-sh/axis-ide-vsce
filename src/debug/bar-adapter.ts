@@ -163,7 +163,10 @@ export class AxisBarDebugSession {
     if (cmd === 'continue') return this.continueRun(req);
     if (cmd === 'pause') return this.pause(req);
     if (cmd === 'disconnect' || cmd === 'terminate') {
-      return this.ok(req, {});
+      return [
+        ...this.ok(req, {}),
+        { seq: this.nextSeq(), type: 'event', event: 'terminated', body: {} },
+      ];
     }
     return this.fail(req, `unsupported DAP command ${cmd}`);
   }

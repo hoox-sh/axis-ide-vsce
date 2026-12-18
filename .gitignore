@@ -69,3 +69,6 @@ opencode.json
 .grok/
 AGENTS.md
 DESIGN.md
+
+# Python bytecode (screenshot/audit harness)
+scripts/__pycache__/

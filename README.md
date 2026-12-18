@@ -7,7 +7,7 @@
 
 A chart for Pine Script™, in the editor.
 
-**0.5.1** · VS Code extension [`hoox-sh.axis-ide`](https://marketplace.visualstudio.com/items?itemName=hoox-sh.axis-ide) · requires PYNE [`hoox-sh.pyne`](https://marketplace.visualstudio.com/items?itemName=hoox-sh.pyne)
+**0.5.4** · VS Code extension [`hoox-sh.axis-ide`](https://marketplace.visualstudio.com/items?itemName=hoox-sh.axis-ide) · requires PYNE [`hoox-sh.pyne`](https://marketplace.visualstudio.com/items?itemName=hoox-sh.pyne)
 
 <div align="center">
 
@@ -17,7 +17,7 @@ A chart for Pine Script™, in the editor.
 [![PYNE](https://img.shields.io/badge/PYNE-engine-3776ab?style=flat-square)](https://github.com/hoox-sh/pyne)
 [![AXIS](https://img.shields.io/badge/AXIS-chart-5a0fc8?style=flat-square)](https://github.com/hoox-sh/axis)
 [![CI](https://img.shields.io/github/actions/workflow/status/hoox-sh/axis-ide-vsce/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/hoox-sh/axis-ide-vsce/actions/workflows/ci.yml)
-[![version](https://img.shields.io/badge/version-0.5.1-5a0fc8?style=flat-square)](https://github.com/hoox-sh/axis-ide-vsce/releases)
+[![version](https://img.shields.io/badge/version-0.5.4-5a0fc8?style=flat-square)](https://github.com/hoox-sh/axis-ide-vsce/releases)
 [![VS Code](https://img.shields.io/badge/VS_Code-1.95%2B-0078d4?style=flat-square&logo=visualstudiocode&logoColor=white)](https://code.visualstudio.com/)
 [![Bun](https://img.shields.io/badge/Bun-1.4%2B-000000?style=flat-square&logo=bun&logoColor=white)](https://bun.sh)
 [![tests](https://img.shields.io/badge/tests-1%2C544-22c55e?style=flat-square)](src/)
@@ -47,7 +47,7 @@ Pine Script™ and TradingView® are trademarks of TradingView®, Inc.
 
 Open a `.pine` or `.pyne` file and press Ctrl+Enter (or **AXIS: Run Script**). The chart opens as a tab in the active editor group — the extension never splits your window. If you want the script and the chart visible together, drag the chart tab to the side yourself. A chart file (`*.axis.json`; temp by default) remembers the symbol, the timeframe, and any trendlines you draw.
 
-![The chart tab](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/chart-beside-script.png)
+![The script and the chart side by side](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/chart-beside-script.png)
 
 ## Run & Stop
 
@@ -56,6 +56,8 @@ Open a `.pine` or `.pyne` file and press Ctrl+Enter (or **AXIS: Run Script**). T
 **AXIS: Choose How to Run** picks the engine. **Hosted** is the default: AXIS sends the script to `pynescript.online`. The first hosted run asks before the source leaves the machine; the approval is for the current host. Switching to a different host asks again; **This computer** installs the PYNE engine here and does not send the script. **In the editor** runs Pine in Pyodide and logs `uploaded=0`. Numba, sessions, and cron are not available there. If Pyodide cannot start, the run fails with a message pointing at the hosted engine or the local install — AXIS never fabricates strategy results locally.
 
 ![AXIS run output](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/run-output.png)
+
+![Choose how to run: Hosted, This computer, or In the editor](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/choose-engine.png)
 
 ## Plots & Inputs
 
@@ -71,9 +73,11 @@ A strategy gets a short stats line, an equity sparkline, and a trade table. Clic
 
 ## Drawings (trendline)
 
-**Trendline** draws a line on the candles and saves it in the sibling `*.axis.json`. Lines, labels, boxes, tables, and fills from the script are drawn when a run returns them.
+**Trendline** draws a line on the candles and saves it in the sibling `*.axis.json`. Lines, labels, boxes, tables, and fills from the script are drawn when a run returns them. The Draw menu also has Ray, Arrow, Rect, Ellipse, H-Line, V-Line, and Text.
 
 ![A trendline saved on the chart](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/drawings.png)
+
+![The drawing tools menu: Trendline, Ray, Rect, H-Line, V-Line, Arrow, Ellipse, Text](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/chart-draw-tools.png)
 
 ## Pick a symbol
 
@@ -87,11 +91,13 @@ A strategy gets a short stats line, an equity sparkline, and a trade table. Clic
 
 Hover, diagnostics, and completion live in PYNE, not in AXIS.
 
-![Bar debug with the script open](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/bar-debug.png)
+![Bar debug with the script, variables, and chart](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/bar-debug.png)
 
 ## Profiler (per line)
 
 Turn the profiler on with the pulse button in the editor title (or **AXIS: Toggle Profiler**). AXIS re-runs the active script and asks the engine for per-line timings, then paints a `%` chip at the start of every profiled line, a hot-line accent for the top three, and a hover with ms / execs / share. Editing the script clears the profile; turning the profiler off removes it. Hosted and local engines support it — the in-editor Pyodide calculator does not. The same switch keeps the stage timings behind **AXIS: Show Last Run Profile**.
+
+![Per-line profiler chips on the script](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/profiler.png)
 
 ## HOOX AXIS themes
 
@@ -101,9 +107,15 @@ Pick either with **Preferences: Color Theme**. The `examples/` folder sets HOOX 
 
 ![Pine Script colored with the HOOX AXIS theme](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/theme-pine.png)
 
+![Pine Script in the HOOX AXIS Light theme](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/theme-light.png)
+
 ## Live candles (Coinbase and Bybit)
 
 Sample candles are the default, so a fresh install paints and runs without calling the network. For public candles, set `axis.chart.useMockBars` to `false` and pick `axis.datafeed.exchange` (`bybit` when nothing is saved, or `coinbase`). The desk **Flow** section sets both. **AXIS: Pick Data** offers the same Coinbase / Bybit choice. Symbols stay pair-form: `BTC/USD` maps to Coinbase `BTC-USD`, and `BTC/USDT` maps to Bybit `BTCUSDT` (spot). One request per history load. No API key and no orders. Coinbase Exchange does not offer `4h`. A removed saved exchange uses Sample candles instead of fetching. An HTTP error or an empty candle list fails the chart and the run.
+
+**AXIS: Pick Data** stops at a **Bars** step so you can choose CSV, Sample candles, Coinbase, or Bybit before the chart loads.
+
+![Choose CSV, Sample candles, Coinbase, or Bybit in Pick Data](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/pick-data-bars.png)
 
 ## AXIS side panel
 
@@ -111,17 +123,39 @@ The **AXIS** icon on the activity bar opens the chart desk. It shows the symbol,
 
 ![The AXIS side panel with collapsible Flow lanes](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/axis-desk.png)
 
+![Expanded Flow lanes: Data sources and Engines wiring](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/axis-desk-flow.png)
+
 ## Post files
 
 `.post` and `.tvpost` files are a first-class language. You get tag completions, hover docs, and diagnostics for the BBCode subset (`[b]`, `[i]`, `[s]`, `[url=]`, `[pine]`, `[list]`, `[list=1]`, `[*]`, `[quote]`, `[image]`) — driven by the same parser that renders the preview, so the editor never warns about something the preview accepts. Unknown tags render as literal text in the preview, and `[pine]` blocks are raw.
 
 **AXIS: Create Post (Preview)** (also the desk sidebar's **Post** group) opens an untitled `post` document seeded with a short starter scaffold and shows the preview as a tab — no save required. **AXIS: Open Post Preview** shows the rendered file in the active group; the preview never opens a split. Each source document keeps its own preview, and the preview follows edits live; `Ctrl+Shift+V` / `Cmd+Shift+V` opens it in place. The preview is offline and read-only; `[image]` renders a placeholder and nothing is ever fetched.
 
+![A .post file and its rendered preview](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/post-preview.png)
+
 Ctrl+S saves a `.post` file like any other file. When you want a versioned snapshot, **AXIS: Save Post Version** writes the next `v<N>` next to the post; **AXIS: Set Post Status** (`draft`, `review`, `published`, `archived`) writes a `.status.json` sidecar (never part of the file name); **AXIS: Choose Post Save Layout** picks where versions go — workspace root, `media/`, `post/`, or `posts/<slug>/v<N>/` (stored in `axis.post.layout`). Cancelling the layout dialog writes nothing. To embed an image, use `[image]https://…[/image]`; there is no upload button.
+
+## Bottom panel: Logs, Glyphs, Colors
+
+**Logs**, **Glyphs**, and **Colors** sit in the AXIS bottom panel beside the Strategy Report.
+
+**Logs** collects the `log.info`, `log.warning`, and `log.error` lines from the last run, with level chips and a **Clear** button (**AXIS: Show Logs**, **AXIS: Clear Logs**).
+
+![Logs in the AXIS bottom panel](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/logs.png)
+
+**Glyphs** is a searchable catalog of plot shapes and characters. Clicking a cell inserts it at the editor cursor, or copies it when no writable editor is open (**AXIS: Show Glyphs**).
+
+![Glyphs pane with plot shapes and symbols](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/glyphs.png)
+
+**Colors** scans the active script for colors and shows each one's Hex, CSS, `color.rgb`, `color.new`, and named forms, with **Replace**, **Copy**, and **Jump** actions (**AXIS: Show Colors**).
+
+![Colors pane with the script's color and Pine formats](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/colors.png)
 
 ## Status bar
 
 A HOOX mark sits in the status bar. Next to it is the open symbol and timeframe (`BTC/USDT · 1h`). While a script runs, the label spins. Click the button to open the AXIS side panel. The full command list is still **AXIS: Show AXIS Menu**. Turn the button off with `axis.statusbar.enabled`.
+
+![The HOOX status-bar button and the AXIS menu](https://raw.githubusercontent.com/hoox-sh/axis-ide-vsce/HEAD/media/screenshots/statusbar.png)
 
 ## Install
 
